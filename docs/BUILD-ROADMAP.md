@@ -2,16 +2,18 @@
 
 Objetivo: concentrar o máximo de subsistemas úteis em cada entrega, mantendo CI frequente e evitando builds cosméticas. Alvo: RK3326/AArch64, ArkOS4Clone, tela 640x480, SDL2, OTG Wi-Fi.
 
-## Estado atual — Beta 0.4
+## Estado atual — Beta 0.5
 - [x] Dashboard SDL2, navegação e painel de diagnóstico.
 - [x] DARKexec inicial: valida e inicia ELF64 Linux AArch64.
 - [x] Núcleo portátil do ORBITA: HTTP parser, protocolo Gamepad e jitter buffer RTP/H.264.
 - [x] Camada Linux/POSIX para sockets, DNS, relógio, entropia e armazenamento.
 - [x] OAuth Microsoft Device Code, polling, refresh e persistência privada do refresh token.
 - [x] Troca de token Xbox User e XSTS; TLS via libcurl com validação de certificado/hostname.
-- [x] CI ARM64 compilou e empacotou a Build 0.4; artefato ainda em validação final.
+- [x] Catálogo público SIGL Game Pass Cloud (BR/pt-BR), metadados Display Catalog e capas oficiais.
+- [x] Busca com teclado virtual, favoritos, recentes locais e cache offline de metadados/capas.
+- [ ] CI ARM64 e teste de rede/visual no R36S ainda em validação.
 - [ ] Login real validado no R36S físico; dependente de teste com conta Microsoft.
-- [ ] Catálogo, GSSV streaming login, sessão xCloud, áudio/vídeo ainda não funcionais.
+- [ ] Catálogo GSSV filtrado por entitlement da conta, MRU oficial, streaming login, sessão xCloud, áudio/vídeo ainda não funcionais.
 
 ## Estratégia de código original
 O projeto PS2 identifica o upstream público `Ruanzinh/orbita` como GPL-3.0 e atribui a autoria original a Sergio Lima / sergiolimasks. O port PS2 já contém módulos de login, Xbox auth, catálogo, sessão e WebRTC. A migração deve partir do código original e dos módulos portáveis do port PS2, sem copiar os backends MIPS/PS2 para ARM.
