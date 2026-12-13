@@ -44,6 +44,7 @@ static int internet_ok(void){struct addrinfo h={0},*r=NULL;h.ai_socktype=SOCK_ST
 static int catalog_item(int page,int index,oc_game_t*out){
  if(page==2)return oc_get_favorite(index,out);
  if(page==7)return oc_get_recent(index,out);
+ if(page==1&&catalog_query[0])return oc_search_get(catalog_query,index,out);
  return oc_get(index,out);
 }
 static int catalog_items(int page){return page==2?oc_count_favorites():page==7?oc_count_recent():(page==1&&catalog_query[0]?oc_search_count(catalog_query):oc_count());}
