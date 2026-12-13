@@ -41,7 +41,11 @@ static int get_url(const char *url,char **out,size_t *len){
  curl_easy_setopt(c,CURLOPT_URL,url);curl_easy_setopt(c,CURLOPT_FOLLOWLOCATION,0L);
  curl_easy_setopt(c,CURLOPT_CONNECTTIMEOUT,12L);curl_easy_setopt(c,CURLOPT_TIMEOUT,30L);
  curl_easy_setopt(c,CURLOPT_NOSIGNAL,1L);curl_easy_setopt(c,CURLOPT_SSL_VERIFYPEER,1L);
- curl_easy_setopt(c,CURLOPT_SSL_VERIFYHOST,2L);\n#if LIBCURL_VERSION_NUM >= 0x075500\n curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,"https");\n#endif\n curl_easy_setopt(c,CURLOPT_WRITEFUNCTION,write_cb);
+ curl_easy_setopt(c,CURLOPT_SSL_VERIFYHOST,2L);
+#if LIBCURL_VERSION_NUM >= 0x075500
+ curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,"https");
+#endif
+ curl_easy_setopt(c,CURLOPT_WRITEFUNCTION,write_cb);
  curl_easy_setopt(c,CURLOPT_WRITEDATA,&b);curl_easy_setopt(c,CURLOPT_USERAGENT,"ORBITA-R36S/0.5");
  CURLcode rc=curl_easy_perform(c);long status=0;curl_easy_getinfo(c,CURLINFO_RESPONSE_CODE,&status);curl_easy_cleanup(c);
  if(rc!=CURLE_OK||status<200||status>=300||!b.p){free(b.p);return -1;}
