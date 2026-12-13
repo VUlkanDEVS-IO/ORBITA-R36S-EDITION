@@ -12,7 +12,7 @@
 #include <time.h>
 
 #define MSA_CLIENT_ID_DEFAULT "1f907974-e22b-4810-a9de-d9647380c97e"
-#define MSA_SCOPE "XboxLive.signin offline_access"
+#define MSA_SCOPE "XboxLive.signin openid profile offline_access"
 #define MSA_BODY_LIMIT (256u * 1024u)
 #define MSA_REFRESH_FILE "auth/refresh-token.dat"
 
@@ -268,7 +268,10 @@ done:
 }
 int msa_auth_start(void) {
     pthread_mutex_lock(&g_lock);
-    if(g_thread_valid){pthread_mutex_unlock(&g_lock);return -1;}
+    if(g_thread_valid){
+        pthread_t previous=g_thread;g_thread_valid=0;
+        pthread_mutex_unlock(&g_lock);pthread_join(previous,NULL);pthread_mutex_lock(&g_lock);
+    }
     memset(&g_status,0,sizeof(g_status));g_status.state=MSA_REQUESTING;
     atomic_store(&g_cancel,0);
     if(pthread_create(&g_thread,NULL,auth_worker,NULL)!=0){g_status.state=MSA_FAILED;snprintf(g_status.error,sizeof(g_status.error),"Não foi possível iniciar a thread");pthread_mutex_unlock(&g_lock);return -1;}
