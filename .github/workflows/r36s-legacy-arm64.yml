@@ -17,61 +17,51 @@ permissions:
 jobs:
   build-r36s:
     runs-on: ubuntu-24.04-arm
-    container:
-      image: ubuntu:18.04
     steps:
-      - name: Install build dependencies
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Build inside Ubuntu 18.04 ARM64 container
         shell: bash
         run: |
           set -eux
-          cat > /etc/apt/sources.list <<'EOF'
+          docker run --rm --platform linux/arm64 \
+            -v "$GITHUB_WORKSPACE:/work" -w /work \
+            ubuntu:18.04 bash -euxo pipefail -c '
+              cat > /etc/apt/sources.list <<EOF
           deb [trusted=yes] http://ports.ubuntu.com/ubuntu-ports bionic main universe
           deb [trusted=yes] http://ports.ubuntu.com/ubuntu-ports bionic-updates main universe
           deb [trusted=yes] http://ports.ubuntu.com/ubuntu-ports bionic-security main universe
           deb [trusted=yes] http://ports.ubuntu.com/ubuntu-ports bionic-backports main universe
           EOF
-          apt-get -o Acquire::Check-Valid-Until=false update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            build-essential pkg-config libsdl2-dev libcurl4-openssl-dev \
-            ca-certificates curl git binutils python3 python3-pip python3-setuptools python3-wheel zip
-          curl -fL --retry 3 -o /tmp/cmake.tar.gz https://github.com/Kitware/CMake/releases/download/v3.22.6/cmake-3.22.6-linux-aarch64.tar.gz
-          mkdir -p /opt/cmake
-          tar -xzf /tmp/cmake.tar.gz --strip-components=1 -C /opt/cmake
-          export PATH="/opt/cmake/bin:$PATH"
-          cmake --version
-      - name: Checkout source
-        uses: actions/checkout@v4
-      - name: Configure
-        shell: bash
-        run: |
-          set -eux
-          cmake -S . -B build-r36s -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-      - name: Compile ARM64
-        shell: bash
-        run: |
-          set -eux
-          cmake --build build-r36s --parallel 2
-      - name: Run tests
-        shell: bash
-        run: |
-          set -eux
-          ctest --test-dir build-r36s --output-on-failure
-      - name: Verify architecture and GLIBC ceiling
-        shell: bash
-        run: |
-          set -eux
-          mkdir -p dist
-          install -m 755 build-r36s/orbita-r36s dist/orbita-r36s
-          install -m 755 build-r36s/DARKexec dist/DARKexec
-          file dist/orbita-r36s dist/DARKexec
-          readelf -h dist/orbita-r36s | grep -E 'Class:|Machine:'
-          if readelf --version-info dist/orbita-r36s | grep -Eo 'GLIBC_[0-9]+\.[0-9]+' | sort -Vu | grep -E 'GLIBC_(2\.(28|29|3[0-9])|[3-9]\.)'; then
-            echo 'ERROR: binary requires GLIBC newer than 2.27'
-            exit 1
-          fi
-          ldd dist/orbita-r36s
-          printf 'Target: R36S RK3326 AArch64\nBuild sysroot: Ubuntu 18.04 / GLIBC 2.27\nGraphics: SDL2 renderer with accelerated and software fallback\n' > dist/BUILD-INFO.txt
-          (cd dist && zip -9 ../ORBITA-R36S-LEGACY-GLIBC-ARM64.zip *)
+              apt-get -o Acquire::Check-Valid-Until=false update
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+                build-essential pkg-config libsdl2-dev libcurl4-openssl-dev \
+                ca-certificates curl git binutils python3 zip
+              curl -fL --retry 3 -o /tmp/cmake.tar.gz https://github.com/Kitware/CMake/releases/download/v3.22.6/cmake-3.22.6-linux-aarch64.tar.gz
+              mkdir -p /opt/cmake
+              tar -xzf /tmp/cmake.tar.gz --strip-components=1 -C /opt/cmake
+              export PATH="/opt/cmake/bin:$PATH"
+              cmake --version
+              cmake -S . -B build-r36s -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+              cmake --build build-r36s --parallel 2
+              ctest --test-dir build-r36s --output-on-failure
+              mkdir -p dist
+              install -m 755 build-r36s/orbita-r36s dist/orbita-r36s
+              install -m 755 build-r36s/DARKexec dist/DARKexec
+              file dist/orbita-r36s dist/DARKexec
+              readelf -h dist/orbita-r36s | grep -E "Class:|Machine:"
+              for binary in dist/orbita-r36s dist/DARKexec; do
+                if readelf --version-info "$binary" | grep -Eo "GLIBC_[0-9]+\\.[0-9]+" | sort -Vu | grep -E "GLIBC_(2\\.(28|29|3[0-9])|[3-9]\\.)"; then
+                  echo "ERROR: $binary requires GLIBC newer than 2.27"
+                  exit 1
+                fi
+              done
+              ldd dist/orbita-r36s
+              printf "Target: R36S RK3326 AArch64\\nBuild sysroot: Ubuntu 18.04 / GLIBC 2.27\\nGraphics: SDL2 renderer with accelerated and software fallback\\n" > dist/BUILD-INFO.txt
+              (cd dist && zip -9 ../ORBITA-R36S-LEGACY-GLIBC-ARM64.zip *)
+            '
+
       - name: Upload compatible binaries
         uses: actions/upload-artifact@v4
         with:
