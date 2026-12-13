@@ -19,7 +19,7 @@ add_library(orbita-linux-platform STATIC src/platform/linux/xc_port_posix.c)
 target_include_directories(orbita-linux-platform PUBLIC third_party/orbita/source/login)
 target_compile_options(orbita-linux-platform PRIVATE -Wall -Wextra -Wpedantic -O2)
 
-add_executable(orbita-r36s src/main.c)
+add_executable(orbita-r36s src/main.c src/orbita_core.c)
 target_link_libraries(orbita-r36s PRIVATE PkgConfig::SDL2 orbita-portable orbita-linux-platform)
 target_compile_options(orbita-r36s PRIVATE -Wall -Wextra -Wpedantic -O2)
 
