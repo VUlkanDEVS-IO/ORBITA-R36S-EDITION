@@ -136,5 +136,5 @@ int main(int argc,char**argv){(void)argc;(void)argv;if(SDL_Init(SDL_INIT_VIDEO|S
  if(e.type==SDL_CONTROLLERDEVICEREMOVED){if(controller_count>0)controller_count--;memset(axes,0,sizeof(axes));if(page==4)draw();}
  if(e.type==SDL_WINDOWEVENT&&e.window.event==SDL_WINDOWEVENT_EXPOSED)draw();
  if(e.type==SDL_QUIT){running=0;break;}
- } if(page==6)draw(); }
+ } oc_poll();if(page==6||page==1||page==2||page==7)draw(); }
  oc_shutdown();if(catalog_texture)SDL_DestroyTexture(catalog_texture);msa_auth_shutdown();if(audio_device)SDL_CloseAudioDevice(audio_device);SDL_QuitSubSystem(SDL_INIT_AUDIO);SDL_StopTextInput();SDL_DestroyRenderer(ren);SDL_DestroyWindow(w);SDL_Quit();return 0;}
