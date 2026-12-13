@@ -14,12 +14,12 @@ mkdir -p "$LOG_DIR" "$APP_DIR/cache" "$APP_DIR/config"
 log() { printf '[ORBITA] %s\n' "$*" | tee -a "$LOG_FILE"; }
 fail() {
     log "ERRO: $*"
-    printf '\nORBITA R36S BETA 0.4\n\n%s\n\nLog: %s\n' "$*" "$LOG_FILE"
+    printf '\nORBITA R36S BETA 0.5\n\n%s\n\nLog: %s\n' "$*" "$LOG_FILE"
     if [ -t 0 ]; then printf 'Pressione ENTER para sair...'; IFS= read -r _ || true; fi
     exit 1
 }
 
-log "Inicializando ORBITA R36S Beta 0.4"
+log "Inicializando ORBITA R36S Beta 0.5"
 [ -d "$APP_DIR" ] || fail "Pasta orbita nao encontrada ao lado de orbita.sh."
 [ -r "$APP_DIR" ] || fail "Sem permissao de leitura na pasta orbita."
 ARCH="$(uname -m 2>/dev/null || printf unknown)"
