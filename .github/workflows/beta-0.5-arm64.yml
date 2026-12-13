@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
     paths:
-      - 'src/**'\n      - 'orbita/config/**'
+      - 'src/**'
+      - 'orbita/config/**'
       - 'third_party/orbita/**'
       - 'tests/**'
       - 'CMakeLists.txt'
@@ -45,6 +46,7 @@ jobs:
           cp -a LICENSE THIRD_PARTY.md dist/ORBITA/
           mkdir -p dist/ORBITA/licenses
           cp third_party/orbita/source/login/cjson/LICENSE dist/ORBITA/licenses/cJSON-LICENSE
+          cp src/catalog/stb_image.h dist/ORBITA/licenses/stb_image-public-domain-notice.h
           chmod +x dist/ORBITA/orbita.sh dist/ORBITA/orbita/bin/*
           cd dist/ORBITA
           zip -qr ../ORBITA-R36S-BETA-0.5.zip orbita.sh orbita LICENSE THIRD_PARTY.md licenses
