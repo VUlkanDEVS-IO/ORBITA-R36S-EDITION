@@ -211,7 +211,9 @@ int xc_store_save(const char *name, const void *buf, size_t n) {
         if (w <= 0) { close(fd); unlink(tmp); return -1; }
         off += (size_t)w;
     }
-    int ok = fsync(fd) == 0 && close(fd) == 0 && rename(tmp, path) == 0;
+    int sync_ok = fsync(fd) == 0;
+    int close_ok = close(fd) == 0;
+    int ok = sync_ok && close_ok && rename(tmp, path) == 0;
     if (!ok) { unlink(tmp); return -1; }
     return 0;
 }
@@ -232,7 +234,12 @@ int xc_store_append(const char *name, const char *old_name, const void *buf, siz
     while (off < n) { ssize_t w = write(fd, p + off, n - off); if (w < 0 && errno == EINTR) continue; if (w <= 0) { close(fd); return -1; } off += (size_t)w; }
     close(fd); return 0;
 }
-int xc_store_writable(void) { char p[1024]; return make_path(p, sizeof(p), ".write-test", 1) == 0; }
+int xc_store_writable(void) {
+    static const char probe[] = "ok";
+    if (xc_store_save(".write-test", probe, sizeof(probe)) != 0) return 0;
+    xc_store_remove(".write-test");
+    return 1;
+}
 
 size_t xc_seed_material(uint8_t *out, size_t cap) {
     size_t off = 0;
