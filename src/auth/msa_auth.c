@@ -170,11 +170,20 @@ static int refresh_access(const char *refresh,char **access,char **new_refresh) 
     return *access?0:-1;
 }
 static int xbox_exchange(const char *access,char **xsts,char *uhs,size_t uhs_cap) {
-    *xsts=NULL;char *escaped=form_encode(access);if(!escaped)return -1;
-    size_t n=strlen(escaped)+512;char *body=malloc(n);
-    if(!body){free(escaped);return -1;}
-    snprintf(body,n,"{\"Properties\":{\"AuthMethod\":\"RPS\",\"SiteName\":\"user.auth.xboxlive.com\",\"RpsTicket\":\"d=%s\"},\"RelyingParty\":\"http://auth.xboxlive.com\",\"TokenType\":\"JWT\"}",escaped);
-    secure_free(&escaped);
+    *xsts=NULL;
+    cJSON *req=cJSON_CreateObject(),*props=cJSON_CreateObject();
+    if(!req||!props){cJSON_Delete(req);cJSON_Delete(props);return -1;}
+    cJSON_AddStringToObject(props,"AuthMethod","RPS");
+    cJSON_AddStringToObject(props,"SiteName","user.auth.xboxlive.com");
+    size_t ticket_len=strlen(access)+3;char *ticket=malloc(ticket_len);
+    if(!ticket){cJSON_Delete(req);cJSON_Delete(props);return -1;}
+    snprintf(ticket,ticket_len,"d=%s",access);
+    cJSON_AddStringToObject(props,"RpsTicket",ticket);secure_free(&ticket);
+    cJSON_AddItemToObject(req,"Properties",props);
+    cJSON_AddStringToObject(req,"RelyingParty","http://auth.xboxlive.com");
+    cJSON_AddStringToObject(req,"TokenType","JWT");
+    char *body=cJSON_PrintUnformatted(req);cJSON_Delete(req);
+    if(!body)return -1;
     char *resp=NULL;long code=0;
     int rc=https_post("https://user.auth.xboxlive.com/user/authenticate","application/json",body,&resp,&code);
     secure_free(&body);if(rc||code<200||code>=300){free(resp);return -1;}
@@ -186,10 +195,16 @@ static int xbox_exchange(const char *access,char **xsts,char *uhs,size_t uhs_cap
     char *user=user_token?strdup(user_token):NULL;
     if(hash)snprintf(uhs,uhs_cap,"%s",hash);
     cJSON_Delete(j);if(!user||!uhs[0]){secure_free(&user);return -1;}
-    size_t bl=strlen(user)+512;body=malloc(bl);
-    if(!body){secure_free(&user);return -1;}
-    snprintf(body,bl,"{\"Properties\":{\"SandboxId\":\"RETAIL\",\"UserTokens\":[\"%s\"]},\"RelyingParty\":\"http://gssv.xboxlive.com/\",\"TokenType\":\"JWT\"}",user);
-    secure_free(&user);
+    req=cJSON_CreateObject();props=cJSON_CreateObject();cJSON *users=cJSON_CreateArray();
+    if(!req||!props||!users){cJSON_Delete(req);cJSON_Delete(props);cJSON_Delete(users);secure_free(&user);return -1;}
+    cJSON_AddStringToObject(props,"SandboxId","RETAIL");
+    cJSON_AddItemToArray(users,cJSON_CreateString(user));
+    cJSON_AddItemToObject(props,"UserTokens",users);
+    cJSON_AddItemToObject(req,"Properties",props);
+    cJSON_AddStringToObject(req,"RelyingParty","http://gssv.xboxlive.com/");
+    cJSON_AddStringToObject(req,"TokenType","JWT");
+    body=cJSON_PrintUnformatted(req);cJSON_Delete(req);secure_free(&user);
+    if(!body)return -1;
     resp=NULL;code=0;
     rc=https_post("https://xsts.auth.xboxlive.com/xsts/authorize","application/json",body,&resp,&code);
     secure_free(&body);if(rc||code<200||code>=300){free(resp);return -1;}
