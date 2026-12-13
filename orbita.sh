@@ -6,6 +6,7 @@ set -u
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 APP_DIR="$SCRIPT_DIR/orbita"
 BIN="$APP_DIR/bin/orbita-r36s"
+DARKEXEC="$APP_DIR/bin/DARKexec"
 LOG_DIR="$APP_DIR/logs"
 LOG_FILE="$LOG_DIR/launcher.log"
 
@@ -13,7 +14,7 @@ mkdir -p "$LOG_DIR" "$APP_DIR/cache" "$APP_DIR/config"
 log() { printf '[ORBITA] %s\n' "$*" | tee -a "$LOG_FILE"; }
 fail() {
     log "ERRO: $*"
-    printf '\nORBITA R36S BETA 0.1\n\n%s\n\nLog: %s\n' "$*" "$LOG_FILE"
+    printf '\nORBITA R36S BETA 0.2\n\n%s\n\nLog: %s\n' "$*" "$LOG_FILE"
     if [ -t 0 ]; then printf 'Pressione ENTER para sair...'; IFS= read -r _ || true; fi
     exit 1
 }
@@ -26,7 +27,9 @@ case "$ARCH" in
   aarch64|arm64) log "Arquitetura ARM64 detectada: $ARCH" ;;
   *) fail "Arquitetura incompatível: $ARCH. Esta build exige ARM64/AArch64." ;;
 esac
-[ -x "$BIN" ] || fail "Executavel ausente. Extraia o ZIP completo mantendo orbita/bin/orbita-r36s."
+[ -x "$BIN" ] || fail "Executavel ORBITA ausente. Extraia o ZIP completo mantendo orbita/bin/orbita-r36s."
+[ -x "$DARKEXEC" ] || fail "DARKexec ausente. Extraia a pasta orbita/bin completa."
+export ORBITA_EXEC="$DARKEXEC"
 
 export ORBITA_HOME="$APP_DIR"
 export ORBITA_CONFIG_DIR="$APP_DIR/config"
