@@ -8,7 +8,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "orbita_core.h"
-#include "auth/msa_auth.h"
+#include "auth/msa_auth.h"\n#include "catalog/catalog.h"\n#include "stb_image.h"
 
 #define W 640
 #define H 480
@@ -31,7 +31,7 @@ static SDL_Renderer *ren;
 static SDL_Color white={235,241,250,255}, muted={139,154,176,255}, cyan={47,205,220,255};
 static int selected=0, page=0, audio_ready=0, controller_count=0, core_status=-1;
 static Sint16 axes[SDL_CONTROLLER_AXIS_MAX]={0};
-static SDL_AudioDeviceID audio_device=0;
+static SDL_AudioDeviceID audio_device=0;\nstatic int catalog_cursor=0;\nstatic SDL_Texture *catalog_texture=NULL;\nstatic char catalog_texture_id[24]={0};
 static void rect(int x,int y,int w,int h,SDL_Color c){SDL_SetRenderDrawColor(ren,c.r,c.g,c.b,c.a);SDL_Rect r={x,y,w,h};SDL_RenderFillRect(ren,&r);}
 static void txt(int x,int y,const char*s,int scale,SDL_Color c){
  SDL_SetRenderDrawColor(ren,c.r,c.g,c.b,c.a);
@@ -40,10 +40,42 @@ static void txt(int x,int y,const char*s,int scale,SDL_Color c){
 }
 static int wifi_seen(void){struct ifaddrs *a=NULL;int ok=0;if(getifaddrs(&a))return 0;for(struct ifaddrs*p=a;p;p=p->ifa_next)if(p->ifa_name && (strstr(p->ifa_name,"wlan")||strstr(p->ifa_name,"wl")))if(p->ifa_addr&&p->ifa_addr->sa_family==AF_INET)ok=1;freeifaddrs(a);return ok;}
 static int internet_ok(void){struct addrinfo h={0},*r=NULL;h.ai_socktype=SOCK_STREAM;h.ai_family=AF_INET;int ok=getaddrinfo("example.com","443",&h,&r)==0;if(r)freeaddrinfo(r);return ok;}
-static void draw(void){
+
+static int catalog_item(int page,int index,oc_game_t*out){
+ if(page==2)return oc_get_favorite(index,out);
+ if(page==7)return oc_get_recent(index,out);
+ return oc_get(index,out);
+}
+static int catalog_items(int page){return page==2?oc_count_favorites():page==7?oc_count_recent():oc_count();}
+static void catalog_cover(const char*product){
+ if(catalog_texture&&strcmp(catalog_texture_id,product)==0)return;
+ if(catalog_texture){SDL_DestroyTexture(catalog_texture);catalog_texture=NULL;catalog_texture_id[0]=0;}
+ unsigned char*jpg=NULL;size_t n=0;if(oc_cover_read(product,&jpg,&n)!=0)return;
+ int w=0,h=0,channels=0;unsigned char*pixels=stbi_load_from_memory(jpg,(int)n,&w,&h,&channels,3);free(jpg);
+ if(!pixels)return;
+ SDL_Surface*surface=SDL_CreateRGBSurfaceWithFormatFrom(pixels,w,h,24,w*3,SDL_PIXELFORMAT_RGB24);
+ if(surface){catalog_texture=SDL_CreateTextureFromSurface(ren,surface);SDL_FreeSurface(surface);}
+ stbi_image_free(pixels);
+ if(catalog_texture)snprintf(catalog_texture_id,sizeof(catalog_texture_id),"%s",product);
+}
+static void draw_catalog_page(int page){
+ rect(194,125,425,300,(SDL_Color){20,31,49,255});
+ int count=catalog_items(page);if(count<1){txt(214,155,"NENHUM JOGO NO CACHE",2,cyan);txt(214,205,"Y: ATUALIZAR CATALOGO",1,white);txt(214,250,oc_message(),1,muted);return;}
+ if(catalog_cursor>=count)catalog_cursor=count-1;if(catalog_cursor<0)catalog_cursor=0;
+ oc_game_t g;if(!catalog_item(page,catalog_cursor,&g))return;
+ catalog_cover(g.product);
+ if(catalog_texture){SDL_Rect dst={214,145,126,189};SDL_RenderCopy(ren,catalog_texture,NULL,&dst);}
+ txt(356,150,g.name,2,white);
+ txt(356,190,g.favorite?"FAVORITO: SIM":"FAVORITO: NAO",1,g.favorite?cyan:muted);
+ char line[64];snprintf(line,sizeof(line),"JOGO %d DE %d",catalog_cursor+1,count);txt(356,220,line,1,muted);
+ txt(356,260,"X: FAVORITAR",1,cyan);txt(356,285,"A: MARCAR RECENTE",1,white);
+ txt(214,355,oc_message(),1,muted);
+ txt(214,390,"Y: ATUALIZAR  ESQ/DIR: LISTA",1,white);
+}
+\nstatic void draw(void){
  SDL_SetRenderDrawColor(ren,10,15,25,255);SDL_RenderClear(ren);
  rect(0,0,W,58,(SDL_Color){17,26,42,255});rect(0,56,W,2,cyan);
- txt(22,17,"ORBITA",4,white);txt(195,23,"R36S EDITION  BETA 0.3",1,muted);
+ txt(22,17,"ORBITA",4,white);txt(195,23,"R36S EDITION  BETA 0.5",1,muted);
  rect(18,78,150,382,(SDL_Color){17,25,40,255});
  const char*nav[]={"HOME","CATALOGO","BIBLIOTECA","REDE","CONTROLES","ENGINE","LOGIN"};
  for(int i=0;i<7;i++){int y=104+i*57;if(selected==i){rect(27,y-8,132,38,(SDL_Color){28,67,82,255});rect(27,y-8,3,38,cyan);}txt(42,y,nav[i],1,selected==i?cyan:white);}
@@ -52,8 +84,8 @@ static void draw(void){
   rect(194,125,425,112,(SDL_Color){20,31,49,255});txt(214,146,"EXECUCAO NATIVA ARM64",2,cyan);txt(214,180,"RK3326 / AARCH64",1,white);txt(214,203,"GRAFICOS SDL2 / KMSDRM",1,muted);
   rect(194,252,204,100,(SDL_Color){20,31,49,255});txt(210,270,"WIFI OTG",1,muted);txt(210,300,wifi_seen()?"ADAPTADOR OK":"NAO DETECTADO",2,wifi_seen()?cyan:muted);
   rect(414,252,205,100,(SDL_Color){20,31,49,255});txt(430,270,"INTERNET",1,muted);txt(430,300,internet_ok()?"ONLINE":"OFFLINE",2,internet_ok()?cyan:muted);
-  rect(194,368,425,62,(SDL_Color){20,31,49,255});txt(211,382,"BETA 0.4 - MICROSOFT LOGIN",1,white);txt(211,405,"STREAMING E JOGOS NATIVOS: EM DESENVOLVIMENTO",1,muted);
- } else if(page==3){rect(194,125,425,230,(SDL_Color){20,31,49,255});txt(214,150,"REDE DO ARKOS",2,cyan);txt(214,195,wifi_seen()?"INTERFACE WIFI DETECTADA":"INTERFACE WIFI NAO ENCONTRADA",1,white);txt(214,230,internet_ok()?"DNS E INTERNET OK":"SEM RESOLUCAO DNS",1,white);txt(214,285,"O ORBITA USA A REDE DO SISTEMA",1,muted);}
+  rect(194,368,425,62,(SDL_Color){20,31,49,255});txt(211,382,"BETA 0.5 - MICROSOFT LOGIN",1,white);txt(211,405,"STREAMING E JOGOS NATIVOS: EM DESENVOLVIMENTO",1,muted);
+ } else if(page==1||page==2||page==7){draw_catalog_page(page);\n } else if(page==3){rect(194,125,425,230,(SDL_Color){20,31,49,255});txt(214,150,"REDE DO ARKOS",2,cyan);txt(214,195,wifi_seen()?"INTERFACE WIFI DETECTADA":"INTERFACE WIFI NAO ENCONTRADA",1,white);txt(214,230,internet_ok()?"DNS E INTERNET OK":"SEM RESOLUCAO DNS",1,white);txt(214,285,"O ORBITA USA A REDE DO SISTEMA",1,muted);}
  else if(page==4){rect(194,125,425,230,(SDL_Color){20,31,49,255});txt(214,145,"SDL2 - CONTROLES",2,cyan);
   char line[80];snprintf(line,sizeof(line),"CONTROLES CONECTADOS: %d",controller_count);txt(214,180,line,1,white);
   snprintf(line,sizeof(line),"LEFT X:%d Y:%d",(int)axes[SDL_CONTROLLER_AXIS_LEFTX],(int)axes[SDL_CONTROLLER_AXIS_LEFTY]);txt(214,210,line,1,white);
@@ -87,12 +119,12 @@ int main(int argc,char**argv){(void)argc;(void)argv;if(SDL_Init(SDL_INIT_VIDEO|S
  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"1");SDL_Window*w=SDL_CreateWindow("ORBITA R36S - BETA 0.4",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_FULLSCREEN);if(!w)w=SDL_CreateWindow("ORBITA R36S - BETA 0.1",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,0);
  ren=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);if(!ren)ren=SDL_CreateRenderer(w,-1,SDL_RENDERER_SOFTWARE);if(!ren){fprintf(stderr,"SDL renderer: %s\n",SDL_GetError());SDL_Quit();return 3;}
  for(int i=0;i<SDL_NumJoysticks();i++)if(SDL_IsGameController(i)&&SDL_GameControllerOpen(i))controller_count++;
- core_status=orbita_core_probe();int running=1;SDL_Event e;draw();while(running){if(SDL_WaitEventTimeout(&e,250)){if(e.type==SDL_QUIT){running=0;break;}if(e.type==SDL_KEYDOWN){switch(e.key.keysym.sym){case SDLK_ESCAPE:case SDLK_BACKSPACE:running=0;break;case SDLK_UP:selected=(selected+6)%7;break;case SDLK_DOWN:selected=(selected+1)%7;break;case SDLK_RETURN:case SDLK_SPACE:page=selected;if(page==6){msa_status_t st;msa_auth_get_status(&st);if(st.state==MSA_IDLE||st.state==MSA_FAILED||st.state==MSA_CANCELLED)msa_auth_start();}break;case SDLK_HOME:page=0;selected=0;break;default:break;}draw();}
- if(e.type==SDL_CONTROLLERBUTTONDOWN){switch(e.cbutton.button){case SDL_CONTROLLER_BUTTON_DPAD_UP:selected=(selected+6)%7;break;case SDL_CONTROLLER_BUTTON_DPAD_DOWN:selected=(selected+1)%7;break;case SDL_CONTROLLER_BUTTON_A:page=selected;if(page==6){msa_status_t st;msa_auth_get_status(&st);if(st.state==MSA_IDLE||st.state==MSA_FAILED||st.state==MSA_CANCELLED)msa_auth_start();}break;case SDL_CONTROLLER_BUTTON_B:if(page==6){msa_auth_cancel();}else running=0;break;case SDL_CONTROLLER_BUTTON_Y:msa_auth_cancel();break;case SDL_CONTROLLER_BUTTON_START:page=0;selected=0;break;default:break;}draw();}
+ core_status=orbita_core_probe();oc_init();oc_refresh_async();int running=1;SDL_Event e;draw();while(running){if(SDL_WaitEventTimeout(&e,250)){if(e.type==SDL_QUIT){running=0;break;}if(e.type==SDL_KEYDOWN){switch(e.key.keysym.sym){case SDLK_ESCAPE:case SDLK_BACKSPACE:running=0;break;case SDLK_UP:if(page==1||page==2||page==7){if(catalog_cursor>0)catalog_cursor--;}else selected=(selected+7)%8;break;case SDLK_DOWN:if(page==1||page==2||page==7){if(catalog_cursor+1<catalog_items(page))catalog_cursor++;}else selected=(selected+1)%8;break;case SDLK_RETURN:case SDLK_SPACE:page=selected;if(page==6){msa_status_t st;msa_auth_get_status(&st);if(st.state==MSA_IDLE||st.state==MSA_FAILED||st.state==MSA_CANCELLED)msa_auth_start();}break;case SDLK_HOME:page=0;selected=0;break;case SDLK_x:if(page==1||page==2||page==7){oc_game_t g;if(catalog_item(page,catalog_cursor,&g))oc_toggle_favorite(g.product);}break;case SDLK_y:if(page==1||page==2||page==7)oc_refresh_async();break;default:break;}draw();}
+ if(e.type==SDL_CONTROLLERBUTTONDOWN){switch(e.cbutton.button){case SDL_CONTROLLER_BUTTON_DPAD_UP:selected=(selected+6)%7;break;case SDL_CONTROLLER_BUTTON_DPAD_DOWN:selected=(selected+1)%7;break;case SDL_CONTROLLER_BUTTON_A:if(page==1||page==2||page==7){oc_game_t g;if(catalog_item(page,catalog_cursor,&g))oc_touch_recent(g.product);}else {page=selected;catalog_cursor=0;}if(page==6){msa_status_t st;msa_auth_get_status(&st);if(st.state==MSA_IDLE||st.state==MSA_FAILED||st.state==MSA_CANCELLED)msa_auth_start();}break;case SDL_CONTROLLER_BUTTON_B:if(page==6){msa_auth_cancel();}else running=0;break;case SDL_CONTROLLER_BUTTON_Y:if(page==1||page==2||page==7)oc_refresh_async();else msa_auth_cancel();break;case SDL_CONTROLLER_BUTTON_X:if(page==1||page==2||page==7){oc_game_t g;if(catalog_item(page,catalog_cursor,&g))oc_toggle_favorite(g.product);}break;case SDL_CONTROLLER_BUTTON_START:page=0;selected=0;break;default:break;}draw();}
  if(e.type==SDL_CONTROLLERAXISMOTION){if(e.caxis.axis<SDL_CONTROLLER_AXIS_MAX)axes[e.caxis.axis]=e.caxis.value;if(page==4)draw();}
  if(e.type==SDL_CONTROLLERDEVICEADDED){SDL_GameController *gc=SDL_GameControllerOpen(e.cdevice.which);if(gc)controller_count++;if(page==4)draw();}
  if(e.type==SDL_CONTROLLERDEVICEREMOVED){if(controller_count>0)controller_count--;memset(axes,0,sizeof(axes));if(page==4)draw();}
  if(e.type==SDL_WINDOWEVENT&&e.window.event==SDL_WINDOWEVENT_EXPOSED)draw();
  if(e.type==SDL_QUIT){running=0;break;}
  } if(page==6)draw(); }
- msa_auth_shutdown();if(audio_device)SDL_CloseAudioDevice(audio_device);SDL_QuitSubSystem(SDL_INIT_AUDIO);SDL_DestroyRenderer(ren);SDL_DestroyWindow(w);SDL_Quit();return 0;}
+ oc_shutdown();if(catalog_texture)SDL_DestroyTexture(catalog_texture);msa_auth_shutdown();if(audio_device)SDL_CloseAudioDevice(audio_device);SDL_QuitSubSystem(SDL_INIT_AUDIO);SDL_DestroyRenderer(ren);SDL_DestroyWindow(w);SDL_Quit();return 0;}
