@@ -25,10 +25,10 @@ jobs:
         run: |
           set -eux
           cat > /etc/apt/sources.list <<'EOF'
-          deb [trusted=yes] http://old-releases.ubuntu.com/ubuntu-ports bionic main universe
-          deb [trusted=yes] http://old-releases.ubuntu.com/ubuntu-ports bionic-updates main universe
-          deb [trusted=yes] http://old-releases.ubuntu.com/ubuntu-ports bionic-security main universe
-          deb [trusted=yes] http://old-releases.ubuntu.com/ubuntu-ports bionic-backports main universe
+          deb [trusted=yes] http://ports.ubuntu.com/ubuntu-ports bionic main universe
+          deb [trusted=yes] http://ports.ubuntu.com/ubuntu-ports bionic-updates main universe
+          deb [trusted=yes] http://ports.ubuntu.com/ubuntu-ports bionic-security main universe
+          deb [trusted=yes] http://ports.ubuntu.com/ubuntu-ports bionic-backports main universe
           EOF
           apt-get -o Acquire::Check-Valid-Until=false update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
