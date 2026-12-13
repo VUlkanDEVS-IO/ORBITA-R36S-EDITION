@@ -14,7 +14,7 @@ int oc_refresh_async(void);
 void oc_poll(void);
 int oc_busy(void);
 int oc_count(void);
-int oc_get(int index, oc_game_t *out);
+int oc_get(int index, oc_game_t *out);\nint oc_search_count(const char *query);\nint oc_search_get(const char *query, int index, oc_game_t *out);
 int oc_count_favorites(void);
 int oc_get_favorite(int index, oc_game_t *out);
 int oc_count_recent(void);
