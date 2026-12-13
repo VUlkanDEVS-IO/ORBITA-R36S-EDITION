@@ -1,9 +1,12 @@
+#define _GNU_SOURCE
 #include <stdio.h>
+#include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
 #include "http_parse.h"
 #include "xc_proto.h"
 #include "xc_jitter.h"
+#include "xc_port.h"
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); return 1; } } while (0)
 
@@ -33,6 +36,18 @@ int main(void) {
     CHECK(xcj_waiting_keyframe(&jitter));
     xcj_free(&jitter);
 
+    CHECK(xcn_now_ms() > 0);
+    uint8_t entropy[16];
+    CHECK(xc_seed_material(entropy, sizeof(entropy)) == sizeof(entropy));
+    char temp[] = "/tmp/orbita-ci-XXXXXX";
+    CHECK(mkdtemp(temp) != NULL);
+    CHECK(setenv("ORBITA_DATA_DIR", temp, 1) == 0);
+    const char saved[] = "persistent-state";
+    CHECK(xc_store_save("state/test.bin", saved, sizeof(saved)) == 0);
+    char loaded[sizeof(saved)] = {0};
+    CHECK(xc_store_load("state/test.bin", loaded, sizeof(loaded)) == (int)sizeof(saved));
+    CHECK(memcmp(saved, loaded, sizeof(saved)) == 0);
+    CHECK(xc_store_remove("state/test.bin") == 0);
     puts("ORBITA portable core tests: PASS");
     return 0;
 }
