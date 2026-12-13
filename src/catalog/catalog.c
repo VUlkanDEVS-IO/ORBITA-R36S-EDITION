@@ -59,17 +59,22 @@ static int parse_sigl(const char*json,char ids[][24],int cap){
  cJSON_Delete(j);return n;
 }
 static void save_cache(void){
- cJSON*root=cJSON_CreateArray();if(!root)return;
+ pthread_mutex_lock(&g_lock);
+ cJSON*root=cJSON_CreateArray();if(!root){pthread_mutex_unlock(&g_lock);return;}
  for(int i=0;i<g_n;i++){cJSON*o=cJSON_CreateObject();if(!o)continue;
  cJSON_AddStringToObject(o,"product",g_games[i].product);cJSON_AddStringToObject(o,"name",g_games[i].name);
  cJSON_AddStringToObject(o,"cover",g_games[i].cover_url);cJSON_AddItemToArray(root,o);}
- char*s=cJSON_PrintUnformatted(root);cJSON_Delete(root);if(s){xc_store_save(OC_CACHE,s,strlen(s));free(s);}
+ char*json=cJSON_PrintUnformatted(root);cJSON_Delete(root);
+ if(json){xc_store_save(OC_CACHE,json,strlen(json));free(json);}
+ pthread_mutex_unlock(&g_lock);
 }
 static void load_flags(void){
+ pthread_mutex_lock(&g_lock);
  char b[8192];int n=xc_store_load(OC_FAV,b,sizeof(b)-1);
  if(n>0){b[n]=0;char*save=NULL;for(char*p=strtok_r(b,"\\n",&save);p;p=strtok_r(NULL,"\\n",&save)){int i=find_game(p);if(i>=0)g_games[i].favorite=1;}}
  n=xc_store_load(OC_RECENT,b,sizeof(b)-1);
  if(n>0){b[n]=0;char*save=NULL;int rank=0;for(char*p=strtok_r(b,"\\n",&save);p;p=strtok_r(NULL,"\\n",&save)){int i=find_game(p);if(i>=0){g_games[i].recent=1;g_games[i].recent_rank=rank++;}}}
+ pthread_mutex_unlock(&g_lock);
 }
 static void save_flags(const char*file,int recent){
  char b[8192];size_t n=0;
@@ -103,7 +108,7 @@ static int hydrate(char ids[][24],int n){
   snprintf(path+used,sizeof(path)-used,"&market=BR&languages=pt-BR&fieldsTemplate=Browse");
   if(get_url(path,&body,NULL))continue;cJSON*j=cJSON_Parse(body);free(body);if(!j)continue;
   const cJSON*products=cJSON_GetObjectItemCaseSensitive(j,"Products"),*p;
-  cJSON_ArrayForEach(p,products){
+  pthread_mutex_lock(&g_lock);\n  cJSON_ArrayForEach(p,products){
    const cJSON*pid=cJSON_GetObjectItemCaseSensitive(p,"ProductId");if(!cJSON_IsString(pid))continue;
    const cJSON*lp=cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(p,"LocalizedProperties"),0);
    const cJSON*title=lp?cJSON_GetObjectItemCaseSensitive(lp,"ProductTitle"):NULL;
@@ -115,7 +120,7 @@ static int hydrate(char ids[][24],int n){
     if(!cJSON_IsString(purpose)||!cJSON_IsString(u))continue;int rank=!strcmp(purpose->valuestring,"Poster")?0:!strcmp(purpose->valuestring,"BoxArt")?1:!strcmp(purpose->valuestring,"BrandedKeyArt")?2:99;
     if(rank<best&&strstr(u->valuestring,"store-images.s-microsoft.com")){best=rank;uri=u->valuestring;}}
    if(uri){if(uri[0]=='/')snprintf(g_games[idx].cover_url,sizeof(g_games[idx].cover_url),"https:%s",uri);else snprintf(g_games[idx].cover_url,sizeof(g_games[idx].cover_url),"%s",uri);}
-  }cJSON_Delete(j);
+  }pthread_mutex_unlock(&g_lock);cJSON_Delete(j);
  }
  return g_n;
 }
