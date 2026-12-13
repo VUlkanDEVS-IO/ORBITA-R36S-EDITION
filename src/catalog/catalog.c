@@ -28,7 +28,6 @@ static pthread_t g_thread;
 static int g_thread_valid=0;
 static atomic_int g_busy=0;
 static char g_message[128]="CACHE LOCAL";
-static char g_error[128]="";
 static atomic_int g_shutdown=0;
 
 static size_t write_cb(char *p,size_t s,size_t n,void *u){
@@ -42,7 +41,7 @@ static int get_url(const char *url,char **out,size_t *len){
  curl_easy_setopt(c,CURLOPT_URL,url);curl_easy_setopt(c,CURLOPT_FOLLOWLOCATION,0L);
  curl_easy_setopt(c,CURLOPT_CONNECTTIMEOUT,12L);curl_easy_setopt(c,CURLOPT_TIMEOUT,30L);
  curl_easy_setopt(c,CURLOPT_NOSIGNAL,1L);curl_easy_setopt(c,CURLOPT_SSL_VERIFYPEER,1L);
- curl_easy_setopt(c,CURLOPT_SSL_VERIFYHOST,2L);curl_easy_setopt(c,CURLOPT_WRITEFUNCTION,write_cb);
+ curl_easy_setopt(c,CURLOPT_SSL_VERIFYHOST,2L);\n#if LIBCURL_VERSION_NUM >= 0x075500\n curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,"https");\n#endif\n curl_easy_setopt(c,CURLOPT_WRITEFUNCTION,write_cb);
  curl_easy_setopt(c,CURLOPT_WRITEDATA,&b);curl_easy_setopt(c,CURLOPT_USERAGENT,"ORBITA-R36S/0.5");
  CURLcode rc=curl_easy_perform(c);long status=0;curl_easy_getinfo(c,CURLINFO_RESPONSE_CODE,&status);curl_easy_cleanup(c);
  if(rc!=CURLE_OK||status<200||status>=300||!b.p){free(b.p);return -1;}
@@ -138,8 +137,8 @@ static void*worker(void*unused){
  (void)unused;curl_global_init(CURL_GLOBAL_DEFAULT);set_message("BUSCANDO CATALOGO REAL...");
  char pop[OC_SIGL_MAX][24],fresh[256][24];int np=fetch_sigl(OC_POPULAR,pop,OC_SIGL_MAX),nn=fetch_sigl(OC_NEW,fresh,256);
  char ids[OC_MAX][24];int n=0;
- for(int i=0;i<np&&n<OC_MAX;i++)snprintf(ids[n++],24,"%s",pop[i]);
- for(int i=0;i<nn&&n<OC_MAX;i++){int dup=0;for(int k=0;k<n;k++)if(!strcmp(ids[k],fresh[i]))dup=1;if(!dup)snprintf(ids[n++],24,"%s",fresh[i]);}
+ for(int i=0;i<nn&&i<30&&n<OC_MAX;i++)snprintf(ids[n++],24,"%s",fresh[i]);
+ for(int i=0;i<np&&n<OC_MAX;i++){int dup=0;for(int k=0;k<n;k++)if(!strcmp(ids[k],pop[i]))dup=1;if(!dup)snprintf(ids[n++],24,"%s",pop[i]);}
  if(n){hydrate(ids,n);load_flags();save_cache();download_covers();set_message("CATALOGO ATUALIZADO");}
  else set_message("SEM REDE - USANDO CACHE");
  curl_global_cleanup();atomic_store(&g_busy,0);return NULL;
