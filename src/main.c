@@ -45,8 +45,8 @@ static void draw(void){
  rect(0,0,W,58,(SDL_Color){17,26,42,255});rect(0,56,W,2,cyan);
  txt(22,17,"ORBITA",4,white);txt(195,23,"R36S EDITION  BETA 0.3",1,muted);
  rect(18,78,150,382,(SDL_Color){17,25,40,255});
- const char*nav[]={"HOME","CATALOGO","BIBLIOTECA","REDE","CONTROLES","ENGINE"};
- for(int i=0;i<6;i++){int y=104+i*57;if(selected==i){rect(27,y-8,132,38,(SDL_Color){28,67,82,255});rect(27,y-8,3,38,cyan);}txt(42,y,nav[i],1,selected==i?cyan:white);}
+ const char*nav[]={"HOME","CATALOGO","BIBLIOTECA","REDE","CONTROLES","ENGINE","LOGIN"};
+ for(int i=0;i<7;i++){int y=104+i*57;if(selected==i){rect(27,y-8,132,38,(SDL_Color){28,67,82,255});rect(27,y-8,3,38,cyan);}txt(42,y,nav[i],1,selected==i?cyan:white);}
  txt(195,88,page==0?"PAINEL DO SISTEMA":page==1?"CATALOGO":page==2?"BIBLIOTECA":page==3?"CONECTIVIDADE":page==4?"MAPEAMENTO DE CONTROLES":page==5?"NUCLEO ORBITA":"LOGIN MICROSOFT",2,white);
  if(page==0){
   rect(194,125,425,112,(SDL_Color){20,31,49,255});txt(214,146,"EXECUCAO NATIVA ARM64",2,cyan);txt(214,180,"RK3326 / AARCH64",1,white);txt(214,203,"GRAFICOS SDL2 / KMSDRM",1,muted);
@@ -88,7 +88,7 @@ int main(int argc,char**argv){(void)argc;(void)argv;if(SDL_Init(SDL_INIT_VIDEO|S
  ren=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);if(!ren)ren=SDL_CreateRenderer(w,-1,SDL_RENDERER_SOFTWARE);if(!ren){fprintf(stderr,"SDL renderer: %s\n",SDL_GetError());SDL_Quit();return 3;}
  for(int i=0;i<SDL_NumJoysticks();i++)if(SDL_IsGameController(i)&&SDL_GameControllerOpen(i))controller_count++;
  core_status=orbita_core_probe();int running=1;SDL_Event e;draw();while(running){while(SDL_WaitEvent(&e)){if(e.type==SDL_QUIT){running=0;break;}if(e.type==SDL_KEYDOWN){switch(e.key.keysym.sym){case SDLK_ESCAPE:case SDLK_BACKSPACE:running=0;break;case SDLK_UP:selected=(selected+6)%7;break;case SDLK_DOWN:selected=(selected+1)%7;break;case SDLK_RETURN:case SDLK_SPACE:page=selected;if(page==6){msa_status_t st;msa_auth_get_status(&st);if(st.state==MSA_IDLE||st.state==MSA_FAILED||st.state==MSA_CANCELLED)msa_auth_start();}break;case SDLK_HOME:page=0;selected=0;break;default:break;}draw();}
- if(e.type==SDL_CONTROLLERBUTTONDOWN){switch(e.cbutton.button){case SDL_CONTROLLER_BUTTON_DPAD_UP:selected=(selected+5)%6;break;case SDL_CONTROLLER_BUTTON_DPAD_DOWN:selected=(selected+1)%6;break;case SDL_CONTROLLER_BUTTON_A:page=selected;if(page==6){msa_status_t st;msa_auth_get_status(&st);if(st.state==MSA_IDLE||st.state==MSA_FAILED||st.state==MSA_CANCELLED)msa_auth_start();}break;case SDL_CONTROLLER_BUTTON_B:if(page==6){msa_auth_cancel();}else running=0;break;case SDL_CONTROLLER_BUTTON_Y:msa_auth_cancel();break;case SDL_CONTROLLER_BUTTON_START:page=0;selected=0;break;default:break;}draw();}
+ if(e.type==SDL_CONTROLLERBUTTONDOWN){switch(e.cbutton.button){case SDL_CONTROLLER_BUTTON_DPAD_UP:selected=(selected+6)%7;break;case SDL_CONTROLLER_BUTTON_DPAD_DOWN:selected=(selected+1)%7;break;case SDL_CONTROLLER_BUTTON_A:page=selected;if(page==6){msa_status_t st;msa_auth_get_status(&st);if(st.state==MSA_IDLE||st.state==MSA_FAILED||st.state==MSA_CANCELLED)msa_auth_start();}break;case SDL_CONTROLLER_BUTTON_B:if(page==6){msa_auth_cancel();}else running=0;break;case SDL_CONTROLLER_BUTTON_Y:msa_auth_cancel();break;case SDL_CONTROLLER_BUTTON_START:page=0;selected=0;break;default:break;}draw();}
  if(e.type==SDL_CONTROLLERAXISMOTION){if(e.caxis.axis<SDL_CONTROLLER_AXIS_MAX)axes[e.caxis.axis]=e.caxis.value;if(page==4)draw();}
  if(e.type==SDL_CONTROLLERDEVICEADDED){SDL_GameController *gc=SDL_GameControllerOpen(e.cdevice.which);if(gc)controller_count++;if(page==4)draw();}
  if(e.type==SDL_CONTROLLERDEVICEREMOVED){if(controller_count>0)controller_count--;memset(axes,0,sizeof(axes));if(page==4)draw();}
