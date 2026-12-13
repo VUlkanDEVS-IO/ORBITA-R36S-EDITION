@@ -151,6 +151,12 @@ void oc_poll(void){}
 int oc_busy(void){return atomic_load(&g_busy);}
 int oc_count(void){pthread_mutex_lock(&g_lock);int n=g_n;pthread_mutex_unlock(&g_lock);return n;}
 int oc_get(int i,oc_game_t*out){if(!out)return 0;pthread_mutex_lock(&g_lock);int ok=i>=0&&i<g_n;if(ok)*out=g_games[i];pthread_mutex_unlock(&g_lock);return ok;}
+static int name_matches(const char*name,const char*q){
+ if(!q||!*q)return 1;size_t n=strlen(q);if(n>127)return 0;
+ for(const char*p=name;*p;p++)if(strncasecmp(p,q,n)==0)return 1;return 0;
+}
+int oc_search_count(const char*q){pthread_mutex_lock(&g_lock);int n=0;for(int i=0;i<g_n;i++)if(name_matches(g_games[i].name,q))n++;pthread_mutex_unlock(&g_lock);return n;}
+int oc_search_get(const char*q,int index,oc_game_t*out){if(!out||index<0)return 0;pthread_mutex_lock(&g_lock);int n=0,ok=0;for(int i=0;i<g_n;i++)if(name_matches(g_games[i].name,q)){if(n++==index){*out=g_games[i];ok=1;break;}}pthread_mutex_unlock(&g_lock);return ok;}
 int oc_count_favorites(void){pthread_mutex_lock(&g_lock);int n=0;for(int i=0;i<g_n;i++)n+=g_games[i].favorite;pthread_mutex_unlock(&g_lock);return n;}
 int oc_get_favorite(int i,oc_game_t*out){if(!out)return 0;pthread_mutex_lock(&g_lock);int n=0,ok=0;for(int k=0;k<g_n;k++)if(g_games[k].favorite){if(n++==i){*out=g_games[k];ok=1;break;}}pthread_mutex_unlock(&g_lock);return ok;}
 int oc_count_recent(void){pthread_mutex_lock(&g_lock);int n=0;for(int i=0;i<g_n;i++)n+=g_games[i].recent;pthread_mutex_unlock(&g_lock);return n;}
