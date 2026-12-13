@@ -14,3 +14,6 @@ The imported ORBITA files retain their upstream notices. Changes made for this p
 
 - `app/h264play/source/login/cjson/cJSON.c` and `cJSON.h`: cJSON JSON parser (MIT license; see `third_party/orbita/source/login/cjson/LICENSE`). Imported for Microsoft/Xbox auth response handling.
 - Build 0.4 uses libcurl (system-provided) for HTTPS, with peer and hostname verification enabled.
+
+- `src/catalog/stb_image.h` / `src/catalog/stb_image_impl.c`: stb_image v2.30, public domain (JPEG decoder only in this build); upstream notice is retained in the header.
+- Build 0.5 catalog integration uses libcurl (system-provided) for public Microsoft Game Pass SIGL, Display Catalog, and store-images HTTPS requests.
