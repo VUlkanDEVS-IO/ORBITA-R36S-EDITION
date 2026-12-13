@@ -1,57 +1,10 @@
-name: ORBITA R36S Beta 0.4 ARM64
+name: ORBITA R36S Beta 0.4 ARM64 (historical)
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'src/**'
-      - 'third_party/orbita/**'
-      - 'tests/**'
-      - 'CMakeLists.txt'
-      - '.github/workflows/beta-0.4-arm64.yml'
-      - 'orbita.sh'
 permissions:
   contents: read
 jobs:
-  build-r36s:
-    name: Compile portable ORBITA core and package
+  archived:
     runs-on: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build pkg-config libsdl2-dev libcurl4-openssl-dev zip file
-      - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/stage" -DBUILD_TESTING=ON
-      - name: Build
-        run: cmake --build build --parallel 2
-      - name: Run portable-core tests
-        run: ctest --test-dir build --output-on-failure
-      - name: Verify AArch64 output
-        run: |
-          file build/orbita-r36s build/DARKexec
-          readelf -h build/orbita-r36s | grep -E 'Class:|Machine:'
-          readelf -h build/DARKexec | grep -E 'Class:|Machine:'
-          test "$(readelf -h build/DARKexec | grep Machine: | grep -c AArch64)" -eq 1
-      - name: Install and package
-        run: |
-          cmake --install build
-          mkdir -p dist/ORBITA
-          cp orbita.sh dist/ORBITA/orbita.sh
-          cp -a stage/orbita dist/ORBITA/orbita
-          mkdir -p dist/ORBITA/orbita/config
-          cp orbita/config/default.ini dist/ORBITA/orbita/config/default.ini
-          cp -a LICENSE THIRD_PARTY.md dist/ORBITA/
-          mkdir -p dist/ORBITA/licenses
-          cp third_party/orbita/source/login/cjson/LICENSE dist/ORBITA/licenses/cJSON-LICENSE
-          chmod +x dist/ORBITA/orbita.sh dist/ORBITA/orbita/bin/*
-          cd dist/ORBITA
-          zip -qr ../ORBITA-R36S-BETA-0.4.zip orbita.sh orbita LICENSE THIRD_PARTY.md licenses
-          unzip -l ../ORBITA-R36S-BETA-0.4.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ORBITA-R36S-BETA-0.4-ARM64
-          path: dist/ORBITA-R36S-BETA-0.4.zip
-          if-no-files-found: error
-          retention-days: 30
+      - run: echo "Historical Beta 0.4. Use beta-0.5-arm64.yml for current builds."
