@@ -40,7 +40,7 @@ void msa_auth_get_status(msa_status_t *out) {
     if(!out)return;
     pthread_mutex_lock(&g_lock);*out=g_status;pthread_mutex_unlock(&g_lock);
 }
-static int append_body(char *ptr,size_t size,size_t nmemb,void *userdata) {
+static size_t append_body(char *ptr,size_t size,size_t nmemb,void *userdata) {
     response_t *r=(response_t*)userdata;
     if(size && nmemb>SIZE_MAX/size)return 0;
     size_t n=size*nmemb;
@@ -51,7 +51,7 @@ static int append_body(char *ptr,size_t size,size_t nmemb,void *userdata) {
         char *p=(char*)realloc(r->p,cap);
         if(!p){r->failed=1;return 0;}r->p=p;r->cap=cap;
     }
-    memcpy(r->p+r->n,ptr,n);r->n+=n;r->p[r->n]=0;return (int)n;
+    memcpy(r->p+r->n,ptr,n);r->n+=n;r->p[r->n]=0;return n;
 }
 static int https_post(const char *url,const char *content_type,const char *body,char **out,long *http) {
     *out=NULL;*http=0;
