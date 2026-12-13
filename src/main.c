@@ -12,7 +12,7 @@
 
 #define W 640
 #define H 480
-static const unsigned char font[36][5] = {
+static const unsigned char font[37][5] = {
 {0x7e,0x11,0x11,0x11,0x7e},{0x7f,0x49,0x49,0x49,0x36},{0x3e,0x41,0x41,0x41,0x22},
 {0x7f,0x41,0x41,0x22,0x1c},{0x7f,0x49,0x49,0x49,0x41},{0x7f,0x09,0x09,0x09,0x01},
 {0x3e,0x41,0x49,0x49,0x7a},{0x7f,0x08,0x08,0x08,0x7f},{0x00,0x41,0x7f,0x41,0x00},
@@ -25,7 +25,7 @@ static const unsigned char font[36][5] = {
 {0x3e,0x45,0x49,0x51,0x3e},{0x00,0x42,0x7f,0x40,0x00},{0x62,0x51,0x49,0x49,0x46},
 {0x22,0x41,0x49,0x49,0x36},{0x18,0x14,0x12,0x7f,0x10},{0x2f,0x49,0x49,0x49,0x31},
 {0x3e,0x49,0x49,0x49,0x32},{0x01,0x71,0x09,0x05,0x03},{0x36,0x49,0x49,0x49,0x36},
-{0x26,0x49,0x49,0x49,0x3e},{0x00,0x00,0x00,0x00,0x00}
+{0x26,0x49,0x49,0x49,0x3e},{0x00,0x00,0x08,0x08,0x08}
 };
 static SDL_Renderer *ren;
 static SDL_Color white={235,241,250,255}, muted={139,154,176,255}, cyan={47,205,220,255};
@@ -35,8 +35,8 @@ static SDL_AudioDeviceID audio_device=0;
 static void rect(int x,int y,int w,int h,SDL_Color c){SDL_SetRenderDrawColor(ren,c.r,c.g,c.b,c.a);SDL_Rect r={x,y,w,h};SDL_RenderFillRect(ren,&r);}
 static void txt(int x,int y,const char*s,int scale,SDL_Color c){
  SDL_SetRenderDrawColor(ren,c.r,c.g,c.b,c.a);
- for(;*s;s++,x+=6*scale){char ch=*s; if(ch>='a'&&ch<='z')ch-=32;int ix=ch>='A'&&ch<='Z'?ch-'A':(ch>='0'&&ch<='9'?26+ch-'0':36);
- for(int col=0;col<5;col++)for(int row=0;row<7;row++)if(ix<36 && (font[ix][col]&(1u<<row))){SDL_Rect p={x+col*scale,y+row*scale,scale,scale};SDL_RenderFillRect(ren,&p);}}
+ for(;*s;s++,x+=6*scale){char ch=*s; if(ch>='a'&&ch<='z')ch-=32;int ix=ch>='A'&&ch<='Z'?ch-'A':(ch>='0'&&ch<='9'?26+ch-'0':(ch=='-'?36:37));
+ for(int col=0;col<5;col++)for(int row=0;row<7;row++)if(ix<37 && (font[ix][col]&(1u<<row))){SDL_Rect p={x+col*scale,y+row*scale,scale,scale};SDL_RenderFillRect(ren,&p);}}
 }
 static int wifi_seen(void){struct ifaddrs *a=NULL;int ok=0;if(getifaddrs(&a))return 0;for(struct ifaddrs*p=a;p;p=p->ifa_next)if(p->ifa_name && (strstr(p->ifa_name,"wlan")||strstr(p->ifa_name,"wl")))if(p->ifa_addr&&p->ifa_addr->sa_family==AF_INET)ok=1;freeifaddrs(a);return ok;}
 static int internet_ok(void){struct addrinfo h={0},*r=NULL;h.ai_socktype=SOCK_STREAM;h.ai_family=AF_INET;int ok=getaddrinfo("example.com","443",&h,&r)==0;if(r)freeaddrinfo(r);return ok;}
