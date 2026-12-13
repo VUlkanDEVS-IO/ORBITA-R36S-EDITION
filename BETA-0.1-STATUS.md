@@ -1,28 +1,26 @@
-# ORBITA R36S — Build 0.4
+# ORBITA R36S — Estado Beta 0.5
 
 ## Implementado
-- Tela SDL2 LOGIN, navegação com D-pad/teclado e A para iniciar.
-- Microsoft OAuth 2.0 Device Authorization: pedido do código, exibição de URL/código, polling com `authorization_pending`, `slow_down`, expiração e recusa.
-- Renovação usando refresh token salvo, com remoção do token salvo se a renovação falhar.
-- Xbox User Authentication via `user.auth.xboxlive.com/user/authenticate`.
-- XSTS via `xsts.auth.xboxlive.com/xsts/authorize` para relying party `http://gssv.xboxlive.com/`.
-- cJSON para parsing e construção segura de JSON.
-- libcurl com TLS peer/hostname verification habilitados e redirect desativado.
-- Refresh token guardado em arquivo com modo 0600, sem registrar tokens em logs.
+- Dashboard SDL2 e autenticação Microsoft/Xbox da Build 0.4 preservados.
+- Catálogo público Game Pass Cloud SIGL v3 para Brasil/pt-BR: populares e adicionados recentemente.
+- Hidratação Display Catalog em lotes de até 20 IDs.
+- Nome localizado e arte oficial (Poster/BoxArt/BrandedKeyArt).
+- Capas JPEG oficiais com resolução 176x264 e cache persistente.
+- Busca por nome (teclado USB), favoritos e lista dos 12 jogos recentemente selecionados.
+- Cache offline de metadados, favoritos, recentes e até 36 capas em destaque.
+- Worker em thread separada; validação TLS peer/hostname.
+- Teste smoke para leitura do cache e API de busca.
 
-## Configuração
-- Client ID padrão: o ID público herdado do ORBITA upstream.
-- Override: variável de ambiente `ORBITA_CLIENT_ID`.
-- Endpoint de contas pessoais: `login.microsoftonline.com/consumers`.
-- Escopos: `XboxLive.signin openid profile offline_access`.
-
-## Ainda pendente
-- Validar o login completo com conta Microsoft e R36S físico.
-- Exibir/gerir detalhes de erro XSTS (XErr) com mensagens amigáveis.
-- Persistência mais forte que permissões POSIX (criptografia/keystore não disponível nesta etapa).
-- Login xCloud GSSV, endpoint/região e catálogo.
-- WebRTC/ICE/DTLS/SRTP, vídeo H.264 e áudio Opus.
-- Testar compatibilidade da versão de libcurl/CA bundle com o ArkOS exato.
+## Limitações
+- SIGL é catálogo público: não confirma entitlement/possibilidade de streaming para a conta.
+- Não há ainda consulta GSSV autenticada a `/v2/titles` nem filtro de jogos disponíveis por conta.
+- A lista de recentes é local (jogos selecionados no menu), não o MRU oficial da conta Xbox.
+- A busca por texto nesta etapa usa teclado USB; teclado virtual de controle fica para uma revisão posterior.
+- A capa só fica disponível offline depois de baixada; esta build prioriza as primeiras 36 entradas.
+- A seleção de jogo não inicia streaming. GSSV session, ICE/DTLS/SRTP, WebRTC, H.264 e Opus continuam pendentes.
+- A Build 0.5 precisa passar CI e ser testada fisicamente no R36S/ArkOS.
 
 ## Segurança
-TLS valida certificado e hostname; redirects não são seguidos. O client ID é público e não é um segredo. O refresh token não é criptografado: somente permissões de arquivo 0600 e ausência de logs de token. Nunca compartilhe o diretório de dados nem logs com tokens.
+- Catálogo e imagens são obtidos por HTTPS com validação de certificado e hostname.
+- Nenhuma credencial Microsoft é gravada no cache do catálogo.
+- Endpoints SIGL/Display Catalog são interfaces públicas não documentadas como API de terceiros; podem mudar.
