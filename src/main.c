@@ -72,7 +72,7 @@ static void draw_catalog_page(int page){
  oc_game_t g;if(!catalog_item(page,catalog_cursor,&g))return;
  catalog_cover(g.product);
  if(catalog_texture){SDL_Rect dst={214,145,126,189};SDL_RenderCopy(ren,catalog_texture,NULL,&dst);}
- txt(356,150,g.name,2,white);
+ char title_line[36];snprintf(title_line,sizeof(title_line),"%.31s",g.name);txt(356,150,title_line,2,white);
  txt(356,190,g.favorite?"FAVORITO: SIM":"FAVORITO: NAO",1,g.favorite?cyan:muted);
  char line[64];snprintf(line,sizeof(line),"JOGO %d DE %d",catalog_cursor+1,count);txt(356,220,line,1,muted);
  txt(356,260,"X: FAVORITAR",1,cyan);txt(356,285,"A: MARCAR RECENTE",1,white);
