@@ -35,7 +35,8 @@ static int selected=0, page=0, audio_ready=0, controller_count=0, core_status=-1
 static Sint16 axes[SDL_CONTROLLER_AXIS_MAX]={0};
 static SDL_AudioDeviceID audio_device=0;
 static int catalog_cursor=0;
-static char catalog_query[64]={0};\nstatic int search_mode=0,search_key_cursor=0;
+static char catalog_query[64]={0};
+static int search_mode=0,search_key_cursor=0;
 static SDL_Texture *catalog_texture=NULL;
 static char catalog_texture_id[24]={0};
 static void rect(int x,int y,int w,int h,SDL_Color c){SDL_SetRenderDrawColor(ren,c.r,c.g,c.b,c.a);SDL_Rect r={x,y,w,h};SDL_RenderFillRect(ren,&r);}
@@ -75,9 +76,11 @@ static void draw_virtual_keyboard(void){
  }
  txt(214,385,"D-PAD: ESCOLHER  A: DIGITAR  B: FECHAR",1,muted);
 }
-\nstatic void draw_catalog_page(int page){
+
+static void draw_catalog_page(int page){
  rect(194,125,425,300,(SDL_Color){20,31,49,255});
- if(page==1&&search_mode){draw_virtual_keyboard();return;}\n int count=catalog_items(page);if(count<1){txt(214,155,"NENHUM JOGO NO CACHE",2,cyan);txt(214,205,"Y: ATUALIZAR CATALOGO",1,white);txt(214,250,oc_message(),1,muted);return;}
+ if(page==1&&search_mode){draw_virtual_keyboard();return;}
+ int count=catalog_items(page);if(count<1){txt(214,155,"NENHUM JOGO NO CACHE",2,cyan);txt(214,205,"Y: ATUALIZAR CATALOGO",1,white);txt(214,250,oc_message(),1,muted);return;}
  if(catalog_cursor>=count)catalog_cursor=count-1;if(catalog_cursor<0)catalog_cursor=0;
  oc_game_t g;if(!catalog_item(page,catalog_cursor,&g))return;
  catalog_cover(g.product);
