@@ -29,7 +29,7 @@ static int g_thread_valid=0;
 static atomic_int g_busy=0;
 static char g_message[128]="CACHE LOCAL";
 static char g_error[128]="";
-static int g_shutdown=0;
+static atomic_int atomic_store(&g_shutdown,0);
 
 static size_t write_cb(char *p,size_t s,size_t n,void *u){
  buf_t*b=u;if(s&&n>SIZE_MAX/s)return 0;size_t z=s*n;
@@ -120,10 +120,10 @@ static int hydrate(char ids[][24],int n){
  return g_n;
 }
 static void download_covers(void){
- for(int i=0;i<g_n&&i<36&&!g_shutdown;i++){
+ for(int i=0;i<g_n&&i<36&&!atomic_load(&g_shutdown);i++){
   if(!g_games[i].cover_url[0])continue;char file[64];snprintf(file,sizeof(file),"catalog/covers/%s.jpg",g_games[i].product);
   unsigned char test[1];if(xc_store_load(file,test,sizeof(test))>=0)continue;
-  char url[700];snprintf(url,sizeof(url),"%s?w=176&h=264&q=75&mode=crop&format=jpg",g_games[i].cover_url);
+  char url[700];snprintf(url,sizeof(url),"%s?w=176&h=264&q=75&mode=crop&format=jpg",game.cover_url);
   char*body=NULL;size_t n=0;if(get_url(url,&body,&n)==0){xc_store_save(file,body,n);free(body);}
  }
 }
@@ -133,7 +133,7 @@ static void*worker(void*unused){
  char ids[OC_MAX][24];int n=0;
  for(int i=0;i<np&&n<OC_MAX;i++)snprintf(ids[n++],24,"%s",pop[i]);
  for(int i=0;i<nn&&n<OC_MAX;i++){int dup=0;for(int k=0;k<n;k++)if(!strcmp(ids[k],fresh[i]))dup=1;if(!dup)snprintf(ids[n++],24,"%s",fresh[i]);}
- if(n){pthread_mutex_lock(&g_lock);g_n=0;pthread_mutex_unlock(&g_lock);hydrate(ids,n);load_flags();save_cache();download_covers();set_message("CATALOGO ATUALIZADO");}
+ if(n){hydrate(ids,n);load_flags();save_cache();download_covers();set_message("CATALOGO ATUALIZADO");}
  else set_message("SEM REDE - USANDO CACHE");
  curl_global_cleanup();atomic_store(&g_busy,0);return NULL;
 }
@@ -153,4 +153,4 @@ int oc_toggle_favorite(const char*p){pthread_mutex_lock(&g_lock);int i=find_game
 int oc_touch_recent(const char*p){pthread_mutex_lock(&g_lock);int i=find_game(p);if(i<0){pthread_mutex_unlock(&g_lock);return -1;}for(int k=0;k<g_n;k++)if(g_games[k].recent)g_games[k].recent_rank++;g_games[i].recent=1;g_games[i].recent_rank=0;for(int k=0;k<g_n;k++)if(g_games[k].recent&&g_games[k].recent_rank>=12){g_games[k].recent=0;g_games[k].recent_rank=0;}save_flags(OC_RECENT,1);pthread_mutex_unlock(&g_lock);return 0;}
 int oc_cover_read(const char*p,unsigned char**data,size_t*size){if(!p||!data||!size)return -1;char path[64];snprintf(path,sizeof(path),"catalog/covers/%s.jpg",p);size_t cap=256*1024;unsigned char*b=malloc(cap);if(!b)return -1;int n=xc_store_load(path,b,cap);if(n<=0){free(b);return -1;}*data=b;*size=(size_t)n;return 0;}
 const char*oc_message(void){return g_message;}
-void oc_shutdown(void){g_shutdown=1;if(g_thread_valid){pthread_join(g_thread,NULL);g_thread_valid=0;}}
+void oc_shutdown(void){atomic_store(&g_shutdown,1);if(g_thread_valid){pthread_join(g_thread,NULL);g_thread_valid=0;}}
