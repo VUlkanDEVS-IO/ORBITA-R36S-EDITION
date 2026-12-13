@@ -29,7 +29,7 @@ static int g_thread_valid=0;
 static atomic_int g_busy=0;
 static char g_message[128]="CACHE LOCAL";
 static char g_error[128]="";
-static atomic_int atomic_store(&g_shutdown,0);
+static atomic_int g_shutdown=0;
 
 static size_t write_cb(char *p,size_t s,size_t n,void *u){
  buf_t*b=u;if(s&&n>SIZE_MAX/s)return 0;size_t z=s*n;
