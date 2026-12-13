@@ -34,7 +34,11 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             build-essential pkg-config libsdl2-dev libcurl4-openssl-dev \
             ca-certificates git binutils python3 python3-pip python3-setuptools python3-wheel zip
-          python3 -m pip install --no-cache-dir 'cmake==3.22.6'
+          curl -fL --retry 3 -o /tmp/cmake.tar.gz https://github.com/Kitware/CMake/releases/download/v3.22.6/cmake-3.22.6-linux-aarch64.tar.gz
+          mkdir -p /opt/cmake
+          tar -xzf /tmp/cmake.tar.gz --strip-components=1 -C /opt/cmake
+          export PATH="/opt/cmake/bin:$PATH"
+          cmake --version
       - name: Checkout source
         uses: actions/checkout@v4
       - name: Configure
