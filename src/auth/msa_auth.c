@@ -205,6 +205,7 @@ static int xbox_exchange(const char *access,char **xsts,char *uhs,size_t uhs_cap
     cJSON_AddStringToObject(req,"TokenType","JWT");
     body=cJSON_PrintUnformatted(req);cJSON_Delete(req);secure_free(&user);
     if(!body)return -1;
+    set_status(MSA_XSTS,"Validando autorização XSTS...",NULL);
     resp=NULL;code=0;
     rc=https_post("https://xsts.auth.xboxlive.com/xsts/authorize","application/json",body,&resp,&code);
     secure_free(&body);if(rc||code<200||code>=300){free(resp);return -1;}
