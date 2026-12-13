@@ -30,8 +30,8 @@ jobs:
           deb [trusted=yes] https://old-releases.ubuntu.com/ubuntu-ports bionic-security main universe
           deb [trusted=yes] https://old-releases.ubuntu.com/ubuntu-ports bionic-backports main universe
           EOF
-          apt-get -o Acquire::Check-Valid-Until=false update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+          apt-get -o Acquire::Check-Valid-Until=false -o Acquire::https::Verify-Peer=false -o Acquire::https::Verify-Host=false update
+          DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::https::Verify-Peer=false -o Acquire::https::Verify-Host=false install -y --no-install-recommends \
             build-essential pkg-config libsdl2-dev libcurl4-openssl-dev \
             ca-certificates git binutils python3 python3-pip zip
           python3 -m pip install --no-cache-dir 'cmake==3.22.6'
@@ -61,7 +61,7 @@ jobs:
           install -m 755 build-r36s/DARKexec dist/DARKexec
           file dist/orbita-r36s dist/DARKexec
           readelf -h dist/orbita-r36s | grep -E 'Class:|Machine:'
-          if readelf --version-info dist/orbita-r36s | grep -Eo 'GLIBC_[0-9]+\\.[0-9]+' | sort -Vu | grep -E 'GLIBC_(2\\.(28|29|3[0-9])|[3-9]\\.)'; then
+          if readelf --version-info dist/orbita-r36s | grep -Eo 'GLIBC_[0-9]+\.[0-9]+' | sort -Vu | grep -E 'GLIBC_(2\.(28|29|3[0-9])|[3-9]\.)'; then
             echo 'ERROR: binary requires GLIBC newer than 2.27'
             exit 1
           fi
