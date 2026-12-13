@@ -1,10 +1,21 @@
 cmake_minimum_required(VERSION 3.16)
-project(orbita_r36s VERSION 0.3.0 LANGUAGES C)
+project(orbita_r36s VERSION 0.4.0 LANGUAGES C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 include(CTest)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
+pkg_check_modules(CURL REQUIRED IMPORTED_TARGET libcurl)
+find_package(Threads REQUIRED)
+
+add_library(orbita-json STATIC third_party/orbita/source/login/cjson/cJSON.c)
+target_include_directories(orbita-json PUBLIC third_party/orbita/source/login/cjson)
+target_compile_options(orbita-json PRIVATE -Wall -Wextra -O2)
+
+add_library(orbita-auth STATIC src/auth/msa_auth.c)
+target_include_directories(orbita-auth PUBLIC src/auth PRIVATE third_party/orbita/source/login/cjson third_party/orbita/source/login)
+target_link_libraries(orbita-auth PUBLIC PkgConfig::CURL Threads::Threads orbita-json orbita-linux-platform)
+target_compile_options(orbita-auth PRIVATE -Wall -Wextra -Wpedantic -O2)
 
 add_library(orbita-portable STATIC
   third_party/orbita/source/login/http_parse.c
@@ -20,7 +31,7 @@ target_include_directories(orbita-linux-platform PUBLIC third_party/orbita/sourc
 target_compile_options(orbita-linux-platform PRIVATE -Wall -Wextra -Wpedantic -O2)
 
 add_executable(orbita-r36s src/main.c src/orbita_core.c)
-target_link_libraries(orbita-r36s PRIVATE PkgConfig::SDL2 orbita-portable orbita-linux-platform)
+target_link_libraries(orbita-r36s PRIVATE PkgConfig::SDL2 orbita-portable orbita-linux-platform orbita-auth)
 target_compile_options(orbita-r36s PRIVATE -Wall -Wextra -Wpedantic -O2)
 
 add_executable(DARKexec src/darkexec.c)
