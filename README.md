@@ -2,24 +2,33 @@
 
 Port Linux/ARM64 do ORBITA para R36S e firmwares da família ArkOS.
 
-## Build 0.4 — Microsoft OAuth e Xbox authentication
-- Tela LOGIN na interface SDL2 com código e endereço de verificação do Microsoft Device Code Flow.
-- OAuth 2.0 Device Authorization para contas Microsoft pessoais (`/consumers`), com polling, intervalo/slow_down, expiração e cancelamento.
-- Refresh token persistido em `$ORBITA_DATA_DIR/auth/refresh-token.dat`; arquivo criado com permissões privadas do usuário (0600). Tokens não são gravados nos logs.
-- Troca do access token por Xbox User Token e depois XSTS para o relying party xCloud GSSV.
-- HTTPS feito por libcurl com validação do certificado e hostname habilitada; redirecionamentos HTTP desativados.
-- Client ID público herdado do projeto ORBITA original; pode ser substituído com `ORBITA_CLIENT_ID`.
-- cJSON importado com licença própria preservada.
+## Build 0.5 — Catálogo Game Pass / xCloud
+- Consulta as listas públicas de jogos em nuvem da Microsoft (SIGL v3, Brasil/pt-BR): populares e adicionados recentemente.
+- Hidrata os IDs em lotes com o Display Catalog e obtém título e arte oficial.
+- Interface SDL2 com catálogo, pesquisa por teclado USB, favoritos e lista local de jogos recentemente selecionados.
+- Baixa capas JPEG oficiais e guarda em `$ORBITA_DATA_DIR/catalog/covers`.
+- Cache offline de metadados, favoritos, recentes e até 36 capas em destaque.
+- Worker em thread separada para não bloquear a interface; HTTPS valida certificado e hostname.
 
-## Requisitos de execução
-A build exige SDL2 e libcurl com backend TLS disponível no sistema ArkOS. O pacote/launcher verifica bibliotecas dinâmicas ausentes. O sistema precisa ter certificados raiz atualizados e relógio correto. Não há client secret embutido.
+## Importante: catálogo vs. disponibilidade para a conta
+Esta etapa usa as listas públicas do catálogo Game Pass Cloud. Ela ainda não consulta a lista privada de títulos realmente jogáveis da conta por meio de uma sessão GSSV autenticada. Portanto, a presença de um título na lista pública não garante que a conta/plano/região possa iniciá-lo. A disponibilidade varia por região e assinatura.
 
-## Limites desta build
-O fluxo Microsoft e a troca Xbox User/XSTS estão implementados, mas precisam ser validados com uma conta real e no R36S físico. Esta build ainda não conecta o resultado XSTS ao catálogo, GSSV streaming login, WebRTC, vídeo ou áudio. Não afirmar que o xCloud está jogável até completar essas etapas. O refresh token é protegido por permissões de arquivo, mas não criptografado; em um dispositivo compartilhado, proteja o acesso ao usuário/SD.
+## Controles
+- D-pad: navegar pelos jogos e menus.
+- A: registrar o jogo como recentemente selecionado.
+- X: adicionar/remover dos favoritos.
+- Y: atualizar o catálogo.
+- Teclado USB: digitar na busca; Backspace apaga e Esc volta ao menu.
 
-DARKexec executa somente ELF64 Linux/AArch64 nativo. Não é emulador Xbox/PS2 e não converte XEX/ISO.
+O botão A ainda não inicia streaming. A integração de sessão xCloud/GSSV e WebRTC permanece como etapa posterior.
+
+## Cache e privacidade
+Os dados persistem em `$HOME/.config/orbita` por padrão (ou `ORBITA_DATA_DIR`). O cache guarda IDs, nomes, URLs de arte, favoritos e seleção recente; não guarda credenciais Microsoft. O catálogo e as capas já armazenadas podem ser exibidos sem rede. Atualizar exige internet.
+
+## Requisitos
+SDL2, libcurl com TLS, certificados raiz do sistema e relógio correto. DARKexec executa ELF64 Linux/AArch64 nativo; não é emulador Xbox/PS2 nem conversor XEX/ISO.
 
 ## Instalação
-Baixe `ORBITA-R36S-BETA-0.4-ARM64` no workflow de Actions. Extraia `orbita.sh` e a pasta `orbita` em `/roms/ports/ORBITA/`. O armazenamento persistente fica em `$HOME/.config/orbita` por padrão; pode ser sobrescrito com `ORBITA_DATA_DIR`.
+Baixe `ORBITA-R36S-BETA-0.5-ARM64` no workflow de Actions. Extraia `orbita.sh` e a pasta `orbita` em `/roms/ports/ORBITA/`.
 
-CI verde comprova compilação e testes automatizados ARM64, não substitui login real nem teste físico.
+CI verde comprova compilação, testes automatizados e empacotamento ARM64. Não substitui teste físico no R36S.
