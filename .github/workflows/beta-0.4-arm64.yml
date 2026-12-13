@@ -41,6 +41,8 @@ jobs:
           mkdir -p dist/ORBITA
           cp orbita.sh dist/ORBITA/orbita.sh
           cp -a stage/orbita dist/ORBITA/orbita
+          mkdir -p dist/ORBITA/orbita/config
+          cp orbita/config/default.ini dist/ORBITA/orbita/config/default.ini
           cp -a LICENSE THIRD_PARTY.md dist/ORBITA/
           chmod +x dist/ORBITA/orbita.sh dist/ORBITA/orbita/bin/*
           cd dist/ORBITA
