@@ -18,7 +18,7 @@
 - A busca por texto nesta etapa usa teclado USB; teclado virtual de controle fica para uma revisão posterior.
 - A capa só fica disponível offline depois de baixada; esta build prioriza as primeiras 36 entradas.
 - A seleção de jogo não inicia streaming. GSSV session, ICE/DTLS/SRTP, WebRTC, H.264 e Opus continuam pendentes.
-- A Build 0.5 precisa passar CI e ser testada fisicamente no R36S/ArkOS.
+- CI ARM64 da Build 0.5 passou (compilação, testes smoke, verificação ELF e ZIP).\n- Teste físico no R36S/ArkOS e validação de catálogo/capas pela rede ainda pendentes.
 
 ## Segurança
 - Catálogo e imagens são obtidos por HTTPS com validação de certificado e hostname.
