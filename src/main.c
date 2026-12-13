@@ -1,0 +1,66 @@
+#define _POSIX_C_SOURCE 200809L
+#include <SDL.h>
+#include <ifaddrs.h>
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#define W 640
+#define H 480
+static const unsigned char font[36][5] = {
+{0x7e,0x11,0x11,0x11,0x7e},{0x7f,0x49,0x49,0x49,0x36},{0x3e,0x41,0x41,0x41,0x22},
+{0x7f,0x41,0x41,0x22,0x1c},{0x7f,0x49,0x49,0x49,0x41},{0x7f,0x09,0x09,0x09,0x01},
+{0x3e,0x41,0x49,0x49,0x7a},{0x7f,0x08,0x08,0x08,0x7f},{0x00,0x41,0x7f,0x41,0x00},
+{0x20,0x40,0x41,0x3f,0x01},{0x7f,0x08,0x14,0x22,0x41},{0x7f,0x40,0x40,0x40,0x40},
+{0x7f,0x02,0x0c,0x02,0x7f},{0x7f,0x04,0x08,0x10,0x7f},{0x3e,0x41,0x41,0x41,0x3e},
+{0x7f,0x09,0x09,0x09,0x06},{0x3e,0x41,0x51,0x21,0x5e},{0x7f,0x09,0x19,0x29,0x46},
+{0x46,0x49,0x49,0x49,0x31},{0x01,0x01,0x7f,0x01,0x01},{0x3f,0x40,0x40,0x40,0x3f},
+{0x1f,0x20,0x40,0x20,0x1f},{0x7f,0x20,0x18,0x20,0x7f},{0x63,0x14,0x08,0x14,0x63},
+{0x07,0x08,0x70,0x08,0x07},{0x61,0x51,0x49,0x45,0x43},
+{0x3e,0x45,0x49,0x51,0x3e},{0x00,0x42,0x7f,0x40,0x00},{0x62,0x51,0x49,0x49,0x46},
+{0x22,0x41,0x49,0x49,0x36},{0x18,0x14,0x12,0x7f,0x10},{0x2f,0x49,0x49,0x49,0x31},
+{0x3e,0x49,0x49,0x49,0x32},{0x01,0x71,0x09,0x05,0x03},{0x36,0x49,0x49,0x49,0x36},
+{0x26,0x49,0x49,0x49,0x3e},{0x00,0x00,0x00,0x00,0x00}
+};
+static SDL_Renderer *ren;
+static SDL_Color white={235,241,250,255}, muted={139,154,176,255}, cyan={47,205,220,255};
+static int selected=0, page=0;
+static void rect(int x,int y,int w,int h,SDL_Color c){SDL_SetRenderDrawColor(ren,c.r,c.g,c.b,c.a);SDL_Rect r={x,y,w,h};SDL_RenderFillRect(ren,&r);}
+static void txt(int x,int y,const char*s,int scale,SDL_Color c){
+ SDL_SetRenderDrawColor(ren,c.r,c.g,c.b,c.a);
+ for(;*s;s++,x+=6*scale){char ch=*s; if(ch>='a'&&ch<='z')ch-=32;int ix=ch>='A'&&ch<='Z'?ch-'A':(ch>='0'&&ch<='9'?26+ch-'0':36);
+ for(int col=0;col<5;col++)for(int row=0;row<7;row++)if(ix<36 && (font[ix][col]&(1u<<row))){SDL_Rect p={x+col*scale,y+row*scale,scale,scale};SDL_RenderFillRect(ren,&p);}}
+}
+static int wifi_seen(void){struct ifaddrs *a=NULL;int ok=0;if(getifaddrs(&a))return 0;for(struct ifaddrs*p=a;p;p=p->ifa_next)if(p->ifa_name && (strstr(p->ifa_name,"wlan")||strstr(p->ifa_name,"wl")))if(p->ifa_addr&&p->ifa_addr->sa_family==AF_INET)ok=1;freeifaddrs(a);return ok;}
+static int internet_ok(void){struct addrinfo h={0},*r=NULL;h.ai_socktype=SOCK_STREAM;h.ai_family=AF_INET;int ok=getaddrinfo("example.com","443",&h,&r)==0;if(r)freeaddrinfo(r);return ok;}
+static void draw(void){
+ SDL_SetRenderDrawColor(ren,10,15,25,255);SDL_RenderClear(ren);
+ rect(0,0,W,58,(SDL_Color){17,26,42,255});rect(0,56,W,2,cyan);
+ txt(22,17,"ORBITA",4,white);txt(195,23,"R36S EDITION  BETA 0.1",1,muted);
+ rect(18,78,150,382,(SDL_Color){17,25,40,255});
+ const char*nav[]={"HOME","CATALOGO","BIBLIOTECA","REDE","CONTROLES"};
+ for(int i=0;i<5;i++){int y=104+i*57;if(selected==i){rect(27,y-8,132,38,(SDL_Color){28,67,82,255});rect(27,y-8,3,38,cyan);}txt(42,y,nav[i],1,selected==i?cyan:white);}
+ txt(195,88,page==0?"PAINEL DO SISTEMA":page==1?"CATALOGO":page==2?"BIBLIOTECA":page==3?"CONECTIVIDADE":"MAPEAMENTO DE CONTROLES",2,white);
+ if(page==0){
+  rect(194,125,425,112,(SDL_Color){20,31,49,255});txt(214,146,"EXECUCAO NATIVA ARM64",2,cyan);txt(214,180,"RK3326 / AARCH64",1,white);txt(214,203,"GRAFICOS SDL2 / KMSDRM",1,muted);
+  rect(194,252,204,100,(SDL_Color){20,31,49,255});txt(210,270,"WIFI OTG",1,muted);txt(210,300,wifi_seen()?"ADAPTADOR OK":"NAO DETECTADO",2,wifi_seen()?cyan:muted);
+  rect(414,252,205,100,(SDL_Color){20,31,49,255});txt(430,270,"INTERNET",1,muted);txt(430,300,internet_ok()?"ONLINE":"OFFLINE",2,internet_ok()?cyan:muted);
+  rect(194,368,425,62,(SDL_Color){20,31,49,255});txt(211,382,"BETA 0.1 - CAMADA BASE",1,white);txt(211,405,"STREAMING E JOGOS NATIVOS: EM DESENVOLVIMENTO",1,muted);
+ } else if(page==3){rect(194,125,425,230,(SDL_Color){20,31,49,255});txt(214,150,"REDE DO ARKOS",2,cyan);txt(214,195,wifi_seen()?"INTERFACE WIFI DETECTADA":"INTERFACE WIFI NAO ENCONTRADA",1,white);txt(214,230,internet_ok()?"DNS E INTERNET OK":"SEM RESOLUCAO DNS",1,white);txt(214,285,"O ORBITA USA A REDE DO SISTEMA",1,muted);}
+ else {rect(194,125,425,230,(SDL_Color){20,31,49,255});txt(214,155,"MODULO EM PREPARACAO",2,cyan);txt(214,198,"ESTA BUILD VALIDA A INTERFACE",1,white);txt(214,224,"E O AMBIENTE ARM64.",1,white);txt(214,278,"NAO INCLUI JOGOS OU BIOS.",1,muted);}
+ txt(20,466,"A: SELECIONAR    DIRECIONAL: NAVEGAR    START: HOME",1,muted);
+ SDL_RenderPresent(ren);
+}
+int main(int argc,char**argv){(void)argc;(void)argv;if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_GAMECONTROLLER|SDL_INIT_EVENTS)!=0){fprintf(stderr,"SDL_Init: %s\n",SDL_GetError());return 2;}
+ SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"1");SDL_Window*w=SDL_CreateWindow("ORBITA R36S - BETA 0.1",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_FULLSCREEN);if(!w)w=SDL_CreateWindow("ORBITA R36S - BETA 0.1",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,0);
+ ren=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);if(!ren)ren=SDL_CreateRenderer(w,-1,SDL_RENDERER_SOFTWARE);if(!ren){fprintf(stderr,"SDL renderer: %s\n",SDL_GetError());SDL_Quit();return 3;}
+ for(int i=0;i<SDL_NumJoysticks();i++)if(SDL_IsGameController(i))SDL_GameControllerOpen(i);
+ int running=1;SDL_Event e;draw();while(running){while(SDL_WaitEvent(&e)){if(e.type==SDL_QUIT){running=0;break;}if(e.type==SDL_KEYDOWN){switch(e.key.keysym.sym){case SDLK_ESCAPE:case SDLK_BACKSPACE:running=0;break;case SDLK_UP:selected=(selected+4)%5;break;case SDLK_DOWN:selected=(selected+1)%5;break;case SDLK_RETURN:case SDLK_SPACE:page=selected;break;case SDLK_HOME:page=0;selected=0;break;default:break;}draw();}
+ if(e.type==SDL_CONTROLLERBUTTONDOWN){switch(e.cbutton.button){case SDL_CONTROLLER_BUTTON_DPAD_UP:selected=(selected+4)%5;break;case SDL_CONTROLLER_BUTTON_DPAD_DOWN:selected=(selected+1)%5;break;case SDL_CONTROLLER_BUTTON_A:page=selected;break;case SDL_CONTROLLER_BUTTON_B:running=0;break;case SDL_CONTROLLER_BUTTON_START:page=0;selected=0;break;default:break;}draw();}
+ if(e.type==SDL_WINDOWEVENT&&e.window.event==SDL_WINDOWEVENT_EXPOSED)draw();
+ if(e.type==SDL_QUIT){running=0;break;}
+ }}
+ SDL_DestroyRenderer(ren);SDL_DestroyWindow(w);SDL_Quit();return 0;}
