@@ -1,24 +1,28 @@
-# ORBITA R36S — Build 0.3
+# ORBITA R36S — Build 0.4
 
-## Integrado do upstream ORBITA
-- `http_parse.c/.h`: parser incremental HTTP/1.1, incluindo Content-Length/chunked e limite de corpo.
-- `xc_proto.c/.h`: serialização de metadados de cliente e pacote Gamepad xCloud.
-- `xc_jitter.c/.h`: buffer fixo RTP/H.264, ordenação/reassembly, NACK e estatísticas de recepção.
-- `xc_port.h` e implementação POSIX Linux: DNS por resolver do sistema, TCP bloqueante/não bloqueante, monotonic clock, cancelamento, entropia, hora e armazenamento persistente com gravação atômica.
-- Painel ENGINE chama verificações reais do parser, serializador e alocação/liberação do jitter buffer.
+## Implementado
+- Tela SDL2 LOGIN, navegação com D-pad/teclado e A para iniciar.
+- Microsoft OAuth 2.0 Device Authorization: pedido do código, exibição de URL/código, polling com `authorization_pending`, `slow_down`, expiração e recusa.
+- Renovação usando refresh token salvo, com remoção do token salvo se a renovação falhar.
+- Xbox User Authentication via `user.auth.xboxlive.com/user/authenticate`.
+- XSTS via `xsts.auth.xboxlive.com/xsts/authorize` para relying party `http://gssv.xboxlive.com/`.
+- cJSON para parsing e construção segura de JSON.
+- libcurl com TLS peer/hostname verification habilitados e redirect desativado.
+- Refresh token guardado em arquivo com modo 0600, sem registrar tokens em logs.
 
-## Testes CI
-- Parser HTTP: resposta HTTP fragmentada com Content-Length.
-- Protocolo: tamanho do pacote de metadados e Gamepad.
-- Jitter: inicialização e liberação do pool.
-- Verificação de arquitetura ELF AArch64 e criação do ZIP.
+## Configuração
+- Client ID padrão: o ID público herdado do ORBITA upstream.
+- Override: variável de ambiente `ORBITA_CLIENT_ID`.
+- Endpoint de contas pessoais: `login.microsoftonline.com/consumers`.
+- Escopos: `XboxLive.signin openid profile offline_access`.
 
 ## Ainda pendente
-- Integração real de `xbox_auth.c`, `https.c` e cadeia de certificados mbedTLS.
-- OAuth device-code, Xbox User Auth e XSTS.
-- Catálogo e download de capas.
-- WebRTC/libpeer, ICE/DTLS/SRTP, decodificação H.264 e áudio Opus.
-- Teste físico de controles, áudio, rede e renderização no R36S.
+- Validar o login completo com conta Microsoft e R36S físico.
+- Exibir/gerir detalhes de erro XSTS (XErr) com mensagens amigáveis.
+- Persistência mais forte que permissões POSIX (criptografia/keystore não disponível nesta etapa).
+- Login xCloud GSSV, endpoint/região e catálogo.
+- WebRTC/ICE/DTLS/SRTP, vídeo H.264 e áudio Opus.
+- Testar compatibilidade da versão de libcurl/CA bundle com o ArkOS exato.
 
-## Segurança e compatibilidade
-O armazenamento usa `ORBITA_DATA_DIR` e gravação atômica; tokens ainda não são gerados nesta build. A resolução DNS usa o resolvedor configurado no ArkOS. O caminho de transporte não-bloqueante usa sockets POSIX.
+## Segurança
+TLS valida certificado e hostname; redirects não são seguidos. O client ID é público e não é um segredo. O refresh token não é criptografado: somente permissões de arquivo 0600 e ausência de logs de token. Nunca compartilhe o diretório de dados nem logs com tokens.
