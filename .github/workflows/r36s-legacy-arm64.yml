@@ -37,7 +37,7 @@ jobs:
               apt-get -o Acquire::Check-Valid-Until=false update
               DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
                 build-essential pkg-config libsdl2-dev libcurl4-openssl-dev \
-                ca-certificates curl git binutils python3 zip
+                ca-certificates curl git binutils file python3 zip
               curl -fL --retry 3 -o /tmp/cmake.tar.gz https://github.com/Kitware/CMake/releases/download/v3.22.6/cmake-3.22.6-linux-aarch64.tar.gz
               mkdir -p /opt/cmake
               tar -xzf /tmp/cmake.tar.gz --strip-components=1 -C /opt/cmake
