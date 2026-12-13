@@ -11,3 +11,6 @@
 - Linux platform adapter in `src/platform/linux/xc_port_posix.c` implements the portable `xc_port.h` contract using POSIX sockets, monotonic clock, OS entropy, and atomic file replacement.
 
 The imported ORBITA files retain their upstream notices. Changes made for this port are identified in this repository's commit history. The Xbox-specific transport, UI, graphics, storage and threading backends are not copied into the R36S package.
+
+- `app/h264play/source/login/cjson/cJSON.c` and `cJSON.h`: cJSON JSON parser (MIT license; see `third_party/orbita/source/login/cjson/LICENSE`). Imported for Microsoft/Xbox auth response handling.
+- Build 0.4 uses libcurl (system-provided) for HTTPS, with peer and hostname verification enabled.
