@@ -76,8 +76,9 @@ static void draw_catalog_page(int page){
  txt(356,190,g.favorite?"FAVORITO: SIM":"FAVORITO: NAO",1,g.favorite?cyan:muted);
  char line[64];snprintf(line,sizeof(line),"JOGO %d DE %d",catalog_cursor+1,count);txt(356,220,line,1,muted);
  txt(356,260,"X: FAVORITAR",1,cyan);txt(356,285,"A: MARCAR RECENTE",1,white);
- txt(214,355,oc_message(),1,muted);
- txt(214,390,"Y: ATUALIZAR  ESQ/DIR: LISTA",1,white);
+ txt(214,345,"BUSCA:",1,cyan);txt(270,345,catalog_query[0]?catalog_query:"TECLADO USB",1,white);
+ txt(214,375,oc_message(),1,muted);
+ txt(214,405,"X: FAVORITO  Y: ATUALIZAR  A: RECENTE",1,white);
 }
 
 static void draw(void){
