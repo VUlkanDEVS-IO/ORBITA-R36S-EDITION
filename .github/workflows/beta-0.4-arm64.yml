@@ -4,8 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'src/**
-      - 'third_party/orbita/source/login/cjson/**''
+      - 'src/**'
       - 'third_party/orbita/**'
       - 'tests/**'
       - 'CMakeLists.txt'
