@@ -2,14 +2,16 @@
 
 Objetivo: concentrar o máximo de subsistemas úteis em cada entrega, mantendo CI frequente e evitando builds cosméticas. Alvo: RK3326/AArch64, ArkOS4Clone, tela 640x480, SDL2, OTG Wi-Fi.
 
-## Estado atual — Beta 0.1
-- [x] Dashboard SDL2 inicial e navegação por controle.
-- [x] Diagnóstico de interface Wi-Fi e DNS do sistema.
+## Estado atual — Beta 0.4
+- [x] Dashboard SDL2, navegação e painel de diagnóstico.
 - [x] DARKexec inicial: valida e inicia ELF64 Linux AArch64.
-- [x] GitHub Actions em runner ARM64, verificação de arquitetura e ZIP para Ports.
-- [x] CI executada com sucesso (builds #1 e #2).
-- [ ] Teste físico no R36S; CI não substitui teste no hardware.
-- [ ] Login, catálogo, sessão xCloud, áudio/vídeo ainda não funcionais.
+- [x] Núcleo portátil do ORBITA: HTTP parser, protocolo Gamepad e jitter buffer RTP/H.264.
+- [x] Camada Linux/POSIX para sockets, DNS, relógio, entropia e armazenamento.
+- [x] OAuth Microsoft Device Code, polling, refresh e persistência privada do refresh token.
+- [x] Troca de token Xbox User e XSTS; TLS via libcurl com validação de certificado/hostname.
+- [x] CI ARM64 compilou e empacotou a Build 0.4; artefato ainda em validação final.
+- [ ] Login real validado no R36S físico; dependente de teste com conta Microsoft.
+- [ ] Catálogo, GSSV streaming login, sessão xCloud, áudio/vídeo ainda não funcionais.
 
 ## Estratégia de código original
 O projeto PS2 identifica o upstream público `Ruanzinh/orbita` como GPL-3.0 e atribui a autoria original a Sergio Lima / sergiolimasks. O port PS2 já contém módulos de login, Xbox auth, catálogo, sessão e WebRTC. A migração deve partir do código original e dos módulos portáveis do port PS2, sem copiar os backends MIPS/PS2 para ARM.
@@ -32,21 +34,22 @@ Saída: ZIP /ports + binários DARKexec e ORBITA ARM64.
 
 ## Build 0.3 — Portabilidade do ORBITA original
 - Importar/organizar os módulos portáveis: cJSON, parsing HTTP, modelos de catálogo, serialização e máquina de estados de sessão.
-- Criar camada de plataforma Linux: HTTP/TLS, armazenamento, relógio, threads, mutexes, sockets e logs.
+- Criar camada de plataforma Linux: armazenamento, relógio, threads, mutexes, sockets e logs; TLS foi integrado na Build 0.4.
 - Separar claramente `platform/linux` dos módulos de protocolo.
 - Compilar catálogo e login em testes de host; testes com respostas JSON sanitizadas.
 - Não portar GSKit, libpad, DEV9/PS2IP, kernel PS2 ou assembly MIPS.
 Saída: cliente com catálogo de demonstração/offline e camada de rede preparada.
 
 ## Build 0.4 — Conta Microsoft / OAuth
-- Fluxo OAuth de dispositivo: mostrar URL e código no R36S; usuário autoriza em celular/PC.
-- Polling, expiração, cancelamento, slowdown, refresh e rotação de tokens.
-- Xbox User Authentication, XSTS e obtenção de endpoint GSSV, reaproveitando o fluxo do ORBITA original onde compatível.
-- TLS com validação de certificado e relógio correto.
-- Armazenar refresh token com permissões restritas; nunca imprimir tokens nos logs nem incluí-los no repositório.
-- Tela de login/logout, status de conta e erros legíveis.
-- Testar primeiro com conta secundária; não prometer suporte a todos os tipos de conta/região.
-Saída: login Microsoft validado, antes de habilitar sessões de jogo.
+- [x] Fluxo OAuth de dispositivo: mostrar URL e código no R36S; usuário autoriza em celular/PC.
+- [x] Polling, expiração, cancelamento, slowdown e refresh.
+- [x] Xbox User Authentication e XSTS para o relying party GSSV.
+- [x] TLS com validação de certificado/hostname via libcurl.
+- [x] Refresh token em arquivo 0600, sem tokens nos logs ou no repositório.
+- [x] Tela de login e status de conta.
+- [ ] Validar autorização e XSTS com conta real no R36S.
+- [ ] Tratar mensagens específicas de XErr e validar compatibilidade de libcurl/CA bundle no ArkOS.
+Saída: fluxo de autenticação compilado; login real ainda aguarda validação no hardware.
 
 ## Build 0.5 — Catálogo real e biblioteca
 - Catálogo da conta, populares/novos/recentes quando suportados pela API.
