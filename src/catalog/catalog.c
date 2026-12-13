@@ -113,7 +113,7 @@ static int hydrate(char ids[][24],int n){
   const cJSON*products=cJSON_GetObjectItemCaseSensitive(j,"Products"),*p;
   pthread_mutex_lock(&g_lock);
   cJSON_ArrayForEach(p,products){
-   const cJSON*pid=cJSON_GetObjectItemCaseSensitive(p,"ProductId");if(!cJSON_IsString(pid))continue;
+   const cJSON*pid=cJSON_GetObjectItemCaseSensitive(p,"ProductId");if(!cJSON_IsString(pid)||!valid_id(pid->valuestring))continue;
    const cJSON*lp=cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(p,"LocalizedProperties"),0);
    const cJSON*title=lp?cJSON_GetObjectItemCaseSensitive(lp,"ProductTitle"):NULL;
    if(!cJSON_IsString(title)||!title->valuestring[0])continue;
@@ -143,8 +143,19 @@ static void*worker(void*unused){
  char ids[OC_MAX][24];int n=0;
  for(int i=0;i<nn&&i<30&&n<OC_MAX;i++)snprintf(ids[n++],24,"%s",fresh[i]);
  for(int i=0;i<np&&n<OC_MAX;i++){int dup=0;for(int k=0;k<n;k++)if(!strcmp(ids[k],pop[i]))dup=1;if(!dup)snprintf(ids[n++],24,"%s",pop[i]);}
- if(n){hydrate(ids,n);load_flags();save_cache();download_covers();set_message("CATALOGO ATUALIZADO");}
- else set_message("SEM REDE - USANDO CACHE");
+ if(n){
+  oc_game_t old[OC_MAX];int old_n;
+  pthread_mutex_lock(&g_lock);old_n=g_n;memcpy(old,g_games,(size_t)old_n*sizeof(oc_game_t));g_n=0;pthread_mutex_unlock(&g_lock);
+  int hydrated=hydrate(ids,n);
+  pthread_mutex_lock(&g_lock);
+  if(hydrated==0){g_n=old_n;memcpy(g_games,old,(size_t)old_n*sizeof(oc_game_t));}
+  else {
+   for(int k=0;k<old_n&&g_n<OC_MAX;k++){int found=0;for(int i=0;i<g_n;i++)if(!strcasecmp(g_games[i].product,old[k].product)){found=1;break;}if(!found)g_games[g_n++]=old[k];}
+  }
+  pthread_mutex_unlock(&g_lock);
+  if(hydrated>0){load_flags();save_cache();set_message("CATALOGO ATUALIZADO");download_covers();}
+  else set_message("FALHA NOS DETALHES - CACHE MANTIDO");
+ }else set_message("SEM REDE - USANDO CACHE");
  curl_global_cleanup();atomic_store(&g_busy,0);return NULL;
 }
 int oc_init(void){curl_global_init(CURL_GLOBAL_DEFAULT);int n=load_cache();curl_global_cleanup();if(n>0)set_message("CACHE OFFLINE DISPONIVEL");return n;}
