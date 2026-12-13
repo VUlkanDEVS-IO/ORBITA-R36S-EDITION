@@ -71,19 +71,19 @@ static void save_cache(void){
 static void load_flags(void){
  pthread_mutex_lock(&g_lock);
  char b[8192];int n=xc_store_load(OC_FAV,b,sizeof(b)-1);
- if(n>0){b[n]=0;char*save=NULL;for(char*p=strtok_r(b,"\\n",&save);p;p=strtok_r(NULL,"\\n",&save)){int i=find_game(p);if(i>=0)g_games[i].favorite=1;}}
+ if(n>0){b[n]=0;char*save=NULL;for(char*p=strtok_r(b,"\n",&save);p;p=strtok_r(NULL,"\n",&save)){int i=find_game(p);if(i>=0)g_games[i].favorite=1;}}
  n=xc_store_load(OC_RECENT,b,sizeof(b)-1);
- if(n>0){b[n]=0;char*save=NULL;int rank=0;for(char*p=strtok_r(b,"\\n",&save);p;p=strtok_r(NULL,"\\n",&save)){int i=find_game(p);if(i>=0){g_games[i].recent=1;g_games[i].recent_rank=rank++;}}}
+ if(n>0){b[n]=0;char*save=NULL;int rank=0;for(char*p=strtok_r(b,"\n",&save);p;p=strtok_r(NULL,"\n",&save)){int i=find_game(p);if(i>=0){g_games[i].recent=1;g_games[i].recent_rank=rank++;}}}
  pthread_mutex_unlock(&g_lock);
 }
 static void save_flags(const char*file,int recent){
  char b[8192];size_t n=0;
  if(recent){
   for(int rank=0;rank<12;rank++)for(int i=0;i<g_n;i++)if(g_games[i].recent&&g_games[i].recent_rank==rank){
-   int z=snprintf(b+n,sizeof(b)-n,"%s\\n",g_games[i].product);if(z<0||(size_t)z>=sizeof(b)-n)break;n+=(size_t)z;
+   int z=snprintf(b+n,sizeof(b)-n,"%s\n",g_games[i].product);if(z<0||(size_t)z>=sizeof(b)-n)break;n+=(size_t)z;
   }
  }else{
-  for(int i=0;i<g_n;i++)if(g_games[i].favorite){int z=snprintf(b+n,sizeof(b)-n,"%s\\n",g_games[i].product);if(z<0||(size_t)z>=sizeof(b)-n)break;n+=(size_t)z;}
+  for(int i=0;i<g_n;i++)if(g_games[i].favorite){int z=snprintf(b+n,sizeof(b)-n,"%s\n",g_games[i].product);if(z<0||(size_t)z>=sizeof(b)-n)break;n+=(size_t)z;}
  }
  xc_store_save(file,b,n);
 }
