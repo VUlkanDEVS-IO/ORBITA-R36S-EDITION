@@ -11,7 +11,8 @@ Objetivo: concentrar o máximo de subsistemas úteis em cada entrega, mantendo C
 - [x] Troca de token Xbox User e XSTS; TLS via libcurl com validação de certificado/hostname.
 - [x] Catálogo público SIGL Game Pass Cloud (BR/pt-BR), metadados Display Catalog e capas oficiais.
 - [x] Busca com teclado virtual, favoritos, recentes locais e cache offline de metadados/capas.
-- [ ] CI ARM64 e teste de rede/visual no R36S ainda em validação.
+- [x] CI ARM64 da Beta 0.5 passou: compilação, smoke tests, verificação ELF e ZIP.
+- [ ] Teste físico no R36S e validação real das chamadas de catálogo/capas.
 - [ ] Login real validado no R36S físico; dependente de teste com conta Microsoft.
 - [ ] Catálogo GSSV filtrado por entitlement da conta, MRU oficial, streaming login, sessão xCloud, áudio/vídeo ainda não funcionais.
 
