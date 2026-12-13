@@ -108,7 +108,8 @@ static int hydrate(char ids[][24],int n){
   snprintf(path+used,sizeof(path)-used,"&market=BR&languages=pt-BR&fieldsTemplate=Browse");
   if(get_url(path,&body,NULL))continue;cJSON*j=cJSON_Parse(body);free(body);if(!j)continue;
   const cJSON*products=cJSON_GetObjectItemCaseSensitive(j,"Products"),*p;
-  pthread_mutex_lock(&g_lock);\n  cJSON_ArrayForEach(p,products){
+  pthread_mutex_lock(&g_lock);
+  cJSON_ArrayForEach(p,products){
    const cJSON*pid=cJSON_GetObjectItemCaseSensitive(p,"ProductId");if(!cJSON_IsString(pid))continue;
    const cJSON*lp=cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(p,"LocalizedProperties"),0);
    const cJSON*title=lp?cJSON_GetObjectItemCaseSensitive(lp,"ProductTitle"):NULL;
