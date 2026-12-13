@@ -1,24 +1,20 @@
-# ORBITA R36S Edition — Beta 0.1
+# ORBITA R36S - Build 0.2 status
 
-## Escopo desta build
-- Aplicativo SDL2 nativo para Linux ARM64.
-- Interface 640x480 para R36S, navegação por D-pad e confirmação A.
-- Detecção de controladores SDL e encerramento pelo botão B.
-- Diagnóstico de interface Wi-Fi e conectividade DNS usando a rede configurada no ArkOS4Clone.
-- Executor `orbita-exec` que valida ELF64 little-endian AArch64 antes de iniciar um payload nativo do usuário.
-- Workflow GitHub Actions em runner ARM64 que compila, verifica a arquitetura ELF e empacota para `/ports`.
+## Implementado nesta build
+- DARKexec oficial: valida ELF64 little-endian, AArch64, ET_EXEC/ET_DYN e limites da tabela de program headers antes de executar.
+- Painel SDL2 de controles com contagem de controles conectados e telemetria dos eixos dos dois analógicos.
+- Detecção de hotplug SDL GameController.
+- Inicialização opcional do subsistema SDL2 Audio e tentativa de abrir o dispositivo padrão.
+- Configuração de deadzone 12000 para ambos os analógicos.
+- Workflow ARM64 dedicado com verificações de arquitetura, códigos de erro do DARKexec e criação do ZIP para Ports.
 
-## Limites honestos
-Esta versão é uma base de execução e diagnóstico. Não contém um recompilador de jogos Xbox 360, não executa XEX/XBE/ISO diretamente e não inclui jogos, BIOS ou firmware. O executor aceita apenas executáveis Linux ELF64 AArch64. Jogos de Xbox 360 exigem um port/recompilação específico por título, com código-fonte ou uma cadeia de recompilação legalmente disponível; não é possível transformar um XEX em ARM64 apenas com um wrapper genérico.
+## Ainda não implementado
+- Não há login Microsoft, OAuth, Xbox User Auth ou XSTS nesta build.
+- Não há catálogo online real.
+- Não há sessão xCloud, WebRTC, decodificação H.264 ou áudio Opus.
+- A detecção SDL Audio não equivale a reprodução de áudio.
+- A telemetria SDL não confirma o mapeamento real do controle interno do R36S; precisa de teste físico.
+- A aceleração Mali/KMSDRM ainda precisa de validação no aparelho.
 
-O OldBits descreve seus ports como recompilados para ARM. A página pública do Left 4 Dead confirma o título como Xbox 360 e acesso antecipado, mas não publica a cadeia de recompilação nem os detalhes internos do port. Não copiamos nem tentamos contornar proteções do OldBits; a engenharia reversa aqui se limita a estudar interfaces públicas, formatos documentados e compatibilidade geral.
-
-## Próximas etapas
-1. Testar o ZIP em ArkOS4Clone real e validar SDL2/KMSDRM, controles e Wi-Fi OTG.
-2. Isolar do ORBITA-PS2 os módulos portáveis: catálogo, JSON, autenticação e protocolo.
-3. Substituir os backends PS2 (GSKit, libpad, DEV9/SMAP e sockets PS2) por Linux/SDL2/POSIX.
-4. Integrar TLS e WebRTC em ARM64 após validar dependências e licenças.
-5. Desenvolver uma cadeia de ports nativos por jogo, separada do cliente ORBITA.
-
-## Instalação
-Extraia `orbita.sh` e a pasta `orbita/` para `/roms/ports/` (ou a pasta Ports equivalente do seu ArkOS). O arquivo final é gerado como artifact do workflow.
+## Critério de validação
+O workflow deve compilar em runner ARM64, verificar que ambos os executáveis são AArch64, confirmar que DARKexec rejeita chamada sem argumento e arquivo inválido, e empacotar ORBITA-R36S-BETA-0.2.zip.
