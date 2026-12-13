@@ -1,0 +1,145 @@
+#define _POSIX_C_SOURCE 200809L
+#include "catalog.h"
+#include "xc_port.h"
+#include "cJSON.h"
+#include <curl/curl.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <ctype.h>
+
+#define OC_MAX 120
+#define OC_SIGL_MAX 4000
+#define OC_BODY_MAX (4u*1024u*1024u)
+#define OC_CACHE "catalog/games.json"
+#define OC_FAV "catalog/favorites.txt"
+#define OC_RECENT "catalog/recent.txt"
+#define OC_POPULAR "6a589fa0-d493-472b-8e20-3813699d7056"
+#define OC_NEW "06323672-b8c8-43cc-b0de-32d5a9834749"
+
+typedef struct { char *p; size_t n,cap; } buf_t;
+static oc_game_t g_games[OC_MAX];
+static int g_n=0;
+static pthread_mutex_t g_lock=PTHREAD_MUTEX_INITIALIZER;
+static pthread_t g_thread;
+static int g_thread_valid=0;
+static atomic_int g_busy=0;
+static char g_message[128]="CACHE LOCAL";
+static char g_error[128]="";
+static int g_shutdown=0;
+
+static size_t write_cb(char *p,size_t s,size_t n,void *u){
+ buf_t*b=u;if(s&&n>SIZE_MAX/s)return 0;size_t z=s*n;
+ if(z>OC_BODY_MAX-b->n)return 0;
+ if(b->n+z+1>b->cap){size_t c=b->cap?b->cap:8192;while(c<b->n+z+1)c*=2;char*q=realloc(b->p,c);if(!q)return 0;b->p=q;b->cap=c;}
+ memcpy(b->p+b->n,p,z);b->n+=z;b->p[b->n]=0;return z;
+}
+static int get_url(const char *url,char **out,size_t *len){
+ *out=NULL;if(len)*len=0;CURL*c=curl_easy_init();if(!c)return -1;buf_t b={0};
+ curl_easy_setopt(c,CURLOPT_URL,url);curl_easy_setopt(c,CURLOPT_FOLLOWLOCATION,0L);
+ curl_easy_setopt(c,CURLOPT_CONNECTTIMEOUT,12L);curl_easy_setopt(c,CURLOPT_TIMEOUT,30L);
+ curl_easy_setopt(c,CURLOPT_NOSIGNAL,1L);curl_easy_setopt(c,CURLOPT_SSL_VERIFYPEER,1L);
+ curl_easy_setopt(c,CURLOPT_SSL_VERIFYHOST,2L);curl_easy_setopt(c,CURLOPT_WRITEFUNCTION,write_cb);
+ curl_easy_setopt(c,CURLOPT_WRITEDATA,&b);curl_easy_setopt(c,CURLOPT_USERAGENT,"ORBITA-R36S/0.5");
+ CURLcode rc=curl_easy_perform(c);long status=0;curl_easy_getinfo(c,CURLINFO_RESPONSE_CODE,&status);curl_easy_cleanup(c);
+ if(rc!=CURLE_OK||status<200||status>=300||!b.p){free(b.p);return -1;}
+ *out=b.p;if(len)*len=b.n;return 0;
+}
+static int valid_id(const char*s){size_t n=strlen(s);if(n<4||n>23)return 0;for(size_t i=0;i<n;i++)if(!isalnum((unsigned char)s[i]))return 0;return 1;}
+static int find_game(const char*p){for(int i=0;i<g_n;i++)if(!strcasecmp(g_games[i].product,p))return i;return -1;}
+static void set_message(const char*m){pthread_mutex_lock(&g_lock);snprintf(g_message,sizeof(g_message),"%s",m);pthread_mutex_unlock(&g_lock);}
+static int parse_sigl(const char*json,char ids[][24],int cap){
+ cJSON*j=cJSON_Parse(json);if(!j)return 0;int n=0;const cJSON*v;
+ cJSON_ArrayForEach(v,j){cJSON*x=cJSON_GetObjectItemCaseSensitive(v,"id");if(!cJSON_IsString(x)||!valid_id(x->valuestring))continue;
+ int dup=0;for(int k=0;k<n;k++)if(!strcasecmp(ids[k],x->valuestring)){dup=1;break;}
+ if(!dup&&n<cap)snprintf(ids[n++],24,"%s",x->valuestring);}
+ cJSON_Delete(j);return n;
+}
+static void save_cache(void){
+ cJSON*root=cJSON_CreateArray();if(!root)return;
+ for(int i=0;i<g_n;i++){cJSON*o=cJSON_CreateObject();if(!o)continue;
+ cJSON_AddStringToObject(o,"product",g_games[i].product);cJSON_AddStringToObject(o,"name",g_games[i].name);
+ cJSON_AddStringToObject(o,"cover",g_games[i].cover_url);cJSON_AddItemToArray(root,o);}
+ char*s=cJSON_PrintUnformatted(root);cJSON_Delete(root);if(s){xc_store_save(OC_CACHE,s,strlen(s));free(s);}
+}
+static void load_flags(void){
+ char b[8192];int n=xc_store_load(OC_FAV,b,sizeof(b)-1);if(n>0){b[n]=0;char*save=NULL;for(char*p=strtok_r(b,"\n",&save);p;p=strtok_r(NULL,"\n",&save)){int i=find_game(p);if(i>=0)g_games[i].favorite=1;}}
+ n=xc_store_load(OC_RECENT,b,sizeof(b)-1);if(n>0){b[n]=0;char*save=NULL;for(char*p=strtok_r(b,"\n",&save);p;p=strtok_r(NULL,"\n",&save)){int i=find_game(p);if(i>=0)g_games[i].recent=1;}}
+}
+static void save_flags(const char*file,int recent){
+ char b[8192];size_t n=0;for(int i=0;i<g_n;i++)if(recent?g_games[i].recent:g_games[i].favorite){int z=snprintf(b+n,sizeof(b)-n,"%s\n",g_games[i].product);if(z<0||(size_t)z>=sizeof(b)-n)break;n+=(size_t)z;}
+ xc_store_save(file,b,n);
+}
+static int load_cache(void){
+ char*b=malloc(OC_BODY_MAX);if(!b)return -1;int n=xc_store_load(OC_CACHE,b,OC_BODY_MAX-1);if(n<=0){free(b);return -1;}b[n]=0;
+ cJSON*j=cJSON_Parse(b);free(b);if(!j)return -1;
+ pthread_mutex_lock(&g_lock);g_n=0;const cJSON*o;
+ cJSON_ArrayForEach(o,j){const char*p=cJSON_GetObjectItemCaseSensitive(o,"product")&&cJSON_IsString(cJSON_GetObjectItemCaseSensitive(o,"product"))?cJSON_GetObjectItemCaseSensitive(o,"product")->valuestring:NULL;
+ const char*name=cJSON_GetObjectItemCaseSensitive(o,"name")&&cJSON_IsString(cJSON_GetObjectItemCaseSensitive(o,"name"))?cJSON_GetObjectItemCaseSensitive(o,"name")->valuestring:NULL;
+ const char*cover=cJSON_GetObjectItemCaseSensitive(o,"cover")&&cJSON_IsString(cJSON_GetObjectItemCaseSensitive(o,"cover"))?cJSON_GetObjectItemCaseSensitive(o,"cover")->valuestring:NULL;
+ if(!p||!name||!valid_id(p)||g_n>=OC_MAX)continue;oc_game_t*g=&g_games[g_n++];snprintf(g->product,sizeof(g->product),"%s",p);snprintf(g->name,sizeof(g->name),"%s",name);if(cover)snprintf(g->cover_url,sizeof(g->cover_url),"%s",cover);}
+ pthread_mutex_unlock(&g_lock);cJSON_Delete(j);load_flags();return g_n;
+}
+static int fetch_sigl(const char*id,char ids[][24],int cap){
+ char url[512],*body=NULL;snprintf(url,sizeof(url),"https://catalog.gamepass.com/sigls/v3?id=%s&market=BR&language=pt-BR&subscriptionContext=none&platformContext=Cloud%%3AXGPUWEB",id);
+ if(get_url(url,&body,NULL))return 0;int n=parse_sigl(body,ids,cap);free(body);return n;
+}
+static int hydrate(char ids[][24],int n){
+ for(int off=0;off<n;off+=20){
+  char path[1024],*body=NULL;size_t used=0;used+=(size_t)snprintf(path+used,sizeof(path)-used,"https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=");
+  int end=off+20<n?off+20:n;for(int i=off;i<end;i++)used+=(size_t)snprintf(path+used,sizeof(path)-used,"%s%s",i==off?"":",",ids[i]);
+  snprintf(path+used,sizeof(path)-used,"&market=BR&languages=pt-BR&fieldsTemplate=Browse");
+  if(get_url(path,&body,NULL))continue;cJSON*j=cJSON_Parse(body);free(body);if(!j)continue;
+  const cJSON*products=cJSON_GetObjectItemCaseSensitive(j,"Products"),*p;
+  cJSON_ArrayForEach(p,products){
+   const cJSON*pid=cJSON_GetObjectItemCaseSensitive(p,"ProductId");if(!cJSON_IsString(pid))continue;
+   const cJSON*lp=cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(p,"LocalizedProperties"),0);
+   const cJSON*title=lp?cJSON_GetObjectItemCaseSensitive(lp,"ProductTitle"):NULL;
+   if(!cJSON_IsString(title)||!title->valuestring[0])continue;
+   int idx=find_game(pid->valuestring);if(idx<0){if(g_n>=OC_MAX)continue;idx=g_n++;memset(&g_games[idx],0,sizeof(g_games[idx]));snprintf(g_games[idx].product,sizeof(g_games[idx].product),"%s",pid->valuestring);}
+   snprintf(g_games[idx].name,sizeof(g_games[idx].name),"%s",title->valuestring);
+   const cJSON*images=lp?cJSON_GetObjectItemCaseSensitive(lp,"Images"):NULL,*im;int best=99;const char*uri=NULL;
+   cJSON_ArrayForEach(im,images){const cJSON*purpose=cJSON_GetObjectItemCaseSensitive(im,"ImagePurpose"),*u=cJSON_GetObjectItemCaseSensitive(im,"Uri");
+    if(!cJSON_IsString(purpose)||!cJSON_IsString(u))continue;int rank=!strcmp(purpose->valuestring,"Poster")?0:!strcmp(purpose->valuestring,"BoxArt")?1:!strcmp(purpose->valuestring,"BrandedKeyArt")?2:99;
+    if(rank<best&&strstr(u->valuestring,"store-images.s-microsoft.com")){best=rank;uri=u->valuestring;}}
+   if(uri){if(uri[0]=='/')snprintf(g_games[idx].cover_url,sizeof(g_games[idx].cover_url),"https:%s",uri);else snprintf(g_games[idx].cover_url,sizeof(g_games[idx].cover_url),"%s",uri);}
+  }cJSON_Delete(j);
+ }
+ return g_n;
+}
+static void download_covers(void){
+ for(int i=0;i<g_n&&i<36&&!g_shutdown;i++){
+  if(!g_games[i].cover_url[0])continue;char file[64];snprintf(file,sizeof(file),"catalog/covers/%s.jpg",g_games[i].product);
+  unsigned char test[1];if(xc_store_load(file,test,sizeof(test))>=0)continue;
+  char url[700];snprintf(url,sizeof(url),"%s?w=176&h=264&q=75&mode=crop&format=jpg",g_games[i].cover_url);
+  char*body=NULL;size_t n=0;if(get_url(url,&body,&n)==0){xc_store_save(file,body,n);free(body);}
+ }
+}
+static void*worker(void*unused){
+ (void)unused;curl_global_init(CURL_GLOBAL_DEFAULT);set_message("BUSCANDO CATALOGO REAL...");
+ char pop[OC_SIGL_MAX][24],fresh[256][24];int np=fetch_sigl(OC_POPULAR,pop,OC_SIGL_MAX),nn=fetch_sigl(OC_NEW,fresh,256);
+ char ids[OC_MAX][24];int n=0;
+ for(int i=0;i<np&&n<OC_MAX;i++)snprintf(ids[n++],24,"%s",pop[i]);
+ for(int i=0;i<nn&&n<OC_MAX;i++){int dup=0;for(int k=0;k<n;k++)if(!strcmp(ids[k],fresh[i]))dup=1;if(!dup)snprintf(ids[n++],24,"%s",fresh[i]);}
+ if(n){pthread_mutex_lock(&g_lock);g_n=0;pthread_mutex_unlock(&g_lock);hydrate(ids,n);load_flags();save_cache();download_covers();set_message("CATALOGO ATUALIZADO");}
+ else set_message("SEM REDE - USANDO CACHE");
+ curl_global_cleanup();atomic_store(&g_busy,0);return NULL;
+}
+int oc_init(void){curl_global_init(CURL_GLOBAL_DEFAULT);int n=load_cache();curl_global_cleanup();if(n>0)set_message("CACHE OFFLINE DISPONIVEL");return n;}
+int oc_refresh_async(void){int expected=0;if(!atomic_compare_exchange_strong(&g_busy,&expected,1))return -1;g_shutdown=0;
+ if(g_thread_valid){pthread_join(g_thread,NULL);g_thread_valid=0;}
+ if(pthread_create(&g_thread,NULL,worker,NULL)!=0){atomic_store(&g_busy,0);return -1;}g_thread_valid=1;return 0;}
+void oc_poll(void){}
+int oc_busy(void){return atomic_load(&g_busy);}
+int oc_count(void){pthread_mutex_lock(&g_lock);int n=g_n;pthread_mutex_unlock(&g_lock);return n;}
+int oc_get(int i,oc_game_t*out){if(!out)return 0;pthread_mutex_lock(&g_lock);int ok=i>=0&&i<g_n;if(ok)*out=g_games[i];pthread_mutex_unlock(&g_lock);return ok;}
+int oc_count_favorites(void){pthread_mutex_lock(&g_lock);int n=0;for(int i=0;i<g_n;i++)n+=g_games[i].favorite;pthread_mutex_unlock(&g_lock);return n;}
+int oc_get_favorite(int i,oc_game_t*out){if(!out)return 0;pthread_mutex_lock(&g_lock);int n=0,ok=0;for(int k=0;k<g_n;k++)if(g_games[k].favorite){if(n++==i){*out=g_games[k];ok=1;break;}}pthread_mutex_unlock(&g_lock);return ok;}
+int oc_toggle_favorite(const char*p){pthread_mutex_lock(&g_lock);int i=find_game(p);if(i<0){pthread_mutex_unlock(&g_lock);return -1;}g_games[i].favorite=!g_games[i].favorite;save_flags(OC_FAV,0);pthread_mutex_unlock(&g_lock);return g_games[i].favorite;}
+int oc_touch_recent(const char*p){pthread_mutex_lock(&g_lock);int i=find_game(p);if(i<0){pthread_mutex_unlock(&g_lock);return -1;}for(int k=0;k<g_n;k++)g_games[k].recent=0;g_games[i].recent=1;save_flags(OC_RECENT,1);pthread_mutex_unlock(&g_lock);return 0;}
+int oc_cover_read(const char*p,unsigned char**data,size_t*size){if(!p||!data||!size)return -1;char path[64];snprintf(path,sizeof(path),"catalog/covers/%s.jpg",p);size_t cap=256*1024;unsigned char*b=malloc(cap);if(!b)return -1;int n=xc_store_load(path,b,cap);if(n<=0){free(b);return -1;}*data=b;*size=(size_t)n;return 0;}
+const char*oc_message(void){return g_message;}
+void oc_shutdown(void){g_shutdown=1;if(g_thread_valid){pthread_join(g_thread,NULL);g_thread_valid=0;}}
