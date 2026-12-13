@@ -18,7 +18,7 @@ Esta etapa usa as listas públicas do catálogo Game Pass Cloud. Ela ainda não 
 - A: registrar o jogo como recentemente selecionado.
 - X: adicionar/remover dos favoritos.
 - Y: atualizar o catálogo.
-- Teclado USB: digitar na busca; Backspace apaga e Esc volta ao menu.
+- L1 abre o teclado virtual: D-pad move, A digita, BACK apaga, CLEAR limpa e DONE fecha. Teclado USB também funciona; Backspace apaga e Esc volta ao menu.
 
 O botão A ainda não inicia streaming. A integração de sessão xCloud/GSSV e WebRTC permanece como etapa posterior.
 
