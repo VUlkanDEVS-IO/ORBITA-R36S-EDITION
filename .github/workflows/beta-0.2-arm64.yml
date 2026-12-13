@@ -1,0 +1,61 @@
+name: ORBITA R36S Beta 0.2 ARM64
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/beta-0.2-arm64.yml'
+      - 'orbita.sh'
+      - 'orbita/config/**'
+permissions:
+  contents: read
+jobs:
+  build-r36s:
+    name: Build and verify native ARM64 package
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build pkg-config libsdl2-dev zip file
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/stage"
+      - name: Compile and install
+        run: |
+          cmake --build build --parallel 2
+          cmake --install build
+      - name: Verify ARM64 binaries and DARKexec validation
+        run: |
+          file stage/orbita/bin/orbita-r36s stage/orbita/bin/DARKexec
+          readelf -h stage/orbita/bin/orbita-r36s | grep -E 'Class:|Machine:'
+          readelf -h stage/orbita/bin/DARKexec | grep -E 'Class:|Machine:'
+          test "$(readelf -h stage/orbita/bin/DARKexec | grep Machine: | grep -c AArch64)" -eq 1
+          set +e
+          stage/orbita/bin/DARKexec
+          rc=$?
+          set -e
+          test "$rc" -eq 64
+          printf 'not-an-elf' > invalid.elf
+          set +e
+          stage/orbita/bin/DARKexec ./invalid.elf
+          rc=$?
+          set -e
+          test "$rc" -eq 65
+      - name: Assemble ArkOS Ports package
+        run: |
+          mkdir -p dist/ORBITA
+          cp orbita.sh dist/ORBITA/orbita.sh
+          cp -a stage/orbita dist/ORBITA/orbita
+          chmod +x dist/ORBITA/orbita.sh dist/ORBITA/orbita/bin/*
+          cd dist/ORBITA
+          zip -qr ../ORBITA-R36S-BETA-0.2.zip orbita.sh orbita
+          unzip -l ../ORBITA-R36S-BETA-0.2.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ORBITA-R36S-BETA-0.2-ARM64
+          path: dist/ORBITA-R36S-BETA-0.2.zip
+          if-no-files-found: error
+          retention-days: 30
