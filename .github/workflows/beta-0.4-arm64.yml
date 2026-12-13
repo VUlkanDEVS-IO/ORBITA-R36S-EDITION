@@ -43,9 +43,11 @@ jobs:
           mkdir -p dist/ORBITA/orbita/config
           cp orbita/config/default.ini dist/ORBITA/orbita/config/default.ini
           cp -a LICENSE THIRD_PARTY.md dist/ORBITA/
+          mkdir -p dist/ORBITA/licenses
+          cp third_party/orbita/source/login/cjson/LICENSE dist/ORBITA/licenses/cJSON-LICENSE
           chmod +x dist/ORBITA/orbita.sh dist/ORBITA/orbita/bin/*
           cd dist/ORBITA
-          zip -qr ../ORBITA-R36S-BETA-0.4.zip orbita.sh orbita LICENSE THIRD_PARTY.md
+          zip -qr ../ORBITA-R36S-BETA-0.4.zip orbita.sh orbita LICENSE THIRD_PARTY.md licenses
           unzip -l ../ORBITA-R36S-BETA-0.4.zip
       - uses: actions/upload-artifact@v4
         with:
