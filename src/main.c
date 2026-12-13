@@ -35,7 +35,7 @@ static int selected=0, page=0, audio_ready=0, controller_count=0, core_status=-1
 static Sint16 axes[SDL_CONTROLLER_AXIS_MAX]={0};
 static SDL_AudioDeviceID audio_device=0;
 static int catalog_cursor=0;
-static char catalog_query[64]={0};
+static char catalog_query[64]={0};\nstatic int search_mode=0,search_key_cursor=0;
 static SDL_Texture *catalog_texture=NULL;
 static char catalog_texture_id[24]={0};
 static void rect(int x,int y,int w,int h,SDL_Color c){SDL_SetRenderDrawColor(ren,c.r,c.g,c.b,c.a);SDL_Rect r={x,y,w,h};SDL_RenderFillRect(ren,&r);}
@@ -65,9 +65,19 @@ static void catalog_cover(const char*product){
  stbi_image_free(pixels);
  if(catalog_texture)snprintf(catalog_texture_id,sizeof(catalog_texture_id),"%s",product);
 }
-static void draw_catalog_page(int page){
+
+static void draw_virtual_keyboard(void){
+ static const char*keys[32]={"A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z","SPACE","BACK","CLEAR","DONE","",""};
+ txt(214,165,"BUSCA:",1,cyan);txt(270,165,catalog_query[0]?catalog_query:"_",1,white);
+ for(int i=0;i<32;i++){int col=i%8,row=i/8,x=207+col*50,y=195+row*43;
+  rect(x,y,45,35,i==search_key_cursor?(SDL_Color){35,105,122,255}:(SDL_Color){29,42,61,255});
+  txt(x+5,y+12,keys[i],1,i==search_key_cursor?cyan:white);
+ }
+ txt(214,385,"D-PAD: ESCOLHER  A: DIGITAR  B: FECHAR",1,muted);
+}
+\nstatic void draw_catalog_page(int page){
  rect(194,125,425,300,(SDL_Color){20,31,49,255});
- int count=catalog_items(page);if(count<1){txt(214,155,"NENHUM JOGO NO CACHE",2,cyan);txt(214,205,"Y: ATUALIZAR CATALOGO",1,white);txt(214,250,oc_message(),1,muted);return;}
+ if(page==1&&search_mode){draw_virtual_keyboard();return;}\n int count=catalog_items(page);if(count<1){txt(214,155,"NENHUM JOGO NO CACHE",2,cyan);txt(214,205,"Y: ATUALIZAR CATALOGO",1,white);txt(214,250,oc_message(),1,muted);return;}
  if(catalog_cursor>=count)catalog_cursor=count-1;if(catalog_cursor<0)catalog_cursor=0;
  oc_game_t g;if(!catalog_item(page,catalog_cursor,&g))return;
  catalog_cover(g.product);
@@ -131,7 +141,37 @@ int main(int argc,char**argv){(void)argc;(void)argv;if(SDL_Init(SDL_INIT_VIDEO|S
  for(int i=0;i<SDL_NumJoysticks();i++)if(SDL_IsGameController(i)&&SDL_GameControllerOpen(i))controller_count++;
  core_status=orbita_core_probe();oc_init();oc_refresh_async();int running=1;SDL_Event e;draw();while(running){if(SDL_WaitEventTimeout(&e,250)){if(e.type==SDL_QUIT){running=0;break;}if(e.type==SDL_KEYDOWN){switch(e.key.keysym.sym){case SDLK_ESCAPE:page=0;selected=0;catalog_cursor=0;break;case SDLK_BACKSPACE:if(page==1&&catalog_query[0])catalog_query[strlen(catalog_query)-1]=0;else {page=0;selected=0;}catalog_cursor=0;break;case SDLK_UP:if(page==1||page==2||page==7){if(catalog_cursor>0)catalog_cursor--;}else selected=(selected+7)%8;break;case SDLK_DOWN:if(page==1||page==2||page==7){if(catalog_cursor+1<catalog_items(page))catalog_cursor++;}else selected=(selected+1)%8;break;case SDLK_RETURN:case SDLK_SPACE:if(page==1||page==2||page==7){oc_game_t g;if(catalog_item(page,catalog_cursor,&g))oc_touch_recent(g.product);}else{page=selected;catalog_cursor=0;}if(page==6){msa_status_t st;msa_auth_get_status(&st);if(st.state==MSA_IDLE||st.state==MSA_FAILED||st.state==MSA_CANCELLED)msa_auth_start();}break;case SDLK_HOME:page=0;selected=0;break;case SDLK_x:if(page==1||page==2||page==7){oc_game_t g;if(catalog_item(page,catalog_cursor,&g))oc_toggle_favorite(g.product);}break;case SDLK_y:if(page==1||page==2||page==7)oc_refresh_async();break;default:break;}draw();}
  if(e.type==SDL_TEXTINPUT&&page==1){size_t qn=strlen(catalog_query),add=strlen(e.text.text);if(qn+add<sizeof(catalog_query)-1)strncat(catalog_query,e.text.text,sizeof(catalog_query)-qn-1);catalog_cursor=0;draw();}
- if(e.type==SDL_CONTROLLERBUTTONDOWN){switch(e.cbutton.button){case SDL_CONTROLLER_BUTTON_DPAD_UP:if(page==1||page==2||page==7){if(catalog_cursor>0)catalog_cursor--;}else selected=(selected+7)%8;break;case SDL_CONTROLLER_BUTTON_DPAD_DOWN:if(page==1||page==2||page==7){if(catalog_cursor+1<catalog_items(page))catalog_cursor++;}else selected=(selected+1)%8;break;case SDL_CONTROLLER_BUTTON_A:if(page==1||page==2||page==7){oc_game_t g;if(catalog_item(page,catalog_cursor,&g))oc_touch_recent(g.product);}else {page=selected;catalog_cursor=0;}if(page==6){msa_status_t st;msa_auth_get_status(&st);if(st.state==MSA_IDLE||st.state==MSA_FAILED||st.state==MSA_CANCELLED)msa_auth_start();}break;case SDL_CONTROLLER_BUTTON_B:if(page==6)msa_auth_cancel();page=0;selected=0;catalog_cursor=0;break;case SDL_CONTROLLER_BUTTON_Y:if(page==1||page==2||page==7)oc_refresh_async();else msa_auth_cancel();break;case SDL_CONTROLLER_BUTTON_X:if(page==1||page==2||page==7){oc_game_t g;if(catalog_item(page,catalog_cursor,&g))oc_toggle_favorite(g.product);}break;case SDL_CONTROLLER_BUTTON_START:page=0;selected=0;break;default:break;}draw();}
+ if(e.type==SDL_CONTROLLERBUTTONDOWN){
+ if(page==1&&search_mode){
+  switch(e.cbutton.button){
+   case SDL_CONTROLLER_BUTTON_DPAD_UP:search_key_cursor=(search_key_cursor+24)%32;break;
+   case SDL_CONTROLLER_BUTTON_DPAD_DOWN:search_key_cursor=(search_key_cursor+8)%32;break;
+   case SDL_CONTROLLER_BUTTON_DPAD_LEFT:search_key_cursor=(search_key_cursor+31)%32;break;
+   case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:search_key_cursor=(search_key_cursor+1)%32;break;
+   case SDL_CONTROLLER_BUTTON_A:
+    if(search_key_cursor<26){size_t n=strlen(catalog_query);if(n<sizeof(catalog_query)-1){catalog_query[n]=(char)('A'+search_key_cursor);catalog_query[n+1]=0;}}
+    else if(search_key_cursor==26){size_t n=strlen(catalog_query);if(n<sizeof(catalog_query)-1){catalog_query[n]=' ';catalog_query[n+1]=0;}}
+    else if(search_key_cursor==27){size_t n=strlen(catalog_query);if(n)catalog_query[n-1]=0;}
+    else if(search_key_cursor==28){catalog_query[0]=0;}
+    else if(search_key_cursor==29)search_mode=0;
+    catalog_cursor=0;break;
+   case SDL_CONTROLLER_BUTTON_B:search_mode=0;break;
+   default:break;
+  }
+ }else{
+  switch(e.cbutton.button){
+   case SDL_CONTROLLER_BUTTON_DPAD_UP:if(page==1||page==2||page==7){if(catalog_cursor>0)catalog_cursor--;}else selected=(selected+7)%8;break;
+   case SDL_CONTROLLER_BUTTON_DPAD_DOWN:if(page==1||page==2||page==7){if(catalog_cursor+1<catalog_items(page))catalog_cursor++;}else selected=(selected+1)%8;break;
+   case SDL_CONTROLLER_BUTTON_A:if(page==1||page==2||page==7){oc_game_t g;if(catalog_item(page,catalog_cursor,&g))oc_touch_recent(g.product);}else {page=selected;catalog_cursor=0;}if(page==6){msa_status_t st;msa_auth_get_status(&st);if(st.state==MSA_IDLE||st.state==MSA_FAILED||st.state==MSA_CANCELLED)msa_auth_start();}break;
+   case SDL_CONTROLLER_BUTTON_B:if(page==6)msa_auth_cancel();page=0;selected=0;catalog_cursor=0;break;
+   case SDL_CONTROLLER_BUTTON_Y:if(page==1||page==2||page==7)oc_refresh_async();else msa_auth_cancel();break;
+   case SDL_CONTROLLER_BUTTON_X:if(page==1||page==2||page==7){oc_game_t g;if(catalog_item(page,catalog_cursor,&g))oc_toggle_favorite(g.product);}break;
+   case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:if(page==1){search_mode=1;search_key_cursor=0;}break;
+   case SDL_CONTROLLER_BUTTON_START:page=0;selected=0;break;
+   default:break;
+  }
+ }
+ draw();}}
  if(e.type==SDL_CONTROLLERAXISMOTION){if(e.caxis.axis<SDL_CONTROLLER_AXIS_MAX)axes[e.caxis.axis]=e.caxis.value;if(page==4)draw();}
  if(e.type==SDL_CONTROLLERDEVICEADDED){SDL_GameController *gc=SDL_GameControllerOpen(e.cdevice.which);if(gc)controller_count++;if(page==4)draw();}
  if(e.type==SDL_CONTROLLERDEVICEREMOVED){if(controller_count>0)controller_count--;memset(axes,0,sizeof(axes));if(page==4)draw();}
