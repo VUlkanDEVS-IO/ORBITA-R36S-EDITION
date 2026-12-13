@@ -27,7 +27,9 @@ static const unsigned char font[36][5] = {
 };
 static SDL_Renderer *ren;
 static SDL_Color white={235,241,250,255}, muted={139,154,176,255}, cyan={47,205,220,255};
-static int selected=0, page=0;
+static int selected=0, page=0, audio_ready=0, controller_count=0;
+static Sint16 axes[SDL_CONTROLLER_AXIS_MAX]={0};
+static SDL_AudioDeviceID audio_device=0;
 static void rect(int x,int y,int w,int h,SDL_Color c){SDL_SetRenderDrawColor(ren,c.r,c.g,c.b,c.a);SDL_Rect r={x,y,w,h};SDL_RenderFillRect(ren,&r);}
 static void txt(int x,int y,const char*s,int scale,SDL_Color c){
  SDL_SetRenderDrawColor(ren,c.r,c.g,c.b,c.a);
@@ -39,7 +41,7 @@ static int internet_ok(void){struct addrinfo h={0},*r=NULL;h.ai_socktype=SOCK_ST
 static void draw(void){
  SDL_SetRenderDrawColor(ren,10,15,25,255);SDL_RenderClear(ren);
  rect(0,0,W,58,(SDL_Color){17,26,42,255});rect(0,56,W,2,cyan);
- txt(22,17,"ORBITA",4,white);txt(195,23,"R36S EDITION  BETA 0.1",1,muted);
+ txt(22,17,"ORBITA",4,white);txt(195,23,"R36S EDITION  BETA 0.2",1,muted);
  rect(18,78,150,382,(SDL_Color){17,25,40,255});
  const char*nav[]={"HOME","CATALOGO","BIBLIOTECA","REDE","CONTROLES"};
  for(int i=0;i<5;i++){int y=104+i*57;if(selected==i){rect(27,y-8,132,38,(SDL_Color){28,67,82,255});rect(27,y-8,3,38,cyan);}txt(42,y,nav[i],1,selected==i?cyan:white);}
@@ -55,12 +57,20 @@ static void draw(void){
  SDL_RenderPresent(ren);
 }
 int main(int argc,char**argv){(void)argc;(void)argv;if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_GAMECONTROLLER|SDL_INIT_EVENTS)!=0){fprintf(stderr,"SDL_Init: %s\n",SDL_GetError());return 2;}
+ if(SDL_InitSubSystem(SDL_INIT_AUDIO)==0){
+  SDL_AudioSpec want={0}, have={0};want.freq=48000;want.format=AUDIO_S16SYS;want.channels=2;want.samples=1024;
+  audio_device=SDL_OpenAudioDevice(NULL,0,&want,&have,0);
+  if(audio_device){audio_ready=1;SDL_PauseAudioDevice(audio_device,1);}
+ }
  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"1");SDL_Window*w=SDL_CreateWindow("ORBITA R36S - BETA 0.1",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_FULLSCREEN);if(!w)w=SDL_CreateWindow("ORBITA R36S - BETA 0.1",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,0);
  ren=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);if(!ren)ren=SDL_CreateRenderer(w,-1,SDL_RENDERER_SOFTWARE);if(!ren){fprintf(stderr,"SDL renderer: %s\n",SDL_GetError());SDL_Quit();return 3;}
- for(int i=0;i<SDL_NumJoysticks();i++)if(SDL_IsGameController(i))SDL_GameControllerOpen(i);
+ for(int i=0;i<SDL_NumJoysticks();i++)if(SDL_IsGameController(i)&&SDL_GameControllerOpen(i))controller_count++;
  int running=1;SDL_Event e;draw();while(running){while(SDL_WaitEvent(&e)){if(e.type==SDL_QUIT){running=0;break;}if(e.type==SDL_KEYDOWN){switch(e.key.keysym.sym){case SDLK_ESCAPE:case SDLK_BACKSPACE:running=0;break;case SDLK_UP:selected=(selected+4)%5;break;case SDLK_DOWN:selected=(selected+1)%5;break;case SDLK_RETURN:case SDLK_SPACE:page=selected;break;case SDLK_HOME:page=0;selected=0;break;default:break;}draw();}
  if(e.type==SDL_CONTROLLERBUTTONDOWN){switch(e.cbutton.button){case SDL_CONTROLLER_BUTTON_DPAD_UP:selected=(selected+4)%5;break;case SDL_CONTROLLER_BUTTON_DPAD_DOWN:selected=(selected+1)%5;break;case SDL_CONTROLLER_BUTTON_A:page=selected;break;case SDL_CONTROLLER_BUTTON_B:running=0;break;case SDL_CONTROLLER_BUTTON_START:page=0;selected=0;break;default:break;}draw();}
+ if(e.type==SDL_CONTROLLERAXISMOTION){if(e.caxis.axis<SDL_CONTROLLER_AXIS_MAX)axes[e.caxis.axis]=e.caxis.value;if(page==4)draw();}
+ if(e.type==SDL_CONTROLLERDEVICEADDED){SDL_GameController *gc=SDL_GameControllerOpen(e.cdevice.which);if(gc)controller_count++;if(page==4)draw();}
+ if(e.type==SDL_CONTROLLERDEVICEREMOVED){if(controller_count>0)controller_count--;memset(axes,0,sizeof(axes));if(page==4)draw();}
  if(e.type==SDL_WINDOWEVENT&&e.window.event==SDL_WINDOWEVENT_EXPOSED)draw();
  if(e.type==SDL_QUIT){running=0;break;}
  }}
- SDL_DestroyRenderer(ren);SDL_DestroyWindow(w);SDL_Quit();return 0;}
+ if(audio_device)SDL_CloseAudioDevice(audio_device);SDL_QuitSubSystem(SDL_INIT_AUDIO);SDL_DestroyRenderer(ren);SDL_DestroyWindow(w);SDL_Quit();return 0;}
