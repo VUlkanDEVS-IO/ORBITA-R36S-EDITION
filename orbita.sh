@@ -1,6 +1,6 @@
 #!/bin/sh
-# ORBITA R36S Edition - ArkOS launcher
-# Install: /ports/orbita.sh and /ports/orbita/
+# ORBITA R36S Edition - ArkOS / ArkOS4Clone launcher
+# Install orbita.sh and the orbita/ directory in /roms/ports/.
 
 set -u
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
@@ -13,32 +13,28 @@ mkdir -p "$LOG_DIR" "$APP_DIR/cache" "$APP_DIR/config"
 log() { printf '[ORBITA] %s\n' "$*" | tee -a "$LOG_FILE"; }
 fail() {
     log "ERRO: $*"
-    printf '\nORBITA R36S\n\n%s\n\nLog: %s\n' "$*" "$LOG_FILE"
-    if [ -t 0 ]; then printf 'Pressione qualquer tecla para sair...'; IFS= read -r _ || true; fi
+    printf '\nORBITA R36S BETA 0.1\n\n%s\n\nLog: %s\n' "$*" "$LOG_FILE"
+    if [ -t 0 ]; then printf 'Pressione ENTER para sair...'; IFS= read -r _ || true; fi
     exit 1
 }
 
-log "Inicializando ORBITA R36S"
-log "Diretorio: $APP_DIR"
+log "Inicializando ORBITA R36S Beta 0.1"
 [ -d "$APP_DIR" ] || fail "Pasta orbita nao encontrada ao lado de orbita.sh."
 [ -r "$APP_DIR" ] || fail "Sem permissao de leitura na pasta orbita."
-
 ARCH="$(uname -m 2>/dev/null || printf unknown)"
 case "$ARCH" in
-  aarch64|arm64) log "Arquitetura detectada: $ARCH" ;;
-  *) log "Aviso: arquitetura '$ARCH'; alvo esperado: aarch64." ;;
+  aarch64|arm64) log "Arquitetura ARM64 detectada: $ARCH" ;;
+  *) fail "Arquitetura incompatível: $ARCH. Esta build exige ARM64/AArch64." ;;
 esac
-
-[ -x "$BIN" ] || fail "Executavel ausente: orbita/bin/orbita-r36s. O port Linux ainda esta em desenvolvimento; este launcher e o esqueleto inicial."
+[ -x "$BIN" ] || fail "Executavel ausente. Extraia o ZIP completo mantendo orbita/bin/orbita-r36s."
 
 export ORBITA_HOME="$APP_DIR"
 export ORBITA_CONFIG_DIR="$APP_DIR/config"
 export ORBITA_CACHE_DIR="$APP_DIR/cache"
 export SDL_GAMECONTROLLERCONFIG="${SDL_GAMECONTROLLERCONFIG:-}"
 export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-kmsdrm}"
-
 cd "$APP_DIR" || fail "Nao foi possivel acessar a pasta orbita."
-log "Executando binario nativo..."
+log "Executando interface SDL2..."
 "$BIN" >>"$LOG_FILE" 2>&1
 STATUS=$?
 log "ORBITA finalizado com codigo $STATUS"
