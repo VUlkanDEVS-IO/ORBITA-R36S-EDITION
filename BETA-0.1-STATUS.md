@@ -6,7 +6,7 @@
 - Hidratação Display Catalog em lotes de até 20 IDs.
 - Nome localizado e arte oficial (Poster/BoxArt/BrandedKeyArt).
 - Capas JPEG oficiais com resolução 176x264 e cache persistente.
-- Busca por nome (teclado USB), favoritos e lista dos 12 jogos recentemente selecionados.
+- Busca por nome com teclado virtual no controle (L1 abre; D-pad/A digitam) e suporte a teclado USB.\n- Favoritos persistentes e lista dos 12 jogos recentemente selecionados.
 - Cache offline de metadados, favoritos, recentes e até 36 capas em destaque.
 - Worker em thread separada; validação TLS peer/hostname.
 - Teste smoke para leitura do cache e API de busca.
