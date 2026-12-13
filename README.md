@@ -5,7 +5,7 @@ Port Linux/ARM64 do ORBITA para R36S e firmwares da família ArkOS.
 ## Build 0.5 — Catálogo Game Pass / xCloud
 - Consulta as listas públicas de jogos em nuvem da Microsoft (SIGL v3, Brasil/pt-BR): populares e adicionados recentemente.
 - Hidrata os IDs em lotes com o Display Catalog e obtém título e arte oficial.
-- Interface SDL2 com catálogo, pesquisa por teclado USB, favoritos e lista local de jogos recentemente selecionados.
+- Interface SDL2 com até 120 entradas em destaque, busca pelo teclado virtual ou USB, favoritos e lista local dos 12 jogos recentemente selecionados.
 - Baixa capas JPEG oficiais e guarda em `$ORBITA_DATA_DIR/catalog/covers`.
 - Cache offline de metadados, favoritos, recentes e até 36 capas em destaque.
 - Worker em thread separada para não bloquear a interface; HTTPS valida certificado e hostname.
