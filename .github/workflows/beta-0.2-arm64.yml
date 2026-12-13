@@ -7,4 +7,4 @@ jobs:
   archived:
     runs-on: ubuntu-24.04-arm
     steps:
-      - run: echo "Historical workflow. Use beta-0.3-arm64.yml for current builds."
+      - run: echo "Historical workflow. Use beta-0.4-arm64.yml for current builds."
