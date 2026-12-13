@@ -158,7 +158,7 @@ static void*worker(void*unused){
  }else set_message("SEM REDE - USANDO CACHE");
  curl_global_cleanup();atomic_store(&g_busy,0);return NULL;
 }
-int oc_init(void){curl_global_init(CURL_GLOBAL_DEFAULT);int n=load_cache();curl_global_cleanup();if(n>0)set_message("CACHE OFFLINE DISPONIVEL");return n;}
+int oc_init(void){curl_global_init(CURL_GLOBAL_DEFAULT);int n=load_cache();curl_global_cleanup();if(n>0)set_message("CACHE OFFLINE DISPONIVEL");return n>0?n:0;}
 int oc_refresh_async(void){int expected=0;if(!atomic_compare_exchange_strong(&g_busy,&expected,1))return -1;g_shutdown=0;
  if(g_thread_valid){pthread_join(g_thread,NULL);g_thread_valid=0;}
  if(pthread_create(&g_thread,NULL,worker,NULL)!=0){atomic_store(&g_busy,0);return -1;}g_thread_valid=1;return 0;}
