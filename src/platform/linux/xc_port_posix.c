@@ -1,6 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #define _DEFAULT_SOURCE
-#include "../../third_party/orbita/source/login/xc_port.h"
+#include "xc_port.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
