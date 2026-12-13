@@ -126,7 +126,8 @@ static int hydrate(char ids[][24],int n){
 }
 static void download_covers(void){
  for(int i=0;i<g_n&&i<36&&!atomic_load(&g_shutdown);i++){
-  if(!g_games[i].cover_url[0])continue;char file[64];snprintf(file,sizeof(file),"catalog/covers/%s.jpg",g_games[i].product);
+  oc_game_t game;pthread_mutex_lock(&g_lock);if(i>=g_n){pthread_mutex_unlock(&g_lock);break;}game=g_games[i];pthread_mutex_unlock(&g_lock);
+  if(!game.cover_url[0])continue;char file[64];snprintf(file,sizeof(file),"catalog/covers/%s.jpg",game.product);
   unsigned char test[1];if(xc_store_load(file,test,sizeof(test))>=0)continue;
   char url[700];snprintf(url,sizeof(url),"%s?w=176&h=264&q=75&mode=crop&format=jpg",game.cover_url);
   char*body=NULL;size_t n=0;if(get_url(url,&body,&n)==0){xc_store_save(file,body,n);free(body);}
