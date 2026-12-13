@@ -7,6 +7,7 @@ typedef struct {
  char cover_url[512];
  int favorite;
  int recent;
+ int recent_rank;
 } oc_game_t;
 int oc_init(void);
 int oc_refresh_async(void);
@@ -16,6 +17,8 @@ int oc_count(void);
 int oc_get(int index, oc_game_t *out);
 int oc_count_favorites(void);
 int oc_get_favorite(int index, oc_game_t *out);
+int oc_count_recent(void);
+int oc_get_recent(int index, oc_game_t *out);
 int oc_toggle_favorite(const char *product);
 int oc_touch_recent(const char *product);
 int oc_cover_read(const char *product, unsigned char **data, size_t *size);
