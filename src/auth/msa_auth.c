@@ -23,6 +23,7 @@ static int g_thread_valid=0;
 static atomic_int g_cancel=0;
 static msa_status_t g_status={0};
 static char *g_gssv_token;
+static char *g_gssv_xsts;
 static char *g_cloud_refresh;
 static char *g_xbl_token;
 static char g_xbl_uhs[64];
@@ -381,8 +382,10 @@ static void *auth_worker(void *unused) {
     if(xbox_gssv_login(xsts,"xgpuweb",&gs_token,region_host,sizeof(region_host))==0){
         pthread_mutex_lock(&g_lock);
         msa_auth_secure_free(&g_gssv_token);
+        msa_auth_secure_free(&g_gssv_xsts);
         msa_auth_secure_free(&g_cloud_refresh);
         g_gssv_token=gs_token;gs_token=NULL;
+        g_gssv_xsts=xsts?strdup(xsts):NULL;
         g_cloud_refresh=refresh?strdup(refresh):NULL;
         snprintf(g_gssv_host,sizeof(g_gssv_host),"%s",region_host);
         pthread_mutex_unlock(&g_lock);
@@ -390,6 +393,7 @@ static void *auth_worker(void *unused) {
         xc_log("[auth][diag] stage=gssv.login no_session_credentials");
         pthread_mutex_lock(&g_lock);
         msa_auth_secure_free(&g_gssv_token);
+        msa_auth_secure_free(&g_gssv_xsts);
         msa_auth_secure_free(&g_cloud_refresh);
         g_gssv_host[0]=0;
         pthread_mutex_unlock(&g_lock);
@@ -414,6 +418,7 @@ int msa_auth_start(void) {
     }
     memset(&g_status,0,sizeof(g_status));g_status.state=MSA_REQUESTING;
     msa_auth_secure_free(&g_gssv_token);
+    msa_auth_secure_free(&g_gssv_xsts);
     msa_auth_secure_free(&g_cloud_refresh);
     msa_auth_secure_free(&g_xbl_token);
     g_xbl_uhs[0]=0;g_xbl_xuid[0]=0;
@@ -436,6 +441,15 @@ int msa_auth_copy_cloud_credentials(char **gssv_token,char **refresh_token,char 
     if(!*gssv_token||!*refresh_token||!region_host[0]){
         msa_auth_secure_free(gssv_token);msa_auth_secure_free(refresh_token);region_host[0]=0;return -1;
     }
+    return 0;
+}
+int msa_auth_copy_gssv_xsts(char **xsts_token) {
+    if(!xsts_token)return -1;
+    *xsts_token=NULL;
+    pthread_mutex_lock(&g_lock);
+    if(g_gssv_xsts)*xsts_token=strdup(g_gssv_xsts);
+    pthread_mutex_unlock(&g_lock);
+    if(!*xsts_token)return -1;
     return 0;
 }
 int msa_auth_refresh_cloud_credentials(void) {
@@ -473,6 +487,8 @@ int msa_auth_refresh_cloud_credentials(void) {
     msa_auth_secure_free(&g_gssv_token);
     msa_auth_secure_free(&g_cloud_refresh);
     g_gssv_token=gs; gs=NULL;
+    msa_auth_secure_free(&g_gssv_xsts);
+    g_gssv_xsts=xsts?strdup(xsts):NULL;
     g_cloud_refresh=strdup(refresh);
     snprintf(g_gssv_host,sizeof(g_gssv_host),"%s",host);
     if(xsts_xbox && hash[0] && xuid[0]) {
@@ -511,6 +527,7 @@ void msa_auth_shutdown(void) {
     if(g_thread_valid){atomic_store(&g_cancel,1);pthread_join(g_thread,NULL);g_thread_valid=0;}
     pthread_mutex_lock(&g_lock);
     msa_auth_secure_free(&g_gssv_token);
+    msa_auth_secure_free(&g_gssv_xsts);
     msa_auth_secure_free(&g_cloud_refresh);
     msa_auth_secure_free(&g_xbl_token);
     g_xbl_uhs[0]=0;g_xbl_xuid[0]=0;
