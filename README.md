@@ -1,5 +1,13 @@
 # ORBITA R36S Edition
 
+## 1.0.0-rc3 — Performance and Controls Candidate
+
+RC3 starts from the working RC2 baseline. It fixes gamepad event routing during an active Cloud session: controller buttons are forwarded to the Xbox Cloud gamepad without also being interpreted by the launcher UI. Guide is reserved as the local stop-session control. This prevents the physical B button (mapped to Xbox A on this R36S layout) from accidentally triggering the launcher's B=stop action.
+
+Performance work remains measurement-led: collect device logs for session startup/ad gating, WebRTC state and packet-loss/jitter, decoder backend and dropped frames, and display cadence before changing bitrate, buffering or decoder behavior. Do not claim a latency improvement until measured on the physical R36S.
+
+# ORBITA R36S Edition
+
 ## 1.0.0-rc1 — Release Candidate
 
 This branch adds the first release-candidate packaging and UI pass for the R36S edition:
