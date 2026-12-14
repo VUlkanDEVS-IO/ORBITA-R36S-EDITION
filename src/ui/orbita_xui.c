@@ -429,7 +429,7 @@ static void hub_set_page(int page) {
     if(page==HUB_XBOX_GAMES)g_xbox_catalog_index=0;
     if(page==HUB_FRIENDS){g_social_focus=0;g_social_detail=0;}
     if(page==HUB_DETAIL){g_detail_slide_at=SDL_GetTicks();}
-    if(page==HUB_SETTINGS)g_settings_focus=8;
+    if(page==HUB_SETTINGS)g_settings_focus=7;
     g_hub_dirty=1;
     if(page==HUB_HOME)xui_view_invalidate(g_view);
 }
@@ -1368,7 +1368,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 } else if(g_hub_page==HUB_PREPARING) {
                     if(g_prepare_failed&&g_detail_valid)hub_play_game(&g_detail_game);
                 } else if(g_hub_page==HUB_SETTINGS) {
-                    if(g_settings_focus==6 || g_settings_focus==7 || g_settings_focus==8) {
+                    if(g_settings_focus==6 || g_settings_focus==7) {
                         (void)xc_store_save("stream/bitrate.dat",&g_stream_bitrate_index,sizeof(g_stream_bitrate_index));
                         (void)xc_store_save("ui/theme.dat",&g_theme_index,sizeof(g_theme_index));
                         show_notice("Configuracoes salvas. Aplicadas no proximo jogo.");
