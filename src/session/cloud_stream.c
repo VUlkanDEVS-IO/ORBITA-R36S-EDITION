@@ -252,7 +252,9 @@ int orbita_cloud_stream_set_video_profile(orbita_cloud_stream *s,
                                                int width, int height, int fps,
                                                int bitrate_kbps,
                                                const char *resolution_alias) {
-    if (!s || s->worker_started || !resolution_alias || !resolution_alias[0])
+    if (!s || (s->worker_started &&
+        !atomic_load_explicit(&s->worker_done,memory_order_acquire)) ||
+        !resolution_alias || !resolution_alias[0])
         return -1;
     if (width < 320 || width > 1920 || height < 180 || height > 1080 ||
         fps < 15 || fps > 60 || bitrate_kbps < 400 || bitrate_kbps > 8000)
