@@ -21,8 +21,12 @@ target_include_directories(orbita-portable PUBLIC
   third_party/orbita/source/webrtc)
 target_compile_options(orbita-portable PRIVATE -Wall -Wextra -Wpedantic -O2)
 
-add_library(orbita-linux-platform STATIC src/platform/linux/xc_port_posix.c)
-target_include_directories(orbita-linux-platform PUBLIC third_party/orbita/source/login)
+add_library(orbita-linux-platform STATIC
+  src/platform/linux/xc_port_posix.c
+  src/platform/linux/r36s_hw.c)
+target_include_directories(orbita-linux-platform PUBLIC
+  third_party/orbita/source/login
+  src/platform/linux)
 target_compile_options(orbita-linux-platform PRIVATE -Wall -Wextra -Wpedantic -O2)
 
 add_library(orbita-auth STATIC src/auth/msa_auth.c)
