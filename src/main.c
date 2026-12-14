@@ -242,11 +242,12 @@ int main(int argc,char **argv) {
         SDL_Quit();orbita_log_close();return 3;
     }
 
-    SDL_Renderer *renderer=SDL_CreateRenderer(window,-1,
-        SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);
+    /* WebRTC must be polled on a 1 ms cadence while streaming. Avoid a
+       blocking PRESENTVSYNC call here; the main loop applies an explicit
+       16 ms frame deadline during gameplay and 33 ms while idle. */
+    SDL_Renderer *renderer=SDL_CreateRenderer(window,-1,SDL_RENDERER_ACCELERATED);
     if (!renderer) {
-        orbita_log("WARN","accelerated+vsync renderer failed: %s",SDL_GetError());
-        renderer=SDL_CreateRenderer(window,-1,SDL_RENDERER_ACCELERATED);
+        orbita_log("WARN","accelerated renderer failed: %s",SDL_GetError());
     }
     if (!renderer) {
         orbita_log("WARN","accelerated renderer failed: %s",SDL_GetError());
@@ -282,12 +283,31 @@ int main(int argc,char **argv) {
     else orbita_log("AUDIO","SDL/Opus output unavailable: %s; UI continues",SDL_GetError());
 
     video_decoder=orbita_h264_decoder_create();
+    orbita_h264_status decoder_status;
+    memset(&decoder_status,0,sizeof(decoder_status));
     if(video_decoder){
-        orbita_h264_status vs;orbita_h264_decoder_get_status(video_decoder,&vs);
-        orbita_log("VIDEO","H264 decoder ready hardware=%d: %s",vs.hardware,vs.detail);
+        orbita_h264_decoder_get_status(video_decoder,&decoder_status);
+        orbita_log("VIDEO","H264 decoder ready hardware=%d: %s",
+                   decoder_status.hardware,decoder_status.detail);
     }else orbita_log("VIDEO","H264 decoder initialization failed; stream video unavailable");
+
     orbita_webrtc_callbacks stream_callbacks={on_cloud_video,on_cloud_state,on_cloud_log,NULL};
     cloud_stream=orbita_cloud_stream_create(audio,&stream_callbacks);
+    if(cloud_stream) {
+        /* The RK3326 software fallback is deliberately capped lower to avoid
+           holding all CPU cores at high load and draining the handheld battery.
+           The hardware path keeps the 720p60 target and can adapt bitrate. */
+        int width=decoder_status.hardware?1280:640;
+        int height=decoder_status.hardware?720:360;
+        int fps=decoder_status.hardware?60:30;
+        int bitrate=decoder_status.hardware?2000:900;
+        const char *alias=decoder_status.hardware?"720":"360";
+        if(orbita_cloud_stream_set_video_profile(cloud_stream,width,height,fps,bitrate,alias)==0)
+            orbita_log("PROFILE","decoder=%s request=%dx%d@%dfps start_bitrate=%dkbps",
+                       decoder_status.hardware?"hardware":"software",width,height,fps,bitrate);
+        else
+            orbita_log("PROFILE","custom stream profile rejected; safe default retained");
+    }
     orbita_xui_set_stream_callbacks(play_selected,stop_selected,NULL);
     if(!cloud_stream)orbita_log("CLOUD","could not initialize cloud stream coordinator");
 
@@ -296,11 +316,24 @@ int main(int argc,char **argv) {
     if(msa_auth_start()!=0)
         orbita_log("AUTH","could not start Microsoft sign-in worker");
 
-    Uint32 perf_last_log=0;
+    Uint32 perf_last_log=SDL_GetTicks();
+    Uint32 next_draw=0;
+    uint64_t perf_prev_frames_out=0;
+    uint64_t perf_prev_frames_dropped=0;
+    uint64_t perf_prev_frames_in=0;
+    uint64_t video_uploads=0;
+    uint64_t perf_prev_uploads=0;
+    uint64_t draw_count=0;
+    uint64_t perf_prev_draws=0;
     int running=1;
     while(running) {
         SDL_Event event;
-        if(SDL_WaitEventTimeout(&event,16)) {
+        /* xcw_poll mirrors a 1 ms upstream network loop. While a Cloud
+           session is active, wake frequently for RTP/ICE/input; in menus,
+           30 Hz is enough and saves needless CPU wakeups. */
+        int stream_active=cloud_input_active();
+        int wait_ms=stream_active?1:33;
+        if(SDL_WaitEventTimeout(&event,wait_ms)) {
             handle_event(&event,&running);
             while(running && SDL_PollEvent(&event)) handle_event(&event,&running);
         }
@@ -312,8 +345,10 @@ int main(int argc,char **argv) {
             if(ss.phase==ORBITA_STREAM_FAILED)orbita_xui_video_stop();
         }
         if(video_decoder && orbita_h264_decoder_copy_latest(video_decoder,
-            video_y,sizeof(video_y),video_u,sizeof(video_u),video_v,sizeof(video_v),&video_sequence)>0)
+            video_y,sizeof(video_y),video_u,sizeof(video_u),video_v,sizeof(video_v),&video_sequence)>0) {
             orbita_xui_video_frame(video_y,video_u,video_v);
+            video_uploads++;
+        }
         Uint32 now=SDL_GetTicks();
         if(video_decoder && (Uint32)(now-perf_last_log)>=10000u) {
             orbita_h264_status vs;
@@ -321,14 +356,30 @@ int main(int argc,char **argv) {
             orbita_stream_status ss;
             memset(&ss,0,sizeof(ss));
             if(cloud_stream)orbita_cloud_stream_get_status(cloud_stream,&ss);
-            orbita_log("PERF","stream_phase=%d webrtc=%d decoder_hw=%d frames_in=%llu frames_out=%llu dropped=%llu",
+            Uint32 elapsed_ms=(Uint32)(now-perf_last_log);
+            double scale=elapsed_ms?1000.0/(double)elapsed_ms:0.0;
+            double decoded_fps=(double)(vs.frames_out-perf_prev_frames_out)*scale;
+            double input_fps=(double)(vs.frames_in-perf_prev_frames_in)*scale;
+            double upload_fps=(double)(video_uploads-perf_prev_uploads)*scale;
+            double draw_fps=(double)(draw_count-perf_prev_draws)*scale;
+            orbita_log("PERF","phase=%d webrtc=%d decoder_hw=%d requested_profile=%s input_fps=%.1f decoded_fps=%.1f upload_fps=%.1f draw_fps=%.1f dropped_10s=%llu",
                        (int)ss.phase,(int)ss.webrtc,vs.hardware,
-                       (unsigned long long)vs.frames_in,
-                       (unsigned long long)vs.frames_out,
-                       (unsigned long long)vs.frames_dropped);
+                       vs.hardware?"720p60":"360p30",input_fps,decoded_fps,
+                       upload_fps,draw_fps,
+                       (unsigned long long)(vs.frames_dropped-perf_prev_frames_dropped));
+            perf_prev_frames_in=vs.frames_in;
+            perf_prev_frames_out=vs.frames_out;
+            perf_prev_frames_dropped=vs.frames_dropped;
+            perf_prev_uploads=video_uploads;
+            perf_prev_draws=draw_count;
             perf_last_log=now;
         }
-        orbita_xui_draw(now);
+        Uint32 draw_interval=cloud_input_active()?16u:33u;
+        if((Uint32)(now-next_draw)>=draw_interval) {
+            orbita_xui_draw(now);
+            draw_count++;
+            next_draw=now;
+        }
     }
 
     orbita_log("SHUTDOWN","begin clean shutdown");
