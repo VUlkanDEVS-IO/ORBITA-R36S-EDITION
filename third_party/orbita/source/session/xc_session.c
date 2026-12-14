@@ -222,7 +222,7 @@ static int xs_title_find_standard_product(const xa_title_t *titles, int count,
         if (titles[i].product[0] &&
             strcasecmp(titles[i].product, product_id) == 0 &&
             (flags & (XA_F_OWNED | XA_F_INSUB)) != 0 &&
-            (flags & (XA_F_ADSUP | XA_F_ADGRANT)) == 0) {
+            (flags & XA_F_ADGRANT) == 0) {
             if (out) *out = titles[i];
             return 1;
         }
