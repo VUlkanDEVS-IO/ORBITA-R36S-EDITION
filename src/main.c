@@ -6,6 +6,7 @@
 #include "auth/msa_auth.h"
 #include "catalog/catalog.h"
 #include "orbita_core.h"
+#include "r36s_hw.h"
 #include "runtime_log.h"
 #include "ui/orbita_xui.h"
 
@@ -88,7 +89,15 @@ int main(int argc,char **argv) {
     (void)argc;(void)argv;
     orbita_log_init();
     SDL_LogSetAllPriority(SDL_LOG_PRIORITY_INFO);
-    orbita_log("BOOT","ORBITA R36S Build 0.8 - original XUI port starting");
+    orbita_log("BOOT","ORBITA R36S Build 0.10 - Linux ARM64 platform probe");
+
+    orbita_r36s_hw_info hw;
+    orbita_r36s_hw_probe(&hw);
+    orbita_log("HW","machine=%s arm64=%d rk3326=%d mali_g31=%d mem_total=%lu KiB",
+               hw.machine,hw.arm64,hw.rk3326,hw.mali_g31,hw.mem_total_kb);
+    orbita_log("HW","DRM_render_node=%d Panfrost_driver=%d V4L2_decoder_candidate=%d node=%s",
+               hw.drm_render_node,hw.panfrost_driver,hw.v4l2_decoder_candidate,
+               hw.video_device[0]?hw.video_device:"not detected");
 
     if (SDL_Init(SDL_INIT_VIDEO|SDL_INIT_GAMECONTROLLER|SDL_INIT_EVENTS)!=0) {
         orbita_log("FATAL","SDL_Init failed: %s",SDL_GetError());
