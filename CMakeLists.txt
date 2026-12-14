@@ -48,6 +48,7 @@ target_compile_options(orbita-auth PRIVATE -Wall -Wextra -Wpedantic -O2)
 add_executable(orbita-r36s
   src/main.c
   src/session/cloud_session.c
+  src/session/cloud_stream.c
   src/webrtc/xc_webrtc.c
   src/webrtc/orbita_webrtc.c
   src/webrtc/xc_jitter.c
