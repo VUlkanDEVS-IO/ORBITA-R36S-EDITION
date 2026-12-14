@@ -37,6 +37,7 @@ orbita_webrtc_runtime *orbita_webrtc_open(orbita_audio_output *audio,
     orbita_webrtc_runtime *r = calloc(1, sizeof(*r));
     if (!r) return NULL;
     r->audio = audio;
+    if(r->audio)orbita_audio_reset(r->audio);
     if (callbacks) r->callbacks = *callbacks;
     if (xcw_global_init() != 0) { free(r); return NULL; }
 
@@ -87,6 +88,7 @@ void orbita_webrtc_set_gamepad(orbita_webrtc_runtime *r, const xcp_gamepad_t *pa
 void orbita_webrtc_close(orbita_webrtc_runtime *r) {
     if (!r) return;
     if (r->peer) xcw_destroy(r->peer);
+    if (r->audio) orbita_audio_reset(r->audio);
     xcw_global_deinit();
     memset(r, 0, sizeof(*r));
     free(r);
