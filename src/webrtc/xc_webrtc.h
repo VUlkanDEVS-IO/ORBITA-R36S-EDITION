@@ -123,7 +123,8 @@ typedef struct xcw_stats {
     uint32_t pads_announced;      /* gamepadChanged(i>0) sent */
     /* stage 5: RTT from NACK -> arrival of that seq (0 samples = no loss) */
     uint32_t rtt_samples, rtt_last_us, rtt_avg_us;
-    uint32_t rtp_expected, rtp_lost;   /* video, RFC 3550 cumulative (before NACK repair) */\n    uint32_t adaptive_video_kbps;\n    uint32_t adaptive_downshifts, adaptive_upshifts;\n    uint8_t last_loss_fraction;
+    uint32_t rtp_expected, rtp_lost;   /* video, RFC 3550 cumulative (before NACK repair) */
+    uint32_t adaptive_video_kbps;\n    uint32_t adaptive_downshifts, adaptive_upshifts;\n    uint8_t last_loss_fraction;
     uint32_t paused_dropped;      /* v0.19.3: AUs thrown away while paused */
 } xcw_stats_t;
 
