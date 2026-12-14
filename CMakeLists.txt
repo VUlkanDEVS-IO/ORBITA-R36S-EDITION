@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(orbita_r36s VERSION 0.11.1 LANGUAGES C)
+project(orbita_r36s VERSION 0.12.0 LANGUAGES C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 include(CTest)

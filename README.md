@@ -1,5 +1,10 @@
 # ORBITA R36S Edition
 
+## Build 0.12 — Favorites and Recent Games
+
+- Added separate Favorites and Recently Played pages with cover cards, D-pad navigation, A to request launch and X to toggle favorites.
+- Settings now has separate actions to refresh the Cloud catalogue and Xbox account data.
+
 ## Build 0.11.1 — Xbox account services
 
 - Build 0.11.1 fixes the CMake source list for the Xbox services module after CI caught unresolved symbols in the application link.
