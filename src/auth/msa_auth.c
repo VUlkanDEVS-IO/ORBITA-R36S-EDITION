@@ -165,8 +165,9 @@ static int poll_device(const char *device,char **access,char **refresh,int *slow
     else if(e&&(!strcmp(e,"authorization_declined")||!strcmp(e,"access_denied")))result=-3;
     cJSON_Delete(j);return result;
 }
-static int refresh_access(const char *refresh,char **access,char **new_refresh) {
+static int refresh_access(const char *refresh,char **access,char **new_refresh,int *invalid_grant) {
     *access=*new_refresh=NULL;
+    if(invalid_grant)*invalid_grant=0;
     char *id=form_encode(client_id()),*rt=form_encode(refresh),*scope=form_encode(MSA_SCOPE);
     if(!id||!rt||!scope){free(id);free(rt);free(scope);return -1;}
     size_t n=strlen(id)+strlen(rt)+strlen(scope)+100;char *body=malloc(n);
@@ -175,8 +176,14 @@ static int refresh_access(const char *refresh,char **access,char **new_refresh) 
     msa_auth_secure_free(&id);msa_auth_secure_free(&rt);free(scope);
     char *resp=NULL;long code=0;
     int rc=https_post("https://login.microsoftonline.com/consumers/oauth2/v2.0/token","application/x-www-form-urlencoded",body,&resp,&code);
-    msa_auth_secure_free(&body);if(rc||code<200||code>=300){free(resp);return -1;}
+    msa_auth_secure_free(&body);
+    if(rc){free(resp);return -1;}
     cJSON *j=cJSON_Parse(resp);free(resp);if(!j)return -1;
+    if(code<200||code>=300) {
+        const char *error=jstr(j,"error");
+        if(invalid_grant&&error&&!strcmp(error,"invalid_grant"))*invalid_grant=1;
+        cJSON_Delete(j);return -1;
+    }
     const char *a=jstr(j,"access_token"),*r=jstr(j,"refresh_token");
     if(a)*access=strdup(a);if(r)*new_refresh=strdup(r);cJSON_Delete(j);
     return *access?0:-1;
@@ -300,9 +307,24 @@ static void *auth_worker(void *unused) {
     volatile char *sv=saved;for(size_t i=0;i<sizeof(saved);i++)sv[i]=0;
 
     if(refresh){
-        if(refresh_access(refresh,&access,&new_refresh)==0){
-            if(new_refresh){xc_store_save(MSA_REFRESH_FILE,new_refresh,strlen(new_refresh));msa_auth_secure_free(&refresh);refresh=new_refresh;new_refresh=NULL;}
-        } else {xc_store_remove(MSA_REFRESH_FILE);msa_auth_secure_free(&refresh);}
+        int refresh_invalid=0;
+        if(refresh_access(refresh,&access,&new_refresh,&refresh_invalid)==0){
+            if(new_refresh){
+                if(xc_store_save(MSA_REFRESH_FILE,new_refresh,strlen(new_refresh))==0) {
+                    msa_auth_secure_free(&refresh);refresh=new_refresh;new_refresh=NULL;
+                } else {
+                    xc_log("[auth] Refresh token rotation could not be persisted; keeping prior token");
+                }
+            }
+        } else {
+            if(refresh_invalid) {
+                xc_store_remove(MSA_REFRESH_FILE);
+                xc_log("[auth] Microsoft explicitly rejected the refresh token (invalid_grant); requesting device login");
+            } else {
+                xc_log("[auth] OAuth refresh failed without invalid_grant; preserving stored refresh token");
+            }
+            msa_auth_secure_free(&refresh);
+        }
     }
     if(!access){
         set_status(MSA_REQUESTING,"Solicitando código de dispositivo...",NULL);
