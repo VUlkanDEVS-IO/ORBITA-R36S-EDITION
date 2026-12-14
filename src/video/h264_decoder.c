@@ -127,7 +127,7 @@ static int mpp_prepare_info_change(mpp_h264_decoder *m,MppFrame frame) {
 }
 static int publish_frame(orbita_h264_decoder *d, AVFrame *decoded, struct SwsContext **sws, AVFrame **out_frame);
 static int mpp_publish_frame(orbita_h264_decoder *d,MppFrame frame,
-                             struct SwsContext **sws) {
+                             struct SwsContext **sws, AVFrame **out_frame) {
     if(mpp_frame_get_errinfo(frame)||mpp_frame_get_discard(frame))return 0;
     MppBuffer buffer=mpp_frame_get_buffer(frame);
     uint8_t *base=buffer?(uint8_t*)mpp_buffer_get_ptr(buffer):NULL;
@@ -154,7 +154,8 @@ static int mpp_publish_frame(orbita_h264_decoder *d,MppFrame frame,
     return publish_frame(d,&src,sws,out_frame);
 }
 static int mpp_decode_access_unit(orbita_h264_decoder *d,mpp_h264_decoder *m,
-                                  const uint8_t *data,size_t size,struct SwsContext **sws) {
+                                  const uint8_t *data,size_t size,struct SwsContext **sws,
+                                  AVFrame **out_frame) {
     MppPacket source=NULL,packet=NULL;
     if(mpp_packet_init(&source,(void*)data,size)!=MPP_OK)return -1;
     MPP_RET copy_ret=mpp_packet_copy_init(&packet,source);
@@ -191,7 +192,7 @@ static int mpp_decode_access_unit(orbita_h264_decoder *d,mpp_h264_decoder *m,
     return produced;
 }
 static int publish_frame(orbita_h264_decoder *d, AVFrame *decoded,
-                         struct SwsContext **sws) {
+                         struct SwsContext **sws, AVFrame **out_frame) {
     AVFrame *source=decoded,*transfer=NULL;
     if(decoded->format==AV_PIX_FMT_DRM_PRIME){
         transfer=av_frame_alloc();
@@ -255,7 +256,8 @@ static void *decoder_thread(void *arg) {
     if(!ctx&&backend!=2){av_buffer_unref(&device);return NULL;}
     AVPacket *pkt=ctx?av_packet_alloc():NULL;
     AVFrame *frame=ctx?av_frame_alloc():NULL;
-    struct SwsContext *sws=NULL;\n    AVFrame *out_frame=NULL;
+    struct SwsContext *sws=NULL;
+    AVFrame *out_frame=NULL;
     while(backend==2||(pkt&&frame)){
         pthread_mutex_lock(&d->lock);
         while(!d->stopping&&!d->head)pthread_cond_wait(&d->wake,&d->lock);
@@ -283,7 +285,7 @@ static void *decoder_thread(void *arg) {
                 }
                 if(rc>=0){
                     while(avcodec_receive_frame(ctx,frame)>=0){
-                        if(publish_frame(d,frame,&sws)!=0){
+                        if(publish_frame(d,frame,&sws,&out_frame)!=0){
                             pthread_mutex_lock(&d->lock);d->status.frames_dropped++;pthread_mutex_unlock(&d->lock);
                         }
                         av_frame_unref(frame);
