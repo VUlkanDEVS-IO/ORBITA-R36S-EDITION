@@ -23,7 +23,7 @@ static int check_layout(orbita_yuv420_layout layout) {
     if (layout == ORBITA_YUV420_PLANAR) {
         for (int row=0; row<ORBITA_YUV420_FAST_HEIGHT/2; ++row) {
             for (int col=0; col<C_STRIDE; ++col) {
-                u[(size_t)row*UV_STRIDE+col]=(uint8_t)((col+3)&255);
+                u[(size_t)row*C_STRIDE+col]=(uint8_t)((col+3)&255);
                 v[(size_t)row*C_STRIDE+col]=(uint8_t)((row+7)&255);
             }
         }
@@ -50,7 +50,7 @@ static int check_layout(orbita_yuv420_layout layout) {
             for(int col=0;col<ORBITA_YUV420_FAST_WIDTH/2;col++) {
                 uint8_t expected_u,expected_v;
                 if(layout==ORBITA_YUV420_PLANAR) {
-                    expected_u=u[(size_t)row*UV_STRIDE+col];
+                    expected_u=u[(size_t)row*C_STRIDE+col];
                     expected_v=v[(size_t)row*C_STRIDE+col];
                 } else {
                     int u_first=layout==ORBITA_YUV420_NV12?0:1;
