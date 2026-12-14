@@ -154,8 +154,11 @@ static int mpp_publish_frame(orbita_h264_decoder *d,MppFrame frame,
 }
 static int mpp_decode_access_unit(orbita_h264_decoder *d,mpp_h264_decoder *m,
                                   const uint8_t *data,size_t size,struct SwsContext **sws) {
-    MppPacket packet=NULL;
-    if(mpp_packet_init(&packet,(void*)data,size)!=MPP_OK)return -1;
+    MppPacket source=NULL,packet=NULL;
+    if(mpp_packet_init(&source,(void*)data,size)!=MPP_OK)return -1;
+    MPP_RET copy_ret=mpp_packet_copy_init(&packet,source);
+    mpp_packet_deinit(&source);
+    if(copy_ret!=MPP_OK)return -1;
     mpp_packet_set_pts(packet,0);
     MPP_RET ret=MPP_NOK;
     for(int attempt=0;attempt<4;attempt++){
