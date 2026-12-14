@@ -490,7 +490,7 @@ static void hub_draw_search(void) {
         xui_text_center(&g_canvas,XUI_F_LABEL,x,73,y+27,fg,hub_key_label(k),0);
     }
     xui_text(&g_canvas,XUI_F_LABEL,76,458,XUI_C_DIM,
-             g_search_focus?"Resultados selecionados":"Y: mostrar resultados  |  B: inserir tecla",0,820);
+             g_search_focus?"Resultados selecionados":"A: digitar tecla  |  BUSCAR: abrir resultados",0,820);
     int count=oc_search_count(g_search_query);
     int first=(g_search_result/4)*4;
     for(int slot=0;slot<4;slot++) {
@@ -516,7 +516,7 @@ static void hub_draw_search(void) {
     if(count==0)xui_text(&g_canvas,XUI_F_BODY,76,540,XUI_C_DIM,
                          "Nenhum jogo encontrado. Limpe a busca ou atualize o catalogo.",0,800);
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
-             g_search_focus?"Esq/Dir: selecionar  A: detalhes  B: teclado":
+             g_search_focus?"Esq/Dir: selecionar  A: detalhes  B: menu":
                             "Direcional: escolher  B: digitar  Y: resultados",0,0);
 }
 static int hub_library_count(void) {
@@ -582,8 +582,8 @@ static void hub_draw_library(void) {
             favorites?"Sua lista de favoritos esta vazia":"Ainda nao ha jogos recentes";
         xui_text(&g_canvas,XUI_F_H2,112,318,XUI_C_TEXT,heading,0,720);
         const char *detail=my_games?(xbox.cloud_library_ok?"Os titulos sao conferidos pela Microsoft. Jogos somente de console nao aparecem aqui.":"Verifique o login Xbox e atualize os servicos da conta para carregar compras, Game Pass e jogos F2P."):
-            favorites?"Na pesquisa de jogos, selecione um titulo e pressione X para adiciona-lo aos favoritos.":
-                      "Selecione um titulo no catalogo Cloud para iniciar.";
+            favorites?"Nenhum favorito foi salvo ainda. Os controles de favoritos serão adicionados às opções do jogo.":
+                      "Abra um jogo e pressione A na tela de detalhes para iniciar.";
         xui_text_wrap(&g_canvas,XUI_F_BODY,112,378,720,26,3,0,XUI_C_DIM,detail);
     } else {
         if(g_library_index>=count)g_library_index=count-1;
