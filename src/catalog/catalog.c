@@ -207,7 +207,7 @@ static void*worker(void*unused){
    for(int i=0;i<g_n;i++){
     g_games[i].is_new=id_in(fresh,nn,g_games[i].product);
     g_games[i].is_popular=id_in(pop,np,g_games[i].product);
-    if(ncloud>0)g_games[i].is_cloud=id_in(cloud,ncloud,g_games[i].product)||id_in(pop,np,g_games[i].product)||id_in(fresh,nn,g_games[i].product);
+    if(ncloud>0)g_games[i].is_cloud=id_in(cloud,ncloud,g_games[i].product);
     else if(np>0||nn>0)g_games[i].is_cloud=id_in(pop,np,g_games[i].product)||id_in(fresh,nn,g_games[i].product);
     g_games[i].is_console=id_in(console,nconsole,g_games[i].product);
    }
