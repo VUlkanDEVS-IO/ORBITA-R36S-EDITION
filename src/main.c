@@ -97,7 +97,12 @@ static void sync_cloud_gamepad(void) {
         pad.b=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_A);
         pad.x=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_X);
         pad.y=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_Y);
-        pad.nexus=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_GUIDE);
+        SDL_Joystick *raw_joystick=SDL_GameControllerGetJoystick(gc);
+        int fn_pressed=raw_joystick &&
+            SDL_JoystickNumButtons(raw_joystick)>ORBITA_R36S_FN_JOYSTICK_BUTTON &&
+            SDL_JoystickGetButton(raw_joystick,ORBITA_R36S_FN_JOYSTICK_BUTTON);
+        pad.nexus=(uint8_t)orbita_r36s_is_nexus_pressed(
+            SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_GUIDE),fn_pressed);
         pad.menu=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_START);
         pad.view=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_BACK);
         pad.dpad_up=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_DPAD_UP);
@@ -191,8 +196,16 @@ static void handle_event(const SDL_Event *e,int *running) {
             sync_cloud_gamepad();
             break;
         case SDL_JOYBUTTONDOWN:
-            orbita_log("INPUT_RAW","joystick button=%u device=%d",
-                       (unsigned)e->jbutton.button,e->jbutton.which);
+        case SDL_JOYBUTTONUP:
+            if(e->jbutton.button==ORBITA_R36S_FN_JOYSTICK_BUTTON) {
+                orbita_log("INPUT_RAW","R36S FN raw joystick button=%u state=%s device=%d",
+                           (unsigned)e->jbutton.button,
+                           e->type==SDL_JOYBUTTONDOWN?"down":"up",e->jbutton.which);
+                if(cloud_input_active())sync_cloud_gamepad();
+            } else if(e->type==SDL_JOYBUTTONDOWN) {
+                orbita_log("INPUT_RAW","joystick button=%u device=%d",
+                           (unsigned)e->jbutton.button,e->jbutton.which);
+            }
             break;
         case SDL_JOYHATMOTION:
             orbita_log("INPUT_RAW","joystick hat=%u value=%u device=%d",
