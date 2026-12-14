@@ -8,6 +8,8 @@ typedef struct {
  char hero_url[512];
  int is_new;
  int is_popular;
+ int is_cloud;
+ int is_console;
  int favorite;
  int recent;
  int recent_rank;
