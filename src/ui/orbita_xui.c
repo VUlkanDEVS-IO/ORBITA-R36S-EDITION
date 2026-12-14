@@ -702,8 +702,10 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
             char total[64];snprintf(total,sizeof(total),"%d pessoa(s) retornada(s)",xbox->friends_count);
             xui_text(&g_canvas,XUI_F_LABEL,108,250,ui_accent(),total,0,420);
             char account_line[160];
-            snprintf(account_line,sizeof(account_line),"Conta: %s | Status proprio: nao retornado pela API de presenca integrada",
-                xbox->profile_ok?(xbox->profile.modern_gamertag[0]?xbox->profile.modern_gamertag:xbox->profile.gamertag):"perfil indisponivel");
+            snprintf(account_line,sizeof(account_line),"Voce: %s | %s%s%s",
+                xbox->profile_ok?(xbox->profile.modern_gamertag[0]?xbox->profile.modern_gamertag:xbox->profile.gamertag):"perfil indisponivel",
+                xbox->self_presence_ok?(xbox->profile.presence_state[0]?xbox->profile.presence_state:"status indisponivel"):"presenca propria indisponivel",
+                xbox->profile.current_game[0]?" | ":"",xbox->profile.current_game[0]?xbox->profile.current_game:"");
             xui_text(&g_canvas,XUI_F_LABEL,108,276,XUI_C_DIM,account_line,0,740);
             for(int i=0;i<xbox->friends_shown;i++) {
                 const xbs_friend_t *f=&xbox->friends[i];
@@ -734,7 +736,7 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
                     selected->presence_state[0]?selected->presence_state:"indisponivel",
                     selected->current_game[0]?selected->current_game:(selected->rich_presence[0]?selected->rich_presence:"nenhuma atividade retornada"));
                 xui_text_wrap(&g_canvas,XUI_F_LABEL,108,590,740,18,2,0,ui_accent(),detail);
-            } else xui_text(&g_canvas,XUI_F_LABEL,108,590,XUI_C_DIM,"Convites: indisponiveis nesta integracao. X: atualizar | Y: suporte",0,740);
+            } else xui_text(&g_canvas,XUI_F_LABEL,108,590,XUI_C_DIM,"Convites pelo overlay oficial Xbox durante o streaming. X: atualizar",0,740);
             if(!xbox->presence_ok)
                 xui_text(&g_canvas,XUI_F_LABEL,108,632,XUI_C_DIM,"Presenca indisponivel; privacidade da conta pode ocultar o status.",0,740);
             else if(xbox->friends_count>xbox->friends_shown)
@@ -802,18 +804,33 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
              g_hub_page==HUB_FRIENDS?"A: perfil   B: voltar   X: atualizar   Y: convites":"A: detalhes   B: voltar   START: menu",0,0);
 }
 static void hub_draw_rewards(const xbs_status_t *xbox) {
-    hub_draw_header("Microsoft Rewards","Saldo real somente quando a integracao oficial estiver disponivel.");
+    (void)xbox;
+    hub_draw_header("Microsoft Rewards","Consulte seus pontos e resgate premios no painel oficial.");
     xui_round_rect(&g_canvas,72,228,816,380,14,XUI_C_PANEL,245);
-    xui_text(&g_canvas,XUI_F_LABEL,112,276,XUI_C_DIM,"PONTOS MICROSOFT REWARDS",0,420);
-    xui_text(&g_canvas,XUI_F_H2,112,324,XUI_C_TEXT,"Nao disponivel nesta integracao",0,700);
-    xui_text_wrap(&g_canvas,XUI_F_BODY,112,372,720,27,3,0,XUI_C_DIM,
-        "O cliente consulta perfil, Gamerscore e conquistas Xbox, mas ainda nao possui um endpoint Rewards validado. Nenhum saldo ou premio sera inventado.");
-    xui_fill(&g_canvas,112,470,720,1,XUI_C_BUTTON);
-    xui_text(&g_canvas,XUI_F_LABEL,112,508,XUI_C_DIM,"GAMERSCORE XBOX (nao e saldo Rewards)",0,520);
-    xui_text(&g_canvas,XUI_F_H2,112,550,ui_accent(),
-        xbox&&xbox->profile_ok&&xbox->profile.gamerscore[0]?xbox->profile.gamerscore:"--",0,260);
-    xui_text(&g_canvas,XUI_F_LABEL,112,590,XUI_C_DIM,
-        "Resgates: consulte rewards.microsoft.com; sem resgate direto pelo ORBITA.",0,740);
+    uint8_t temp[qrcodegen_BUFFER_LEN_MAX],qr[qrcodegen_BUFFER_LEN_MAX];
+    int ok=qrcodegen_encodeText("https://rewards.bing.com",temp,qr,
+                                qrcodegen_Ecc_MEDIUM,1,20,
+                                qrcodegen_Mask_AUTO,true);
+    if(ok) {
+        int size=qrcodegen_getSize(qr);
+        int scale=6;
+        int side=(size+8)*scale;
+        int x=108,y=286;
+        xui_fill(&g_canvas,x,y,side,side,XUI_RGB(255,255,255));
+        for(int yy=0;yy<size;yy++)for(int xx=0;xx<size;xx++)
+            if(qrcodegen_getModule(qr,xx,yy))
+                xui_fill(&g_canvas,x+(xx+4)*scale,y+(yy+4)*scale,scale,scale,
+                         XUI_RGB(12,16,20));
+    } else {
+        xui_text(&g_canvas,XUI_F_H2,108,360,XUI_C_RED,"Falha ao gerar QR Code.",0,560);
+    }
+    xui_text(&g_canvas,XUI_F_LABEL,380,278,ui_accent(),"PAINEL OFICIAL MICROSOFT",0,440);
+    xui_text(&g_canvas,XUI_F_H2,380,326,XUI_C_TEXT,"Rewards",0,440);
+    xui_text_wrap(&g_canvas,XUI_F_BODY,380,374,430,27,4,0,XUI_C_DIM,
+        "1. Escaneie o QR Code com o celular. 2. Entre na mesma conta Microsoft usada no Xbox. 3. Confira seus pontos e escolha os premios disponiveis para resgate.");
+    xui_text_wrap(&g_canvas,XUI_F_LABEL,380,500,430,22,3,0,XUI_C_DIM,
+        "O ORBITA nao consulta saldo nem realiza resgates. As informacoes e transacoes ficam no site oficial.");
+    xui_text(&g_canvas,XUI_F_LABEL,108,590,ui_accent(),"rewards.bing.com",0,360);
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,"B: voltar   |   START: menu",0,0);
 }
 static void hub_draw_news(void) {
@@ -832,10 +849,10 @@ static void hub_draw_news(void) {
     xui_text(&g_canvas,XUI_F_LABEL,356,278,ui_accent(),"DESTAQUE",0,220);
     xui_text(&g_canvas,XUI_F_H2,356,326,XUI_C_TEXT,"Grand Theft Auto VI",0,500);
     xui_round_rect(&g_canvas,356,352,196,28,7,ui_accent(),245);
-    xui_text_center(&g_canvas,XUI_F_LABEL,356,196,371,XUI_C_BG,"JA DISPONIVEL NO CLOUD",0);
-    xui_text(&g_canvas,XUI_F_BODY,356,414,XUI_C_TEXT,"Lancamento no Xbox Cloud: 19 de novembro de 2026.",0,500);
+    xui_text_center(&g_canvas,XUI_F_LABEL,356,196,371,XUI_C_BG,"LANCADO EM 19/11/2026",0);
+    xui_text(&g_canvas,XUI_F_BODY,356,414,XUI_C_TEXT,"Lancado mundialmente em 19 de novembro de 2026.",0,500);
     xui_text_wrap(&g_canvas,XUI_F_LABEL,356,458,480,22,3,0,XUI_C_DIM,
-        "Requer compra do jogo e elegibilidade/tempo de nuvem conforme o mercado. Nao esta incluido no Game Pass.");
+        "Disponibilidade no Xbox Cloud depende do catalogo e da regiao. A ficha so abre se o catalogo local retornar o titulo.");
     xui_text(&g_canvas,XUI_F_LABEL,356,548,XUI_C_DIM,
         found?"A: abrir ficha do catalogo":"Ficha ainda nao retornada pelo catalogo local.",0,500);
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,"B: voltar   |   START: menu",0,0);
@@ -1450,9 +1467,6 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 break;
             case SDL_CONTROLLER_BUTTON_X:
                 if(g_hub_page==HUB_FRIENDS) { (void)xbox_services_refresh_async(); show_notice("Atualizando perfil, amigos e presenca Xbox..."); g_hub_dirty=1; }
-                break;
-            case SDL_CONTROLLER_BUTTON_Y:
-                if(g_hub_page==HUB_FRIENDS) { show_notice("Convites pendentes/envio: API de convites ainda nao integrada; nenhuma acao foi simulada."); g_hub_dirty=1; }
                 break;
             default:break;
         }
