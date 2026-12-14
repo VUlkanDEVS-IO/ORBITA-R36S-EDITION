@@ -1,44 +1,35 @@
 # ORBITA R36S Edition
 
-## Build 0.6 — SDL2 diagnostics + Microsoft sign-in
-- SDL2 initialization and renderer selection are logged; tries accelerated+vsync, accelerated without vsync, then software rendering.
-- Safe startup failure handling when SDL cannot create a window or renderer.
-- Runtime report at `ORBITA/orbita/logs/orbita-runtime.log`: kernel, memory, graphics nodes, SDL video driver, display mode, renderer capabilities, audio, controllers, first frames and shutdown.
-- Microsoft OAuth device-code flow, Xbox Live token exchange and XSTS validation are exposed in the Login screen. Refresh tokens are stored under the user data directory with file permissions `0600`; no passwords are collected.
-- Complete ArkOS package layout: `ORBITA.sh` at `/roms/ports/` plus `ORBITA/orbita.sh` and the runtime directory.
+## Build 0.8 — original ORBITA XUI port for R36S
 
-**Limit:** successful Microsoft/Xbox authentication is not proof that xCloud streaming works. This build still does not establish a playable GSSV/WebRTC streaming session. A successful CI build also does not replace a real R36S hardware test.
+- The first screen is Microsoft sign-in. The device-code flow starts automatically at boot.
+- A QR code is generated locally from the exact `verification_uri` returned by Microsoft; the real device code is shown beside it. Nothing is hardcoded as a sample QR/code.
+- The original ORBITA XUI drawing engine, Inter glyph atlas, logo, rounded-card rendering, animated focus and horizontal cover rows are ported from the upstream C implementation to SDL2.
+- A 960×720 logical canvas is adapted proportionally to the R36S 640×480 (4:3) display.
+- Catalog rows are organized as “Voltar a jogar”, “Mais populares na nuvem”, “Adicionados recentemente”, “Todos os jogos” and “Favoritos”.
+- Catalog hydration stores official Microsoft poster art and, when present, wide hero artwork. The XUI falls back to the original blurred-cover treatment when a hero is not available.
+- Microsoft refresh tokens remain stored outside the port's installation directory with restrictive file permissions; passwords are never collected.
+- Logical SDL controller events and raw joystick events continue to be logged for mapping verification.
 
+**Limit:** Build 0.8 improves the login and menu presentation; it does not yet establish a playable xCloud session. Selecting a game only records it as recent and displays an explicit notice. Microsoft/Xbox authentication and catalog access are not proof of streaming support.
 
-Port Linux/ARM64 do ORBITA para R36S e firmwares da família ArkOS.
+## Existing catalog and offline behavior
 
-## Build 0.6 — Catálogo Game Pass / xCloud
-- Consulta as listas públicas de jogos em nuvem da Microsoft (SIGL v3, Brasil/pt-BR): populares e adicionados recentemente.
-- Hidrata os IDs em lotes com o Display Catalog e obtém título e arte oficial.
-- Interface SDL2 com até 120 entradas em destaque, busca pelo teclado virtual ou USB, favoritos e lista local dos 12 jogos recentemente selecionados.
-- Baixa capas JPEG oficiais e guarda em `$ORBITA_DATA_DIR/catalog/covers`.
-- Cache offline de metadados, favoritos, recentes e até 36 capas em destaque.
-- Worker em thread separada para não bloquear a interface; HTTPS valida certificado e hostname.
+- Popular and recently added lists are loaded from Microsoft's public Game Pass SIGL endpoints for Brazil/pt-BR.
+- Display Catalog metadata is hydrated in batches; the app stores names, product IDs, official cover URLs and local image caches.
+- Favorites, recent selections, metadata and downloaded artwork persist under the ORBITA data directory.
+- Network requests run on a worker thread; TLS peer and hostname verification remain enabled.
 
-## Importante: catálogo vs. disponibilidade para a conta
-Esta etapa usa as listas públicas do catálogo Game Pass Cloud. Ela ainda não consulta a lista privada de títulos realmente jogáveis da conta por meio de uma sessão GSSV autenticada. Portanto, a presença de um título na lista pública não garante que a conta/plano/região possa iniciá-lo. A disponibilidade varia por região e assinatura.
+## Controls
 
-## Controles
-- D-pad: navegar pelos jogos e menus.
-- A: registrar o jogo como recentemente selecionado.
-- X: adicionar/remover dos favoritos.
-- Y: atualizar o catálogo.
-- L1 abre o teclado virtual: D-pad move, A digita, BACK apaga, CLEAR limpa e DONE fecha. Teclado USB também funciona; Backspace apaga e Esc volta ao menu.
+- D-pad: navigate the XUI rows and cards.
+- A: show the selected game's details/selection notice (not a streaming launch in this build).
+- X: toggle favorite.
+- Y: refresh the catalog.
+- In the login screen, A retries after a failure and Y cancels an active device-code request.
 
-O botão A ainda não inicia streaming. A integração de sessão xCloud/GSSV e WebRTC permanece como etapa posterior.
+## Install
 
-## Cache e privacidade
-Os dados persistem em `$HOME/.config/orbita` por padrão (ou `ORBITA_DATA_DIR`). O cache guarda IDs, nomes, URLs de arte, favoritos e seleção recente; não guarda credenciais Microsoft. O catálogo e as capas já armazenadas podem ser exibidos sem rede. Atualizar exige internet.
+Extract `ORBITA.sh` and the `ORBITA/` directory into `/roms/ports/`. The build does not replace ArkOS or install Android.
 
-## Requisitos
-SDL2, libcurl com TLS, certificados raiz do sistema e relógio correto. DARKexec executa ELF64 Linux/AArch64 nativo; não é emulador Xbox/PS2 nem conversor XEX/ISO.
-
-## Instalação
-Baixe `ORBITA-R36S-BETA-0.5-ARM64` no workflow de Actions. Extraia `orbita.sh` e a pasta `orbita` em `/roms/ports/ORBITA/`.
-
-CI verde comprova compilação, testes automatizados e empacotamento ARM64. Não substitui teste físico no R36S.
+CI validates ARM64 compilation, tests, GLIBC 2.27 compatibility and ZIP packaging. A successful CI build is not a substitute for testing on the physical R36S.
