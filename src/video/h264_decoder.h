@@ -10,12 +10,22 @@ typedef struct orbita_h264_decoder orbita_h264_decoder;
 #define ORBITA_VIDEO_Y_SIZE (ORBITA_VIDEO_WIDTH * ORBITA_VIDEO_HEIGHT)
 #define ORBITA_VIDEO_C_SIZE ((ORBITA_VIDEO_WIDTH / 2) * (ORBITA_VIDEO_HEIGHT / 2))
 
+#define ORBITA_H264_BACKEND_NONE   0
+#define ORBITA_H264_BACKEND_MPP    1
+#define ORBITA_H264_BACKEND_V4L2   2
+#define ORBITA_H264_BACKEND_FFMPEG 3
+
 typedef struct {
-    int hardware;
+    int hardware; /* true only after a real MPP or DRM PRIME frame is published */
+    int backend;
     int ready;
     uint64_t frames_in;
     uint64_t frames_out;
     uint64_t frames_dropped;
+    uint64_t hardware_frames_out;
+    uint64_t software_frames_out;
+    uint64_t stale_queued_dropped;
+    uint32_t recoveries;
     uint32_t queue_depth;
     uint32_t queue_high_water;
     uint32_t queue_overflows;
@@ -26,8 +36,8 @@ typedef struct {
     char detail[160];
 } orbita_h264_status;
 
-/* Backend priority: V4L2 Request API, Rockchip MPP (/dev/mpp_service) for
- * legacy RK3326 kernels, then FFmpeg software H.264 as a last resort. */
+/* Backend priority on RK3326: Rockchip MPP, V4L2 Request API only with a
+ * real DRM PRIME output frame, then FFmpeg software H.264 as the fallback. */
 orbita_h264_decoder *orbita_h264_decoder_create(void);
 /* AU memory is copied; safe to call from the WebRTC callback thread. */
 int orbita_h264_decoder_push(orbita_h264_decoder *decoder,
