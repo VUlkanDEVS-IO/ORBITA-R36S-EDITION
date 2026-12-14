@@ -4,8 +4,10 @@
 typedef struct {
  char product[24];
  char name[128];
+ char description[512];
  char cover_url[512];
  char hero_url[512];
+ char screenshot_url[3][512];
  int is_new;
  int is_popular;
  int is_cloud;
@@ -34,6 +36,7 @@ int oc_toggle_favorite(const char *product);
 int oc_touch_recent(const char *product);
 int oc_cover_read(const char *product, unsigned char **data, size_t *size);
 int oc_hero_read(const char *product, unsigned char **data, size_t *size);
+int oc_screenshot_read(const char *product, int index, unsigned char **data, size_t *size);
 const char *oc_message(void);
 void oc_shutdown(void);
 #endif
