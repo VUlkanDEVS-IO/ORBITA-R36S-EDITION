@@ -49,3 +49,20 @@ Branch: build-0.10-account-xcloud
 Do not distribute this branch as a playable cloud-gaming release until the
 H.264 decode/render path, controller wiring, CI, and a real eligible-game
 session have passed on the physical R36S.
+
+
+## UI and catalogue additions (commit cebc059)
+
+- Home now has a single "Destaques" row containing Fortnite and Stumble Guys only when those titles are actually returned by the official Cloud catalogue. No synthetic entries are inserted.
+- Start opens a navigation hub. Search uses the fetched Cloud catalogue and supports the controller keyboard or SDL text input from a USB keyboard.
+- Store page explains that ORBITA does not perform purchases or checkout; purchases remain in the official Microsoft Store.
+- Profile, Friends, Achievements and Settings pages are present. The Profile page currently reports only authentication state; gamertag/avatar/locale and account library still need the Xbox profile integration. Friends and Achievements pages explicitly identify their service integration as pending.
+- Cover cache now downloads all fetched catalogue covers (up to the current 120-entry catalogue cap) at 256x384, quality 85. Hero art remains limited to the first 12 entries.
+- These UI additions compile in GitHub Actions #113; the three existing smoke tests pass. The UI has not yet been exercised on the physical R36S.
+
+## Build-validation snapshot
+
+- GitHub Actions #112 passed after removing the duplicate mbedtls_hardware_poll symbol. It built the ARM64 executable, passed 3/3 CTest checks, passed the GLIBC 2.27 compatibility gate, and uploaded a development artifact.
+- GitHub Actions #113 passed after the new UI/catalogue commit. It also passed 3/3 CTest checks and the GLIBC compatibility gate.
+- Passing CI proves compilation and smoke tests only. It does not prove Microsoft GSSV session acceptance, a real xCloud game session, audio/video playback, controller input during streaming, or V4L2/MPP hardware decoding on the target R36S.
+- Account profile/social/achievements, purchase catalogue browsing, account locale sync and entitlement-aware game filtering remain separate development tasks.

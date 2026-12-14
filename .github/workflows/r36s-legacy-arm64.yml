@@ -85,14 +85,15 @@ jobs:
                 fi
               done
               ldd dist/ORBITA/orbita/bin/orbita-r36s
-              printf "ORBITA R36S Build 0.8 ORIGINAL XUI\\nTarget: R36S RK3326 AArch64\\nBuild sysroot: Ubuntu 18.04 / GLIBC 2.27\\nSDL2: accelerated+vsync, accelerated, then software renderer fallback\\nInput: logical SDL button/axis events and raw joystick button/hat events logged to logs/orbita-runtime.log\\nUI: original ORBITA XUI ported to SDL2; logical canvas 960x720 adapted to 640x480 R36S display\\nLogin: Microsoft device-code OAuth starts on boot; a local QR is generated from the live verification_uri with the real user code\\nCatalog: official vertical covers and horizontal hero artwork from Microsoft Display Catalog\\nMicrosoft: OAuth device-code sign-in and Xbox Live/XSTS exchange; tokens stored outside the port with mode 0600\\nStreaming: not included in this build; catalog/login do not imply playable xCloud sessions\\nInstall: extract ORBITA.sh and ORBITA/ into /roms/ports/\\n" > dist/BUILD-INFO.txt
+              printf "ORBITA R36S DEV 0.10 - ACCOUNT + CLOUD UI\\nTarget: R36S RK3326 AArch64\\nBuild sysroot: Ubuntu 18.04 / GLIBC 2.27\\nSDL2: accelerated renderer with software fallback, 960x720 logical UI scaled to 640x480\\nHome: Fortnite and Stumble Guys featured only when present in the official Cloud catalogue\\nSearch: complete fetched Cloud catalogue with controller on-screen keyboard or USB keyboard\\nArtwork: 256x384 high-quality cover cache; background downloads for all fetched catalogue entries (up to 120)\\nAccount: Microsoft device-code OAuth and Xbox Live/XSTS; secrets remain outside the port and are stored with mode 0600\\nUI pages: Store information, Microsoft profile, Friends, Achievements and Settings navigation\\nProfile/Social: real gamertag, avatar, locale, friends and achievements APIs are NOT yet connected in this development build\\nStore: no checkout or purchases in ORBITA; purchases must be made in the official Microsoft Store\\nStreaming code: GSSV session signalling, WebRTC receiver, Opus audio and H.264 decode/render pipeline compile in CI\\nValidation: no physical R36S cloud session or hardware decoder has been verified; this is NOT a validated playable release\\nInstall: extract ORBITA.sh and ORBITA/ into /roms/ports/\\n" > dist/BUILD-INFO.txt
+              (cd dist && zip -9 -r ../ORBITA-R36S-DEV-0.10-ACCOUNT-XCLOUD-ARM64.zip ORBITA.sh ORBITA BUILD-INFO.txt)
               (cd dist && zip -9 -r ../ORBITA-R36S-BUILD-0.8-ORIGINAL-XUI-ARM64.zip ORBITA.sh ORBITA BUILD-INFO.txt)
             '
 
       - name: Upload compatible binaries
         uses: actions/upload-artifact@v4
         with:
-          name: ORBITA-R36S-BUILD-0.8-ORIGINAL-XUI-ARM64
-          path: ORBITA-R36S-BUILD-0.8-ORIGINAL-XUI-ARM64.zip
+          name: ORBITA-R36S-DEV-0.10-ACCOUNT-XCLOUD-ARM64
+          path: ORBITA-R36S-DEV-0.10-ACCOUNT-XCLOUD-ARM64.zip
           if-no-files-found: error
           retention-days: 30
