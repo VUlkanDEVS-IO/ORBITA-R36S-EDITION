@@ -304,7 +304,9 @@ static int xbs_fetch_cloud_library(xbs_cloud_game_t *out,int capacity,int *out_c
         snprintf(g->title_id,sizeof(g->title_id),"%s",t->id);
         snprintf(g->name,sizeof(g->name),"%s",t->name[0]?t->name:t->product);
         g->flags=XBS_GAME_CLOUD;
-        if(t->flags&XA_F_OWNED)g->flags|=XBS_GAME_OWNED;
+        /* hasEntitlement alone also covers subscription entitlements;
+           only mark a purchase when no active subscription program explains it. */
+        if((t->flags&XA_F_OWNED) && !(t->flags&XA_F_INSUB))g->flags|=XBS_GAME_OWNED;
         if(t->flags&XA_F_INSUB)g->flags|=XBS_GAME_GAMEPASS;
         if(t->flags&(XA_F_ADPLAY|XA_F_ADGRANT))g->flags|=XBS_GAME_F2P;
     }
