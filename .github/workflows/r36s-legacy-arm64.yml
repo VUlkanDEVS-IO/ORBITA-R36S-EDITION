@@ -3,7 +3,7 @@ name: ORBITA R36S - Legacy GLIBC ARM64
 on:
   workflow_dispatch:
   push:
-    branches: [main, build-0.6-sdl-diagnostics-ms-login, build-0.7-original-orbita-ui-b06, build-0.8-faithful-orbita-xui, build-0.10-account-xcloud]
+    branches: [main, build-0.6-sdl-diagnostics-ms-login, build-0.7-original-orbita-ui-b06, build-0.8-faithful-orbita-xui, build-0.10-account-xcloud, release-1.0-rc1]
     paths:
       - '.github/workflows/r36s-legacy-arm64.yml'
       - 'CMakeLists.txt'
@@ -85,14 +85,15 @@ jobs:
                 fi
               done
               ldd dist/ORBITA/orbita/bin/orbita-r36s
-              printf "ORBITA R36S DEV 0.14.1 - XBOX PROFILE AVATARS\\nTarget: R36S RK3326 AArch64\\nBuild sysroot: Ubuntu 18.04 / GLIBC 2.27\\nProfile and first eight People avatars cached after verified HTTPS download\\nAvatar storage: private ORBITA data directory; key validation rejects path traversal\\nFriends: presence and active game when Xbox privacy permits\\nLibrary: Favorites and Recent with cached covers\\nStore: informational only; no in-app checkout\\nStreaming: GSSV/WebRTC/Opus/H.264 compile in CI; live playback remains unverified\\nValidation: no physical R36S session or hardware decoder has been verified\\nInstall: extract ORBITA.sh and ORBITA/ into /roms/ports/\\n" > dist/BUILD-INFO.txt
-              (cd dist && zip -9 -r ../ORBITA-R36S-DEV-0.14.1-XBOX-AVATARS-ARM64.zip ORBITA.sh ORBITA BUILD-INFO.txt)
+              printf "ORBITA R36S 1.0.0-rc1 - RELEASE CANDIDATE\\nTarget: R36S RK3326 AArch64 / ArkOS\\nBuild sysroot: Ubuntu 18.04 / GLIBC 2.27\\nDashboard: featured, popular and recently added Cloud catalog rows\\nNavigation: Home, Games, Catalog, XP, Profile, Social and Personalize tabs\\nCatalog cards: official covers, Cloud, Popular/New and local Favorite labels\\nAccount: Microsoft device login, Xbox profile, Gamerscore, People and achievements\\nPersonalization: persistent accent color stored in private ORBITA data\\nInput: R36S button mapping, axes, triggers, button release and neutral disconnect state\\nStore: Cloud catalog only; ownership, checkout and purchase entitlements are not synchronized\\nLanguage labels: game-level Portuguese support is not supplied by current catalog API; no PT badge is fabricated\\nStreaming: GSSV/WebRTC/Opus/H.264 compile in CI; live playback and hardware decode remain unverified\\nValidation: CI and smoke tests only; full physical R36S session is a release gate\\nInstall: extract ORBITA.sh and ORBITA/ into /roms/ports/; existing account data is stored separately\\n" > dist/BUILD-INFO.txt
+              (cd dist && zip -9 -r ../ORBITA-R36S-1.0.0-rc1-ARM64.zip ORBITA.sh ORBITA BUILD-INFO.txt)
+              sha256sum ORBITA-R36S-1.0.0-rc1-ARM64.zip > ORBITA-R36S-1.0.0-rc1-ARM64.zip.sha256
             '
 
       - name: Upload compatible binaries
         uses: actions/upload-artifact@v4
         with:
-          name: ORBITA-R36S-DEV-0.14.1-XBOX-AVATARS-ARM64
+          name: ORBITA-R36S-1.0.0-rc1-ARM64
           path: ORBITA-R36S-DEV-0.14.1-XBOX-AVATARS-ARM64.zip
           if-no-files-found: error
           retention-days: 30
