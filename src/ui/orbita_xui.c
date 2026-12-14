@@ -598,12 +598,12 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
         }
     } else {
         static const char *const rows[]={
-          "Tela do R36S: 640 x 480 (resolucao nativa)",
-          "Video do Cloud: 640 x 360, com proporcao preservada",
-          "Capas: alta resolucao 256 x 384",
-          "Catalogo: baixar capas do catalogo recebido",
-          "Idioma da interface: Portugues (Brasil)",
-          "Idioma dos jogos: depende do titulo e das opcoes Xbox"
+          "B fisico = A Xbox: confirmar e iniciar jogo",
+          "A fisico = B Xbox: voltar",
+          "START = Menu | SELECT = Opcoes | FN = Guia Xbox",
+          "Analogo esquerdo/direito e gatilhos enviados ao jogo",
+          "X/Y: sem acao nos menus; X/Y Xbox durante o jogo",
+          "Tela R36S 640 x 480 | video Cloud 640 x 360"
         };
         for(int i=0;i<6;i++)
             xui_text(&g_canvas,XUI_F_ROW,108,282+i*46,XUI_C_TEXT,rows[i],0,740);
@@ -613,7 +613,7 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
                  "X e Y permanecem sem funcao",0,740);
     }
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
-             "A: Voltar ao menu    Y: Atualizar dados desta area    START: Menu",0,0);
+             "A: Voltar ao menu    START: Menu    X/Y: sem acao",0,0);
 }
 static void hub_draw_page(const msa_status_t *auth,const xbs_status_t *xbox) {
     if(g_hub_page==HUB_MENU)hub_draw_menu();
