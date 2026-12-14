@@ -15,6 +15,8 @@
 
 struct orbita_cloud_stream {
     orbita_audio_output *audio;
+    int video_width, video_height, video_fps, video_kbps;
+    char resolution_alias[8];
     orbita_webrtc_callbacks app_callbacks;
     orbita_stream_status status;
 
@@ -111,7 +113,7 @@ static int start_peer_for_generation(orbita_cloud_stream *s, unsigned generation
         stream_video, stream_state, stream_log, s
     };
     close_peer(s);
-    s->rtc = orbita_webrtc_open(s->audio, &callbacks, 2500);
+    s->rtc = orbita_webrtc_open(s->audio, &callbacks, s->video_width,\n                               s->video_height, s->video_fps, s->video_kbps,\n                               s->resolution_alias);
     if (!s->rtc) {
         xsm_rtc_report(&s->machine, generation, XSM_RTC_DEAD);
         set_status(s, ORBITA_STREAM_FAILED,
@@ -224,6 +226,11 @@ orbita_cloud_stream *orbita_cloud_stream_create(
     orbita_cloud_stream *s = (orbita_cloud_stream *)calloc(1, sizeof(*s));
     if (!s) return NULL;
     s->audio = audio;
+    s->video_width = 1280;
+    s->video_height = 720;
+    s->video_fps = 60;
+    s->video_kbps = 2000;
+    snprintf(s->resolution_alias, sizeof(s->resolution_alias), "720");
     if (callbacks) s->app_callbacks = *callbacks;
     s->status.phase = ORBITA_STREAM_IDLE;
     s->status.webrtc = XCW_NEW;
@@ -237,6 +244,24 @@ orbita_cloud_stream *orbita_cloud_stream_create(
         return NULL;
     }
     return s;
+}
+
+int orbita_cloud_stream_set_video_profile(orbita_cloud_stream *s,
+                                               int width, int height, int fps,
+                                               int bitrate_kbps,
+                                               const char *resolution_alias) {
+    if (!s || s->worker_started || !resolution_alias || !resolution_alias[0])
+        return -1;
+    if (width < 320 || width > 1920 || height < 180 || height > 1080 ||
+        fps < 15 || fps > 60 || bitrate_kbps < 400 || bitrate_kbps > 8000)
+        return -1;
+    if (strlen(resolution_alias) >= sizeof(s->resolution_alias)) return -1;
+    s->video_width = width;
+    s->video_height = height;
+    s->video_fps = fps;
+    s->video_kbps = bitrate_kbps;
+    snprintf(s->resolution_alias, sizeof(s->resolution_alias), "%s", resolution_alias);
+    return 0;
 }
 
 int orbita_cloud_stream_start(orbita_cloud_stream *s, const char *title_id) {
