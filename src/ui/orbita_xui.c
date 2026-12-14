@@ -886,6 +886,10 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 else if(g_hub_page==HUB_SEARCH) {
                     if(g_search_focus)g_search_focus=0;
                     else g_search_key=(g_search_key+20)%30;
+                } else if(g_hub_page==HUB_STORE) {
+                    g_store_category=0;g_store_index=0;
+                } else if(g_hub_page==HUB_SETTINGS) {
+                    if(g_settings_focus>0)g_settings_focus--;
                 } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT) {
                     if(g_library_index>=4)g_library_index-=4;
                 }
@@ -893,7 +897,11 @@ void orbita_xui_button(SDL_GameControllerButton button) {
             case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
                 if(g_hub_page==HUB_MENU)g_menu_focus=(g_menu_focus+1)%8;
                 else if(g_hub_page==HUB_SEARCH && !g_search_focus)g_search_key=(g_search_key+10)%30;
-                else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT) {
+                else if(g_hub_page==HUB_STORE) {
+                    g_store_category=1;g_store_index=0;
+                } else if(g_hub_page==HUB_SETTINGS) {
+                    if(g_settings_focus<6)g_settings_focus++;
+                } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT) {
                     int count=hub_library_count();
                     if(g_library_index+4<count)g_library_index+=4;
                 }
@@ -903,6 +911,11 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                     if(g_search_focus){if(g_search_result>0)g_search_result--;}
                     else g_search_key=(g_search_key+29)%30;
                     g_hub_dirty=1;
+                } else if(g_hub_page==HUB_STORE) {
+                    if(g_store_index>0)g_store_index--;
+                    g_hub_dirty=1;
+                } else if(g_hub_page==HUB_SETTINGS && g_settings_focus==6) {
+                    ui_theme_step(-1);
                 } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT) {
                     if(g_library_index>0)g_library_index--;
                     g_hub_dirty=1;
@@ -916,6 +929,11 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                     if(g_search_focus){if(g_search_result+1<count)g_search_result++;}
                     else g_search_key=(g_search_key+1)%30;
                     g_hub_dirty=1;
+                } else if(g_hub_page==HUB_STORE) {
+                    if(g_store_index+1<store_count())g_store_index++;
+                    g_hub_dirty=1;
+                } else if(g_hub_page==HUB_SETTINGS && g_settings_focus==6) {
+                    ui_theme_step(1);
                 } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT) {
                     if(g_library_index+1<hub_library_count())g_library_index++;
                     g_hub_dirty=1;
@@ -937,8 +955,20 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                             else show_notice("Inicializacao de Cloud Gaming indisponivel.");
                         }
                     }
+                } else if(g_hub_page==HUB_STORE) {
+                    oc_game_t game;
+                    if(store_get(g_store_index,&game)) {
+                        oc_touch_recent(game.product);
+                        hub_set_page(HUB_HOME);
+                        if(g_play_callback)g_play_callback(g_stream_user,game.product);
+                        else show_notice("Inicializacao de Cloud Gaming indisponivel.");
+                    }
                 } else if(g_hub_page==HUB_SETTINGS) {
-                    oc_refresh_async();show_notice("Atualizando catalogo e capas...");
+                    if(g_settings_focus==6) {
+                        show_notice("Cor de destaque salva.");
+                    } else {
+                        oc_refresh_async();show_notice("Atualizando catalogo e capas...");
+                    }
                     g_hub_dirty=1;
                 } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT) {
                     oc_game_t game;
@@ -960,12 +990,33 @@ void orbita_xui_button(SDL_GameControllerButton button) {
     }
     if(button==SDL_CONTROLLER_BUTTON_START) {hub_set_page(HUB_MENU);return;}
     if(button==SDL_CONTROLLER_BUTTON_BACK) {hub_set_page(HUB_SETTINGS);return;}
+    if(g_bottom_nav_active) {
+        if(button==SDL_CONTROLLER_BUTTON_DPAD_LEFT)
+            g_bottom_nav_focus=(g_bottom_nav_focus+6)%7;
+        else if(button==SDL_CONTROLLER_BUTTON_DPAD_RIGHT)
+            g_bottom_nav_focus=(g_bottom_nav_focus+1)%7;
+        else if(button==SDL_CONTROLLER_BUTTON_DPAD_UP) {
+            g_bottom_nav_active=0;
+            g_focus_row=ROW_COUNT-1;
+            g_focus_col=0;
+            g_home.row=g_focus_row;g_home.col=g_focus_col;
+        } else if(button==SDL_CONTROLLER_BUTTON_B) {
+            static const int pages[]={HUB_HOME,HUB_SEARCH,HUB_STORE,HUB_ACHIEVEMENTS,HUB_PROFILE,HUB_FRIENDS,HUB_SETTINGS};
+            hub_set_page(pages[g_bottom_nav_focus]);
+        } else if(button==SDL_CONTROLLER_BUTTON_A) {
+            g_bottom_nav_active=0;
+        }
+        xui_view_invalidate(g_view);
+        return;
+    }
     int changed=0;
     switch(button) {
         case SDL_CONTROLLER_BUTTON_DPAD_UP:
             if(g_focus_row>0){g_focus_row--;g_focus_col=0;changed=1;}break;
         case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
-            if(g_focus_row+1<g_home.nrows){g_focus_row++;g_focus_col=0;changed=1;}break;
+            if(g_focus_row+1<g_home.nrows){g_focus_row++;g_focus_col=0;changed=1;}
+            else g_bottom_nav_active=1;
+            break;
         case SDL_CONTROLLER_BUTTON_DPAD_LEFT:
             if(g_focus_col>0){g_focus_col--;changed=1;}break;
         case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
