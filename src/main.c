@@ -67,30 +67,33 @@ static void sync_cloud_gamepad(void) {
     if(!cloud_stream)return;
     SDL_GameController *gc=NULL;
     for(int i=0;i<MAX_CONTROLLERS;i++)if(controllers[i]){gc=controllers[i];break;}
-    if(!gc)return;
+    /* Always publish a complete state. With no connected controller this sends
+       a neutral frame, preventing buttons from sticking after disconnect. */
     xcp_gamepad_t pad={0};
     pad.index=0;
-    pad.a=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_B);
-    pad.b=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_A);
-    pad.x=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_X);
-    pad.y=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_Y);
-    pad.nexus=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_GUIDE);
-    pad.menu=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_START);
-    pad.view=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_BACK);
-    pad.dpad_up=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_DPAD_UP);
-    pad.dpad_down=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_DPAD_DOWN);
-    pad.dpad_left=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_DPAD_LEFT);
-    pad.dpad_right=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
-    pad.left_shoulder=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
-    pad.right_shoulder=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
-    pad.left_thumb=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_LEFTSTICK);
-    pad.right_thumb=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_RIGHTSTICK);
-    pad.left_x=axis_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_LEFTX));
-    pad.left_y=-axis_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_LEFTY));
-    pad.right_x=axis_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_RIGHTX));
-    pad.right_y=-axis_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_RIGHTY));
-    pad.left_trigger=trigger_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_TRIGGERLEFT));
-    pad.right_trigger=trigger_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_TRIGGERRIGHT));
+    if(gc) {
+        pad.a=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_B);
+        pad.b=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_A);
+        pad.x=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_X);
+        pad.y=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_Y);
+        pad.nexus=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_GUIDE);
+        pad.menu=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_START);
+        pad.view=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_BACK);
+        pad.dpad_up=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_DPAD_UP);
+        pad.dpad_down=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_DPAD_DOWN);
+        pad.dpad_left=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_DPAD_LEFT);
+        pad.dpad_right=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
+        pad.left_shoulder=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
+        pad.right_shoulder=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
+        pad.left_thumb=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_LEFTSTICK);
+        pad.right_thumb=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_RIGHTSTICK);
+        pad.left_x=axis_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_LEFTX));
+        pad.left_y=-axis_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_LEFTY));
+        pad.right_x=axis_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_RIGHTX));
+        pad.right_y=-axis_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_RIGHTY));
+        pad.left_trigger=trigger_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_TRIGGERLEFT));
+        pad.right_trigger=trigger_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_TRIGGERRIGHT));
+    }
     orbita_cloud_stream_set_gamepad(cloud_stream,&pad);
 }
 
@@ -145,6 +148,9 @@ static void handle_event(const SDL_Event *e,int *running) {
             sync_cloud_gamepad();
             break;
         }
+        case SDL_CONTROLLERBUTTONUP:
+            sync_cloud_gamepad();
+            break;
         case SDL_CONTROLLERAXISMOTION:
             orbita_log("INPUT","logical axis=%u value=%d device=%d",
                        (unsigned)e->caxis.axis,(int)e->caxis.value,e->caxis.which);
@@ -160,9 +166,11 @@ static void handle_event(const SDL_Event *e,int *running) {
             break;
         case SDL_CONTROLLERDEVICEADDED:
             open_controller(e->cdevice.which);
+            sync_cloud_gamepad();
             break;
         case SDL_CONTROLLERDEVICEREMOVED:
             close_controller(e->cdevice.which);
+            sync_cloud_gamepad();
             break;
         default:
             break;
