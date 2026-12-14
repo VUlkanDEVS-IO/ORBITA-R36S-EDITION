@@ -70,7 +70,8 @@ This branch adds the first release-candidate packaging and UI pass for the R36S 
 - A: open/select the focused item.
 - X: toggle a favorite while browsing search results.
 - Y: refresh the current account page or catalog, depending on the open page.
-- Start: open the navigation hub.
+- Start: open the navigation hub while browsing; during a Cloud session it is forwarded to the game.
+- During active Cloud gameplay, A/B/Start/Back and sticks are sent to Xbox only; Guide is reserved to stop the session. This prevents the launcher from interpreting the game's B input as a local stop command.
 - In the login screen, A retries after a failure and Y cancels an active device-code request.
 
 ## Install
