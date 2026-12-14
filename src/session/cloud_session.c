@@ -96,9 +96,12 @@ static int make_ms_cv(char *out,size_t cap) {
     }
     char encoded[25];size_t j=0;
     for(size_t i=0;i<sizeof(raw);i+=3) {
-        uint32_t v=((uint32_t)raw[i]<<16)|((uint32_t)raw[i+1]<<8)|raw[i+2];
+        uint32_t v=(uint32_t)raw[i]<<16;
+        if(i+1<sizeof(raw))v|=(uint32_t)raw[i+1]<<8;
+        if(i+2<sizeof(raw))v|=raw[i+2];
         encoded[j++]=b64[(v>>18)&63];encoded[j++]=b64[(v>>12)&63];
-        encoded[j++]=b64[(v>>6)&63];encoded[j++]=b64[v&63];
+        encoded[j++]=(i+1<sizeof(raw))?b64[(v>>6)&63]:'=';
+        encoded[j++]=(i+2<sizeof(raw))?b64[v&63]:'=';
     }
     encoded[j]=0;
     int n=snprintf(out,cap,"MS-CV: %s.0",encoded);
