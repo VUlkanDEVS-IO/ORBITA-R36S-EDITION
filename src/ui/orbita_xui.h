@@ -11,4 +11,5 @@ void orbita_xui_text(const char *utf8);
 void orbita_xui_set_stream_callbacks(void (*play)(void *,const char *), void (*stop)(void *), void *user);
 void orbita_xui_video_frame(const uint8_t *y,const uint8_t *u,const uint8_t *v);
 void orbita_xui_video_stop(void);
+void orbita_xui_stream_status(const char *message);
 #endif
