@@ -248,6 +248,7 @@ void orbita_xui_shutdown(void) {
 void orbita_xui_draw(unsigned now_ms) {
     if(!g_initialized)return;
     if(g_video_active && g_video_texture) {
+        SDL_SetRenderDrawColor(g_renderer,0,0,0,255);
         SDL_RenderClear(g_renderer);
         SDL_Rect dst={0,60,640,360};
         SDL_RenderCopy(g_renderer,g_video_texture,NULL,&dst);
