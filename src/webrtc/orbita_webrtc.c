@@ -86,6 +86,14 @@ int orbita_webrtc_set_answer(orbita_webrtc_runtime *r, const char *sdp) {
 void orbita_webrtc_poll(orbita_webrtc_runtime *r) {
     if (r && r->peer) xcw_poll(r->peer);
 }
+int orbita_webrtc_get_stats(orbita_webrtc_runtime *r, xcw_stats_t *out) {
+    if (!r || !r->peer || !out) return -1;
+    xcw_get_stats(r->peer, out);
+    return 0;
+}
+void orbita_webrtc_request_keyframe(orbita_webrtc_runtime *r) {
+    if (r && r->peer) xcw_request_keyframe(r->peer, 1);
+}
 void orbita_webrtc_set_gamepad(orbita_webrtc_runtime *r, const xcp_gamepad_t *pad) {
     if (r && r->peer && pad) xcw_set_gamepad(r->peer, pad);
 }
