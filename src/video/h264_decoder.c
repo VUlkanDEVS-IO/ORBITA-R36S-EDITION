@@ -410,6 +410,7 @@ static void *decoder_thread(void *arg) {
                     snprintf(d->status.detail,sizeof(d->status.detail),
                              "MPP sem saida sustentada; tentando V4L2 DRM PRIME");
                     d->status.request_keyframe=1;
+                    d->status.recoveries++;
                     if(!n->idr){d->status.stale_queued_dropped+=(uint64_t)d->queued;d->waiting_idr=1;free_queue(d);}
                     pthread_mutex_unlock(&d->lock);
                     if(n->idr){
@@ -426,6 +427,7 @@ static void *decoder_thread(void *arg) {
                                 pthread_mutex_lock(&d->lock);d->status.backend=backend;d->status.hardware=0;
                                 snprintf(d->status.detail,sizeof(d->status.detail),"V4L2 sem DRM PRIME; FFmpeg software fallback");
                                 pthread_mutex_unlock(&d->lock);
+                                (void)decode_software_access_unit(d,ctx,pkt,frame,n->data,n->size,&sws,&out_frame,NULL);
                             }else backend=ORBITA_H264_BACKEND_NONE;
                         }
                     }
@@ -443,6 +445,7 @@ static void *decoder_thread(void *arg) {
                         snprintf(d->status.detail,sizeof(d->status.detail),
                                  "MPP/V4L2 sem hardware; fallback FFmpeg ARM64 (2 threads)");
                         d->status.request_keyframe=1;
+                        d->status.recoveries++;
                         if(!n->idr){d->status.stale_queued_dropped+=(uint64_t)d->queued;d->waiting_idr=1;free_queue(d);}
                         pthread_mutex_unlock(&d->lock);
                         if(n->idr)(void)decode_software_access_unit(d,ctx,pkt,frame,n->data,n->size,&sws,&out_frame,NULL);
@@ -495,6 +498,7 @@ static void *decoder_thread(void *arg) {
                 pthread_mutex_lock(&d->lock);
                 d->status.hardware=0;
                 d->status.request_keyframe=1;
+                d->status.recoveries++;
                 pthread_mutex_unlock(&d->lock);
                 if(mpp_ok){
                     backend=2;
@@ -533,10 +537,11 @@ static void *decoder_thread(void *arg) {
                         av_packet_free(&pkt);av_frame_free(&frame);
                         pthread_mutex_lock(&d->lock);
                         d->status.frames_dropped++;
+                        d->status.backend=ORBITA_H264_BACKEND_NONE;
                         snprintf(d->status.detail,sizeof(d->status.detail),
-                                 "V4L2/MPP sem saida e fallback FFmpeg indisponivel");
+                                 "V4L2/FFmpeg indisponiveis; sessao xCloud/audio mantida");
                         pthread_mutex_unlock(&d->lock);
-                        backend=4;
+                        backend=ORBITA_H264_BACKEND_NONE;
                     }
                 }
             }
@@ -555,7 +560,7 @@ static void *decoder_thread(void *arg) {
         }
         pthread_mutex_unlock(&d->lock);
         free(n->data);free(n);
-        if(backend==4)break;
+        if(backend==ORBITA_H264_BACKEND_NONE)break;
     }
     sws_freeContext(sws);av_frame_free(&out_frame);av_frame_free(&frame);av_packet_free(&pkt);
     avcodec_free_context(&ctx);av_buffer_unref(&device);
@@ -596,10 +601,11 @@ int orbita_h264_decoder_push(orbita_h264_decoder *d,const uint8_t *data,size_t s
         d->waiting_idr=0;
     }
     if(d->queued>=AU_QUEUE_MAX || d->queue_bytes+size>AU_QUEUE_MAX_BYTES){
+        d->status.stale_queued_dropped+=(uint64_t)d->queued;
         free_queue(d);d->waiting_idr=1;d->status.frames_dropped++;
         d->status.queue_overflows++;
+        d->status.recoveries++;
         d->status.request_keyframe=1; /* ask xCloud for a fresh IDR immediately */
-        d->status.stale_queued_dropped+=(uint64_t)d->queued;
         if(!idr){pthread_mutex_unlock(&d->lock);free(n->data);free(n);return 0;}
         d->waiting_idr=0;
     }
