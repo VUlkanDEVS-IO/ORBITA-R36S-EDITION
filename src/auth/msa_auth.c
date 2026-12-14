@@ -188,6 +188,19 @@ static int refresh_access(const char *refresh,char **access,char **new_refresh,i
     if(a)*access=strdup(a);if(r)*new_refresh=strdup(r);cJSON_Delete(j);
     return *access?0:-1;
 }
+static void log_auth_http_failure(const char *stage,int transport,long http,const char *response) {
+    cJSON *j=response?cJSON_Parse(response):NULL;
+    const char *error=jstr(j,"error");
+    const char *description=jstr(j,"error_description");
+    if(!description)description=jstr(j,"message");
+    if(!description)description=jstr(j,"Message");
+    cJSON *xerr=cJSON_GetObjectItemCaseSensitive(j,"XErr");
+    int xerr_value=cJSON_IsNumber(xerr)?xerr->valueint:0;
+    xc_log("[auth][diag] stage=%s transport=%d http=%ld error=%s xerr=%d description=%s",
+           stage,transport,http,error?error:"(none)",xerr_value,
+           description?description:"(none)");
+    cJSON_Delete(j);
+}
 static int xsts_authorize(const char *user_token,const char *relying_party,
                           char **xsts,char *uhs,size_t uhs_cap,
                           char *xuid,size_t xuid_cap) {
@@ -207,8 +220,8 @@ static int xsts_authorize(const char *user_token,const char *relying_party,
     int rc=https_post_extra("https://xsts.auth.xboxlive.com/xsts/authorize",
         "application/json","x-xbl-contract-version: 1",body,&resp,&code);
     msa_auth_secure_free(&body);
-    if(rc||code<200||code>=300){free(resp);return -1;}
-    cJSON *j=cJSON_Parse(resp);free(resp);if(!j)return -1;
+    if(rc||code<200||code>=300){log_auth_http_failure("xsts.authorize",rc,code,resp);free(resp);return -1;}
+    cJSON *j=cJSON_Parse(resp);free(resp);if(!j){xc_log("[auth][diag] stage=xsts.authorize invalid_json");return -1;}
     const char *token=jstr(j,"Token");
     cJSON *claims=cJSON_GetObjectItemCaseSensitive(j,"DisplayClaims");
     cJSON *xui=claims?cJSON_GetObjectItemCaseSensitive(claims,"xui"):NULL;
@@ -273,8 +286,8 @@ static int xbox_gssv_login(const char *xsts,const char *offering,char **gs_token
     char *resp=NULL;long code=0;
     int rc=https_post_extra(url,"application/json","x-gssv-client: XboxComBrowser",body,&resp,&code);
     msa_auth_secure_free(&body);
-    if(rc||code<200||code>=300){free(resp);return -1;}
-    cJSON *j=cJSON_Parse(resp);free(resp);if(!j)return -1;
+    if(rc||code<200||code>=300){log_auth_http_failure("gssv.login",rc,code,resp);free(resp);return -1;}
+    cJSON *j=cJSON_Parse(resp);free(resp);if(!j){xc_log("[auth][diag] stage=gssv.login invalid_json");return -1;}
     const char *token=jstr(j,"gsToken");
     cJSON *settings=cJSON_GetObjectItemCaseSensitive(j,"offeringSettings");
     cJSON *regions=settings?cJSON_GetObjectItemCaseSensitive(settings,"regions"):NULL;
@@ -351,7 +364,7 @@ static void *auth_worker(void *unused) {
     }
     if(cancelled())goto done;
     set_status(MSA_XBOX_USER,"Autorizando Xbox Live...",NULL);
-    if(xbox_exchange(access,&xsts,&xsts_xbox,hash,sizeof(hash),xuid,sizeof(xuid))!=0){set_status(MSA_FAILED,NULL,"A Microsoft autenticou, mas Xbox Live recusou a troca de token");goto done;}
+    if(xbox_exchange(access,&xsts,&xsts_xbox,hash,sizeof(hash),xuid,sizeof(xuid))!=0){xc_log("[auth][diag] stage=xbox.exchange failed");set_status(MSA_FAILED,NULL,"A Microsoft autenticou, mas Xbox Live recusou a troca de token");goto done;}
     pthread_mutex_lock(&g_lock);
     msa_auth_secure_free(&g_xbl_token);
     g_xbl_uhs[0]=0;g_xbl_xuid[0]=0;
@@ -372,6 +385,7 @@ static void *auth_worker(void *unused) {
         snprintf(g_gssv_host,sizeof(g_gssv_host),"%s",region_host);
         pthread_mutex_unlock(&g_lock);
     } else {
+        xc_log("[auth][diag] stage=gssv.login no_session_credentials");
         pthread_mutex_lock(&g_lock);
         msa_auth_secure_free(&g_gssv_token);
         msa_auth_secure_free(&g_cloud_refresh);
