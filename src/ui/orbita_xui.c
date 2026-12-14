@@ -120,6 +120,12 @@ static uint32_t ui_accent(void) {
 typedef struct { const char *pt; const char *en; } ui_translation_t;
 static const ui_translation_t ui_translations[] = {
  {"Destaques","Featured"},{"Populares na nuvem","Popular on Cloud"},{"Adicionados recentemente","Recently added"},
+ {"Idioma / Language","Language"},{"Sons de navegacao","Menu sounds"},{"LIGADOS","ON"},{"DESLIGADOS","OFF"},
+ {"Português (Brasil)","Portuguese (Brazil)"},{"DESEMPENHO 480x270 / 600 kbps","PERFORMANCE 480x270 / 600 kbps"},
+ {"EQUILIBRADO 640x360 / 900 kbps","BALANCED 640x360 / 900 kbps"},{"NITIDEZ 854x480 / 1300 kbps","SHARP 854x480 / 1300 kbps"},
+ {"Perfil: 480x270 / 640x360 / 854x480. 30 FPS. Aplicado no proximo jogo.","Profiles: 480x270 / 640x360 / 854x480. 30 FPS. Applied to the next game."},
+ {"Perfil grafico: 30 FPS. Idioma e sons salvos automaticamente.","Graphics: 30 FPS. Language and sound settings are saved automatically."},
+ {"ORBITA SKY","ORBITA SKY"},{"XBOX GREEN","XBOX GREEN"},{"PURPLE","PURPLE"},{"MINECRAFT","MINECRAFT"},
  {"Entre na sua conta Microsoft","Sign in to your Microsoft account"},{"Escaneie o QR ou use o celular/computador para entrar.","Scan the QR code or use your phone/computer to sign in."},
  {"O código expira automaticamente.","The code expires automatically."},{"Y:Cancelar","Y:Cancel"},{"Login cancelado","Sign-in cancelled"},
  {"Não foi possível entrar","Could not sign in"},{"Verifique a internet e tente novamente.","Check your internet connection and try again."},
@@ -164,7 +170,7 @@ static const ui_translation_t ui_translations[] = {
  {"1. Escaneie o QR Code com o celular. 2. Entre na mesma conta Microsoft usada no Xbox. 3. Confira seus pontos e escolha os premios disponiveis para resgate.","1. Scan the QR code with your phone. 2. Sign in with the same Microsoft account used on Xbox. 3. Check your points and available rewards."},
  {"O ORBITA nao consulta saldo nem realiza resgates. As informacoes e transacoes ficam no site oficial.","ORBITA does not read your balance or redeem rewards. All information and transactions remain on the official site."},
  {"Destaques e lancamentos do Xbox Cloud Gaming.","Xbox Cloud Gaming highlights and releases."},{"DESTAQUE","FEATURED"},
- {"Em Breve no Cloud Gaming","Coming soon to Cloud Gaming"},
+ {"Em Breve no Cloud Gaming","Coming soon to Cloud Gaming"},{"EM BREVE","COMING SOON"},
  {"Disponibilidade no Xbox Cloud depende do catalogo e da regiao. A ficha so abre se o catalogo local retornar o titulo.","Xbox Cloud availability depends on the catalog and region. The game page opens only if the local catalog returns the title."},
  {"A: abrir ficha do catalogo","A: Open catalog page"},{"Ficha ainda nao retornada pelo catalogo local.","The local catalog has not returned this game yet."},
  {"POPULARES","POPULAR"},{"ADICIONADOS RECENTEMENTE","RECENTLY ADDED"},
@@ -558,6 +564,13 @@ static void hub_search_activate_key(void) {
 static void hub_draw_header(const char *title,const char *subtitle) {
     xui_fill(&g_canvas,0,0,XW,XH,XUI_C_BG);
     xui_vgrad(&g_canvas,0,0,XW,190,XUI_C_PANEL,110,0);
+    if(g_theme_index==3) {
+        /* Low-cost block pattern: a few oversized translucent pixel tiles. */
+        xui_fill_a(&g_canvas,704,26,72,72,XUI_RGB(89,126,61),36);
+        xui_fill_a(&g_canvas,776,26,72,72,XUI_RGB(124,91,55),42);
+        xui_fill_a(&g_canvas,848,98,48,48,XUI_RGB(89,126,61),34);
+        xui_fill_a(&g_canvas,632,98,72,48,XUI_RGB(124,91,55),30);
+    }
     xui_text(&g_canvas,XUI_F_H2,64,74,ui_accent(),"ORBITA  /  R36S",0,0);
     xui_text(&g_canvas,XUI_F_TITLE,64,132,XUI_C_TEXT,title,0,780);
     if(subtitle)xui_text(&g_canvas,XUI_F_BODY,66,174,XUI_C_DIM,subtitle,0,820);
@@ -968,8 +981,8 @@ static void hub_draw_news(void) {
     xui_text(&g_canvas,XUI_F_LABEL,356,278,ui_accent(),"DESTAQUE",0,220);
     xui_text(&g_canvas,XUI_F_H2,356,326,XUI_C_TEXT,"Grand Theft Auto VI",0,500);
     xui_round_rect(&g_canvas,356,352,196,28,7,ui_accent(),245);
-    xui_text_center(&g_canvas,XUI_F_LABEL,356,196,371,XUI_C_BG,"LANCADO EM 19/11/2026",0);
-    xui_text(&g_canvas,XUI_F_BODY,356,414,XUI_C_TEXT,"Lancado mundialmente em 19 de novembro de 2026.",0,500);
+    xui_text_center(&g_canvas,XUI_F_LABEL,356,196,371,XUI_C_BG,"EM BREVE",0);
+    xui_text(&g_canvas,XUI_F_BODY,356,414,XUI_C_TEXT,"Em Breve no Cloud Gaming",0,500);
     xui_text_wrap(&g_canvas,XUI_F_LABEL,356,458,480,22,3,0,XUI_C_DIM,
         "Disponibilidade no Xbox Cloud depende do catalogo e da regiao. A ficha so abre se o catalogo local retornar o titulo.");
     xui_text(&g_canvas,XUI_F_LABEL,356,548,XUI_C_DIM,
