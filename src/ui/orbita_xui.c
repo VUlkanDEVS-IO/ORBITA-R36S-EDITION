@@ -9,7 +9,23 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <strings.h>
+
+static int orbita_detect_net_kind(void) {
+    struct ifaddrs *items=NULL;
+    int kind=0;
+    if(getifaddrs(&items)!=0)return 0;
+    for(struct ifaddrs *it=items;it;it=it->ifa_next) {
+        if(!it->ifa_name||!it->ifa_addr||it->ifa_addr->sa_family!=AF_INET)continue;
+        if(!(it->ifa_flags&IFF_UP)||(it->ifa_flags&IFF_LOOPBACK))continue;
+        if(!strncmp(it->ifa_name,"wl",2))kind=2;
+        else if(kind==0&&(!strncmp(it->ifa_name,"eth",3)||!strncmp(it->ifa_name,"en",2)))kind=1;
+    }
+    freeifaddrs(items);
+    return kind;
+}
 
 #define XW 960
 #define XH 720
@@ -266,10 +282,10 @@ int orbita_xui_init(SDL_Renderer *renderer) {
     SDL_SetTextureBlendMode(g_texture,SDL_BLENDMODE_NONE);
     memset(&g_home,0,sizeof(g_home));
     g_home.version="v0.10";
-    g_home.hint="Start:Menu|A:Jogar|X:Favorito|Y:Atualizar";
+    g_home.hint="START:Menu|B:Jogar|A:Voltar|X:Favorito|Y:Atualizar";
     g_home.cover=get_cover;g_home.hero=get_hero;
     g_home.row=0;g_home.col=0;g_home.nrows=0;
-    g_home.net_kind=0;
+    g_home.net_kind=orbita_detect_net_kind();
     g_initialized=1;
     rebuild_rows();
     g_last_busy=oc_busy();
@@ -465,7 +481,7 @@ static void hub_draw_library(void) {
         xui_text(&g_canvas,XUI_F_LABEL,64,638,XUI_C_DIM,range,0,240);
     }
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
-             "Esq/Dir: escolher  Cima/Baixo: pagina  A: jogar  X: favorito  B: menu",0,0);
+             "Esq/Dir: escolher  Cima/Baixo: pagina  B: jogar  X: favorito  A: voltar",0,0);
 }
 static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
     const char *title="",*subtitle="";
@@ -623,6 +639,7 @@ void orbita_xui_draw(unsigned now_ms) {
         g_hub_dirty=1;
     }
     int authenticated=a.state==MSA_AUTHENTICATED;
+    g_home.net_kind=orbita_detect_net_kind();
     int busy=oc_busy();
     if(!authenticated && g_hub_page!=HUB_HOME)hub_set_page(HUB_HOME);
     if(authenticated && !g_was_authenticated) {
@@ -688,9 +705,10 @@ void orbita_xui_video_frame(const uint8_t *y,const uint8_t *u,const uint8_t *v) 
 }
 void orbita_xui_video_stop(void) { g_video_active=0; }
 void orbita_xui_button(SDL_GameControllerButton button) {
+    if(button==SDL_CONTROLLER_BUTTON_GUIDE){hub_set_page(HUB_HOME);return;}
     msa_status_t a;msa_auth_get_status(&a);
     if(a.state!=MSA_AUTHENTICATED) {
-        if(button==SDL_CONTROLLER_BUTTON_A &&
+        if(button==SDL_CONTROLLER_BUTTON_B &&
            (a.state==MSA_FAILED || a.state==MSA_CANCELLED)) msa_auth_start();
         else if(button==SDL_CONTROLLER_BUTTON_Y) msa_auth_cancel();
         return;
@@ -699,8 +717,10 @@ void orbita_xui_button(SDL_GameControllerButton button) {
         int count=oc_search_count(g_search_query);
         switch(button) {
             case SDL_CONTROLLER_BUTTON_START:
+                hub_set_page(HUB_MENU);break;
+            case SDL_CONTROLLER_BUTTON_BACK:
                 hub_set_page(HUB_HOME);break;
-            case SDL_CONTROLLER_BUTTON_B:
+            case SDL_CONTROLLER_BUTTON_A:
                 if(g_hub_page==HUB_SEARCH && g_search_focus) {
                     g_search_focus=0;g_hub_dirty=1;
                 } else if(g_hub_page==HUB_MENU)hub_set_page(HUB_HOME);
@@ -746,7 +766,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                     g_hub_dirty=1;
                 }
                 break;
-            case SDL_CONTROLLER_BUTTON_A:
+            case SDL_CONTROLLER_BUTTON_B:
                 if(g_hub_page==HUB_MENU) {
                     if(g_menu_focus<6)hub_set_page(HUB_SEARCH+g_menu_focus);
                     else hub_set_page(HUB_FAVORITES+(g_menu_focus-6));
@@ -809,7 +829,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
         return;
     }
     if(button==SDL_CONTROLLER_BUTTON_START) {hub_set_page(HUB_MENU);return;}
-    if(button==SDL_CONTROLLER_BUTTON_BACK) {hub_set_page(HUB_SEARCH);return;}
+    if(button==SDL_CONTROLLER_BUTTON_AACK) {hub_set_page(HUB_SEARCH);return;}
     int changed=0;
     switch(button) {
         case SDL_CONTROLLER_BUTTON_DPAD_UP:
@@ -820,7 +840,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
             if(g_focus_col>0){g_focus_col--;changed=1;}break;
         case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
             if(g_focus_row<g_home.nrows && g_focus_col+1<g_row_count[g_focus_row]){g_focus_col++;changed=1;}break;
-        case SDL_CONTROLLER_BUTTON_A: {
+        case SDL_CONTROLLER_BUTTON_B: {
             oc_game_t game;
             if(current_game(&game)) {
                 oc_touch_recent(game.product);
@@ -838,7 +858,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
         case SDL_CONTROLLER_BUTTON_Y:
             oc_refresh_async();show_notice("Atualizando catálogo e artes...");
             break;
-        case SDL_CONTROLLER_BUTTON_B:
+        case SDL_CONTROLLER_BUTTON_A:
             if(g_stop_callback)g_stop_callback(g_stream_user);
             orbita_xui_video_stop();
             show_notice("ORBITA R36S");
