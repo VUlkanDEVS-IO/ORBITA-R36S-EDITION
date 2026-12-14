@@ -1,35 +1,36 @@
 # ORBITA R36S Edition
 
-## Build 0.8 — original ORBITA XUI port for R36S
+## Build 0.11 — Xbox account services
 
-- The first screen is Microsoft sign-in. The device-code flow starts automatically at boot.
-- A QR code is generated locally from the exact `verification_uri` returned by Microsoft; the real device code is shown beside it. Nothing is hardcoded as a sample QR/code.
-- The original ORBITA XUI drawing engine, Inter glyph atlas, logo, rounded-card rendering, animated focus and horizontal cover rows are ported from the upstream C implementation to SDL2.
-- A 960×720 logical canvas is adapted proportionally to the R36S 640×480 (4:3) display.
-- Catalog rows are organized as “Voltar a jogar”, “Mais populares na nuvem”, “Adicionados recentemente”, “Todos os jogos” and “Favoritos”.
-- Catalog hydration stores official Microsoft poster art and, when present, wide hero artwork. The XUI falls back to the original blurred-cover treatment when a hero is not available.
-- Microsoft refresh tokens remain stored outside the port's installation directory with restrictive file permissions; passwords are never collected.
-- Logical SDL controller events and raw joystick events continue to be logged for mapping verification.
+- Microsoft device-code login continues to use the refresh token saved outside the port directory. Passwords are never collected.
+- Authentication now requests separate XSTS tokens for the cloud-streaming service and Xbox Live REST services. The Xbox token, user hash and XUID are kept in memory; the REST token is never written to logs or files.
+- The Profile page requests the signed-in user's Xbox profile settings, including Gamertag, display name and Gamerscore.
+- The Friends page requests the Xbox People profile list and displays names that the service actually returns.
+- The Achievements page requests the most recently unlocked achievements (up to eight in this build).
+- Profile, People and Achievements requests run on a worker thread. The UI remains responsive and shows an explicit unavailable/error state when the service rejects a request or returns no data.
+- The app continues to show Fortnite and Stumble Guys on Home only if those titles are actually present in the Cloud catalogue.
+- Search uses the fetched Cloud catalogue and supports the controller on-screen keyboard or a USB keyboard. Covers are cached at 256x384 for fetched entries (catalogue cap: 120).
 
-**Limit:** Build 0.8 improves the login and menu presentation; it does not yet establish a playable xCloud session. Selecting a game only records it as recent and displays an explicit notice. Microsoft/Xbox authentication and catalog access are not proof of streaming support.
+**Validation limits:** CI compilation and smoke tests do not prove that a personal Microsoft account will be accepted by every Xbox service, that friends/achievements will be visible under the account's privacy settings, or that xCloud video/audio streaming works. No physical R36S session or hardware decoder has yet been verified. The Store page is informational only; ORBITA does not sell or purchase games.
 
-## Existing catalog and offline behavior
+## Catalog and offline behavior
 
-- Popular and recently added lists are loaded from Microsoft's public Game Pass SIGL endpoints for Brazil/pt-BR.
-- Display Catalog metadata is hydrated in batches; the app stores names, product IDs, official cover URLs and local image caches.
+- Popular and recently added entries are loaded from Microsoft's Game Pass SIGL endpoints for Brazil/pt-BR.
+- Display Catalog metadata, product IDs and official artwork URLs are cached locally.
 - Favorites, recent selections, metadata and downloaded artwork persist under the ORBITA data directory.
-- Network requests run on a worker thread; TLS peer and hostname verification remain enabled.
+- Network requests use TLS peer and hostname verification.
 
 ## Controls
 
-- D-pad: navigate the XUI rows and cards.
-- A: show the selected game's details/selection notice (not a streaming launch in this build).
-- X: toggle favorite.
-- Y: refresh the catalog.
+- D-pad: navigate menus and game rows.
+- A: open/select the focused item.
+- X: toggle a favorite while browsing search results.
+- Y: refresh the current account page or catalog, depending on the open page.
+- Start: open the navigation hub.
 - In the login screen, A retries after a failure and Y cancels an active device-code request.
 
 ## Install
 
-Extract `ORBITA.sh` and the `ORBITA/` directory into `/roms/ports/`. The build does not replace ArkOS or install Android.
+Extract `ORBITA.sh` and the `ORBITA/` directory into `/roms/ports/`. This is a native ArkOS port; it does not replace the operating system or install Android.
 
-CI validates ARM64 compilation, tests, GLIBC 2.27 compatibility and ZIP packaging. A successful CI build is not a substitute for testing on the physical R36S.
+CI checks ARM64 compilation, smoke tests, GLIBC 2.27 compatibility and ZIP packaging. A successful CI build is not a substitute for testing on the physical R36S.

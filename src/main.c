@@ -10,6 +10,7 @@
 #include "session/cloud_stream.h"
 #include "v4l2_h264.h"
 #include "catalog/catalog.h"
+#include "xbox/xbox_services.h"
 #include "orbita_core.h"
 #include "r36s_hw.h"
 #include "runtime_log.h"
@@ -129,7 +130,7 @@ int main(int argc,char **argv) {
     if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK)
         orbita_log("FATAL","libcurl global initialization failed");
     SDL_LogSetAllPriority(SDL_LOG_PRIORITY_INFO);
-    orbita_log("BOOT","ORBITA R36S Build 0.10 - Linux ARM64 platform probe");
+    orbita_log("BOOT","ORBITA R36S Build 0.11 - Xbox account services");
 
     orbita_r36s_hw_info hw;
     orbita_r36s_hw_probe(&hw);
@@ -151,11 +152,11 @@ int main(int argc,char **argv) {
     SDL_GameControllerEventState(SDL_ENABLE);
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"1");
 
-    SDL_Window *window=SDL_CreateWindow("ORBITA R36S - BUILD 0.8",
+    SDL_Window *window=SDL_CreateWindow("ORBITA R36S - BUILD 0.11",
         SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,640,480,SDL_WINDOW_FULLSCREEN);
     if (!window) {
         orbita_log("WARN","fullscreen window failed: %s",SDL_GetError());
-        window=SDL_CreateWindow("ORBITA R36S - BUILD 0.8",
+        window=SDL_CreateWindow("ORBITA R36S - BUILD 0.11",
             SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,640,480,0);
     }
     if (!window) {
@@ -242,6 +243,7 @@ int main(int argc,char **argv) {
     orbita_xui_video_stop();
     orbita_xui_shutdown();
     orbita_audio_close(audio);
+    xbox_services_shutdown();
     msa_auth_shutdown();
     oc_shutdown();
     for(int i=0;i<MAX_CONTROLLERS;i++) {

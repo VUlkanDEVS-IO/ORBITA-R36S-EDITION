@@ -22,5 +22,10 @@ void msa_auth_shutdown(void);
  * Caller must securely clear/free both strings. Never log either value. */
 int msa_auth_copy_cloud_credentials(char **gssv_token, char **refresh_token,
                                     char *region_host, size_t host_capacity);
+/* Returns a heap copy of the XSTS token for Xbox Live REST services.
+ * The XUID and user hash are identity claims, not secrets. */
+int msa_auth_copy_xbox_credentials(char **xsts_token,
+                                   char *user_hash, size_t hash_capacity,
+                                   char *xuid, size_t xuid_capacity);
 void msa_auth_secure_free(char **secret);
 #endif

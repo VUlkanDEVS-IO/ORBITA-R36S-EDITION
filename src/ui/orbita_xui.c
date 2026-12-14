@@ -3,6 +3,7 @@
 #include "original/xui.h"
 #include "../auth/msa_auth.h"
 #include "../catalog/catalog.h"
+#include "../xbox/xbox_services.h"
 #include "stb_image.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,6 +50,7 @@ static int g_initialized;
 static int g_was_authenticated;
 static int g_last_busy;
 static int g_catalog_generation;
+static unsigned g_xbox_generation;
 static char g_notice[160];
 
 enum { ROW_FEATURED=0 };
@@ -360,14 +362,14 @@ static void hub_draw_search(void) {
              g_search_focus?"Esq/Dir: selecionar  A: jogar  X: favorito  B: teclado":
                             "D-pad: escolher  A: digitar  Y: resultados  B: menu",0,0);
 }
-static void hub_draw_info(const msa_status_t *auth) {
+static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
     const char *title="",*subtitle="";
     switch(g_hub_page) {
-        case HUB_STORE:title="Loja e catalogo";subtitle="Separacao entre jogos cloud e compras da Microsoft Store.";break;
-        case HUB_PROFILE:title="Perfil Microsoft";subtitle="Estado da conta autenticada neste aparelho.";break;
-        case HUB_FRIENDS:title="Amigos Xbox";subtitle="Area social da conta.";break;
-        case HUB_ACHIEVEMENTS:title="Conquistas";subtitle="Progresso e historico de conquistas Xbox.";break;
-        default:title="Configuracoes";subtitle="Video, capas, idioma e comportamento do ORBITA.";break;
+        case HUB_STORE:title="Loja e catalogo";subtitle="Jogos na nuvem e compras ficam em servicos separados.";break;
+        case HUB_PROFILE:title="Perfil Microsoft";subtitle="Dados reais da conta Xbox autenticada.";break;
+        case HUB_FRIENDS:title="Amigos Xbox";subtitle="Pessoas retornadas pelo servico Xbox Social/People.";break;
+        case HUB_ACHIEVEMENTS:title="Conquistas";subtitle="Conquistas desbloqueadas pela conta Xbox.";break;
+        default:title="Configuracoes";subtitle="Tela, video, capas e comportamento do ORBITA.";break;
     }
     hub_draw_header(title,subtitle);
     xui_round_rect(&g_canvas,72,228,816,380,14,XUI_C_PANEL,245);
@@ -377,27 +379,89 @@ static void hub_draw_info(const msa_status_t *auth) {
         char n[32];snprintf(n,sizeof(n),"%d titulo(s)",oc_count());
         xui_text(&g_canvas,XUI_F_BODY,280,340,XUI_C_ACCENT,n,0,0);
         xui_text_wrap(&g_canvas,XUI_F_BODY,108,398,740,28,3,0,XUI_C_TEXT,
-          "A area Pesquisar jogos mostra os titulos que o catalogo Cloud disponibiliza. Este cliente nao faz compras nem checkout. Para comprar jogos, use a Microsoft Store oficial na sua conta; compras e biblioteca pessoal ainda nao sao sincronizadas aqui.");
+          "A pesquisa usa o catalogo Cloud retornado pela Microsoft. Esta tela ainda nao compra jogos nem faz checkout. Para comprar, use a Microsoft Store oficial; biblioteca e precos da conta ainda nao sao sincronizados aqui.");
     } else if(g_hub_page==HUB_PROFILE) {
         int connected=auth&&auth->state==MSA_AUTHENTICATED;
-        xui_text(&g_canvas,XUI_F_H2,108,282,XUI_C_TEXT,
-                 connected?"Conta Microsoft conectada":"Conta Microsoft desconectada",0,740);
-        xui_text_wrap(&g_canvas,XUI_F_BODY,108,346,740,28,3,0,XUI_C_DIM,
-          "A autenticacao Microsoft/Xbox esta ativa para esta sessao. Gamertag, avatar, pais, idioma da conta e dados da biblioteca precisam da integracao adicional do servico Xbox Profile; ainda nao sao exibidos nesta build.");
+        if(!connected) {
+            xui_text(&g_canvas,XUI_F_H2,108,282,XUI_C_TEXT,"Conta Microsoft desconectada",0,740);
+        } else if(!xbox||xbox->state==XBS_IDLE||xbox->state==XBS_LOADING) {
+            xui_text(&g_canvas,XUI_F_H2,108,282,XUI_C_TEXT,"Consultando perfil Xbox...",0,740);
+            xui_text(&g_canvas,XUI_F_BODY,108,346,XUI_C_DIM,"A consulta roda em segundo plano; a interface continua navegavel.",0,740);
+        } else if(!xbox->profile_ok) {
+            xui_text(&g_canvas,XUI_F_H2,108,282,XUI_C_TEXT,"Perfil Xbox indisponivel",0,740);
+            xui_text_wrap(&g_canvas,XUI_F_BODY,108,346,740,28,4,0,XUI_C_DIM,
+                          xbox->error[0]?xbox->error:"O servico nao retornou os dados do perfil.");
+        } else {
+            const char *gt=xbox->profile.modern_gamertag[0]?xbox->profile.modern_gamertag:xbox->profile.gamertag;
+            xui_text(&g_canvas,XUI_F_LABEL,108,278,XUI_C_DIM,"GAMERTAG",0,220);
+            xui_text(&g_canvas,XUI_F_H2,108,320,XUI_C_ACCENT,gt,0,620);
+            if(xbox->profile.display_name[0]) {
+                xui_text(&g_canvas,XUI_F_LABEL,108,366,XUI_C_DIM,"NOME DE EXIBICAO",0,300);
+                xui_text(&g_canvas,XUI_F_BODY,108,398,XUI_C_TEXT,xbox->profile.display_name,0,620);
+            }
+            xui_text(&g_canvas,XUI_F_LABEL,108,450,XUI_C_DIM,"GAMERSCORE",0,240);
+            xui_text(&g_canvas,XUI_F_H2,108,490,XUI_C_TEXT,
+                     xbox->profile.gamerscore[0]?xbox->profile.gamerscore:"Nao informado",0,280);
+            if(xbox->profile.account_tier[0])
+                xui_text(&g_canvas,XUI_F_LABEL,460,490,XUI_C_DIM,xbox->profile.account_tier,0,320);
+            if(xbox->profile.location[0])
+                xui_text(&g_canvas,XUI_F_LABEL,108,548,XUI_C_DIM,xbox->profile.location,0,620);
+        }
     } else if(g_hub_page==HUB_FRIENDS) {
-        xui_text(&g_canvas,XUI_F_H2,108,282,XUI_C_TEXT,"Lista real de amigos Xbox",0,740);
-        xui_text_wrap(&g_canvas,XUI_F_BODY,108,346,740,28,3,0,XUI_C_DIM,
-          "A tela de Amigos ja esta no menu, mas a integracao Xbox Social/People ainda nao foi conectada. Nenhum nome ou estado online ficticio sera mostrado.");
+        if(!xbox||xbox->state==XBS_IDLE||xbox->state==XBS_LOADING) {
+            xui_text(&g_canvas,XUI_F_H2,108,282,XUI_C_TEXT,"Carregando pessoas Xbox...",0,740);
+        } else if(!xbox->friends_ok) {
+            xui_text(&g_canvas,XUI_F_H2,108,282,XUI_C_TEXT,"Lista de amigos indisponivel",0,740);
+            xui_text_wrap(&g_canvas,XUI_F_BODY,108,346,740,28,4,0,XUI_C_DIM,
+                          xbox->error[0]?xbox->error:"A Microsoft nao retornou a lista de pessoas.");
+        } else if(xbox->friends_shown==0) {
+            xui_text(&g_canvas,XUI_F_H2,108,282,XUI_C_TEXT,"Nenhum perfil retornado",0,740);
+            xui_text(&g_canvas,XUI_F_BODY,108,346,XUI_C_DIM,"A lista Xbox foi consultada, mas nao trouxe nomes para exibir.",0,740);
+        } else {
+            char total[64];snprintf(total,sizeof(total),"%d pessoa(s) retornada(s)",xbox->friends_count);
+            xui_text(&g_canvas,XUI_F_LABEL,108,260,XUI_C_ACCENT,total,0,420);
+            for(int i=0;i<xbox->friends_shown;i++) {
+                const xbs_friend_t *f=&xbox->friends[i];
+                int y=300+i*36;
+                const char *name=f->gamertag[0]?f->gamertag:f->display_name;
+                xui_text(&g_canvas,XUI_F_BODY,112,y,XUI_C_TEXT,name,0,500);
+                if(f->gamerscore[0])
+                    xui_text(&g_canvas,XUI_F_LABEL,700,y,XUI_C_DIM,f->gamerscore,0,130);
+                if(i+1<xbox->friends_shown)xui_fill(&g_canvas,108,y+13,740,1,XUI_C_BUTTON);
+            }
+            if(xbox->friends_count>xbox->friends_shown)
+                xui_text(&g_canvas,XUI_F_LABEL,108,590,XUI_C_DIM,"Lista resumida nesta tela; paginacao completa sera adicionada depois.",0,740);
+        }
     } else if(g_hub_page==HUB_ACHIEVEMENTS) {
-        xui_text(&g_canvas,XUI_F_H2,108,282,XUI_C_TEXT,"Conquistas da sua conta",0,740);
-        xui_text_wrap(&g_canvas,XUI_F_BODY,108,346,740,28,3,0,XUI_C_DIM,
-          "A integracao do servico Xbox Achievements ainda esta pendente. Quando conectada, esta tela podera mostrar jogos, progresso, gamerscore e conquistas desbloqueadas da conta autenticada.");
+        if(!xbox||xbox->state==XBS_IDLE||xbox->state==XBS_LOADING) {
+            xui_text(&g_canvas,XUI_F_H2,108,282,XUI_C_TEXT,"Consultando conquistas...",0,740);
+        } else if(!xbox->achievements_ok) {
+            xui_text(&g_canvas,XUI_F_H2,108,282,XUI_C_TEXT,"Conquistas indisponiveis",0,740);
+            xui_text_wrap(&g_canvas,XUI_F_BODY,108,346,740,28,4,0,XUI_C_DIM,
+                          xbox->error[0]?xbox->error:"O servico Xbox Achievements nao retornou dados.");
+        } else if(xbox->achievements_shown==0) {
+            xui_text(&g_canvas,XUI_F_H2,108,282,XUI_C_TEXT,"Nenhuma conquista desbloqueada retornada",0,740);
+            xui_text(&g_canvas,XUI_F_BODY,108,346,XUI_C_DIM,"A consulta foi concluida; a conta pode nao ter conquistas visiveis neste servico.",0,740);
+        } else {
+            char total[64];snprintf(total,sizeof(total),"%d desbloqueada(s) nesta consulta",xbox->achievements_unlocked);
+            xui_text(&g_canvas,XUI_F_LABEL,108,260,XUI_C_ACCENT,total,0,520);
+            for(int i=0;i<xbox->achievements_shown;i++) {
+                const xbs_achievement_t *a=&xbox->achievements[i];
+                int y=300+i*36;
+                xui_text(&g_canvas,XUI_F_BODY,112,y,XUI_C_TEXT,a->name,0,620);
+                if(a->gamerscore[0]) {
+                    char score[24];snprintf(score,sizeof(score),"%s G",a->gamerscore);
+                    xui_text(&g_canvas,XUI_F_LABEL,760,y,XUI_C_ACCENT,score,0,90);
+                }
+                if(i+1<xbox->achievements_shown)xui_fill(&g_canvas,108,y+13,740,1,XUI_C_BUTTON);
+            }
+        }
     } else {
         static const char *const rows[]={
           "Tela do R36S: 640 x 480 (resolucao nativa)",
           "Video do Cloud: 640 x 360, com proporcao preservada",
           "Capas: alta resolucao 256 x 384",
-          "Catalogo: baixar todas as capas em segundo plano",
+          "Catalogo: baixar capas do catalogo recebido",
           "Idioma da interface: Portugues (Brasil)",
           "Idioma dos jogos: depende do titulo e das opcoes Xbox"
         };
@@ -406,12 +470,13 @@ static void hub_draw_info(const msa_status_t *auth) {
         xui_text(&g_canvas,XUI_F_LABEL,108,570,XUI_C_ACCENT,
                  "A ou Y: atualizar catalogo e capas",0,700);
     }
-    xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,"B: Voltar ao menu    Start: Inicio    Y: Atualizar catalogo",0,0);
+    xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
+             "B: Voltar ao menu    Y: Atualizar dados desta area    Start: Inicio",0,0);
 }
-static void hub_draw_page(const msa_status_t *auth) {
+static void hub_draw_page(const msa_status_t *auth,const xbs_status_t *xbox) {
     if(g_hub_page==HUB_MENU)hub_draw_menu();
     else if(g_hub_page==HUB_SEARCH)hub_draw_search();
-    else hub_draw_info(auth);
+    else hub_draw_info(auth,xbox);
 }
 
 void orbita_xui_draw(unsigned now_ms) {
@@ -425,12 +490,15 @@ void orbita_xui_draw(unsigned now_ms) {
         return;
     }
     msa_status_t a;msa_auth_get_status(&a);
+    xbs_status_t xbox;xbox_services_get_status(&xbox);
+    if(xbox.generation!=g_xbox_generation){g_xbox_generation=xbox.generation;g_hub_dirty=1;}
     int authenticated=a.state==MSA_AUTHENTICATED;
     int busy=oc_busy();
     if(!authenticated && g_hub_page!=HUB_HOME)hub_set_page(HUB_HOME);
     if(authenticated && !g_was_authenticated) {
         g_was_authenticated=1;
         rebuild_rows();
+        xbox_services_refresh_async();
         xui_view_invalidate(g_view);
     } else if(!authenticated && g_was_authenticated) {
         g_was_authenticated=0;
@@ -447,7 +515,7 @@ void orbita_xui_draw(unsigned now_ms) {
     g_last_busy=busy;
     if(authenticated && g_hub_page!=HUB_HOME) {
         if(g_hub_dirty) {
-            hub_draw_page(&a);
+            hub_draw_page(&a,&xbox);
             SDL_UpdateTexture(g_texture,NULL,g_pixels,XW*(int)sizeof(uint32_t));
             g_hub_dirty=0;
         }
@@ -562,6 +630,8 @@ void orbita_xui_button(SDL_GameControllerButton button) {
             case SDL_CONTROLLER_BUTTON_Y:
                 if(g_hub_page==HUB_SEARCH) {
                     g_search_focus=!g_search_focus;g_hub_dirty=1;
+                } else if(g_hub_page==HUB_PROFILE||g_hub_page==HUB_FRIENDS||g_hub_page==HUB_ACHIEVEMENTS) {
+                    xbox_services_refresh_async();g_hub_dirty=1;
                 } else {
                     oc_refresh_async();show_notice("Atualizando catalogo e capas...");g_hub_dirty=1;
                 }
