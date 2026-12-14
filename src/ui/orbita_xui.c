@@ -700,7 +700,11 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
             xui_text(&g_canvas,XUI_F_BODY,108,346,XUI_C_DIM,"A lista Xbox foi consultada, mas nao trouxe nomes para exibir.",0,740);
         } else {
             char total[64];snprintf(total,sizeof(total),"%d pessoa(s) retornada(s)",xbox->friends_count);
-            xui_text(&g_canvas,XUI_F_LABEL,108,260,ui_accent(),total,0,420);
+            xui_text(&g_canvas,XUI_F_LABEL,108,250,ui_accent(),total,0,420);
+            char account_line[160];
+            snprintf(account_line,sizeof(account_line),"Conta: %s | Status proprio: nao retornado pela API de presenca integrada",
+                xbox->profile_ok?(xbox->profile.modern_gamertag[0]?xbox->profile.modern_gamertag:xbox->profile.gamertag):"perfil indisponivel");
+            xui_text(&g_canvas,XUI_F_LABEL,108,276,XUI_C_DIM,account_line,0,740);
             for(int i=0;i<xbox->friends_shown;i++) {
                 const xbs_friend_t *f=&xbox->friends[i];
                 int y=300+i*36;
@@ -735,6 +739,7 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
                 xui_text(&g_canvas,XUI_F_LABEL,108,632,XUI_C_DIM,"Presenca indisponivel; privacidade da conta pode ocultar o status.",0,740);
             else if(xbox->friends_count>xbox->friends_shown)
                 xui_text(&g_canvas,XUI_F_LABEL,108,632,XUI_C_DIM,"Lista resumida: ate 8 amigos nesta tela.",0,740);
+            if(g_notice[0])xui_text_wrap(&g_canvas,XUI_F_LABEL,108,654,740,16,1,0,ui_accent(),g_notice);
         }
     } else if(g_hub_page==HUB_ACHIEVEMENTS) {
         if(!xbox||xbox->state==XBS_IDLE||xbox->state==XBS_LOADING) {
@@ -794,7 +799,7 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
                  "Esquerda/Direita ajusta; A salva; B volta. Perfil aplicado no proximo jogo.",0,740);
     }
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
-             "A: detalhes   B: voltar   START: menu",0,0);
+             g_hub_page==HUB_FRIENDS?"A: perfil   B: voltar   X: atualizar   Y: convites":"A: detalhes   B: voltar   START: menu",0,0);
 }
 static void hub_draw_rewards(const xbs_status_t *xbox) {
     hub_draw_header("Microsoft Rewards","Saldo real somente quando a integracao oficial estiver disponivel.");
@@ -1447,7 +1452,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 if(g_hub_page==HUB_FRIENDS) { (void)xbox_services_refresh_async(); show_notice("Atualizando perfil, amigos e presenca Xbox..."); g_hub_dirty=1; }
                 break;
             case SDL_CONTROLLER_BUTTON_Y:
-                if(g_hub_page==HUB_FRIENDS) show_notice("Convites pendentes/envio: API de convites ainda nao integrada; nenhuma acao foi simulada.");
+                if(g_hub_page==HUB_FRIENDS) { show_notice("Convites pendentes/envio: API de convites ainda nao integrada; nenhuma acao foi simulada."); g_hub_dirty=1; }
                 break;
             default:break;
         }
