@@ -578,6 +578,8 @@ static void hub_draw_library(void) {
         snprintf(range,sizeof(range),"%d-%d de %d",first_shown,last_shown,count);
         xui_text(&g_canvas,XUI_F_LABEL,64,638,XUI_C_DIM,range,0,240);
     }
+    if(my_games)xui_text(&g_canvas,XUI_F_LABEL,64,660,XUI_C_DIM,
+             "☁ Nuvem   ✓ Comprado   GP Game Pass   $ F2P   🎮 Somente console",0,820);
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
              "Esq/Dir: escolher  Cima/Baixo: pagina  B: jogar  A: voltar",0,0);
 }
@@ -974,7 +976,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 break;
             case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
                 if(g_hub_page==HUB_MENU) {
-                    g_menu_focus=(g_menu_focus+1)%8;
+                    g_menu_focus=(g_menu_focus+1)%9;
                     g_hub_dirty=1;
                 } else if(g_hub_page==HUB_SEARCH) {
                     if(g_search_focus){if(g_search_result+1<count)g_search_result++;}
