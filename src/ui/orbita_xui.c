@@ -490,7 +490,7 @@ static void hub_draw_search(void) {
     if(count==0)xui_text(&g_canvas,XUI_F_BODY,76,540,XUI_C_DIM,
                          "Nenhum jogo encontrado. Limpe a busca ou atualize o catalogo.",0,800);
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
-             g_search_focus?"Esq/Dir: selecionar  B: jogar  A: teclado":
+             g_search_focus?"Esq/Dir: selecionar  A: jogar  B: teclado":
                             "D-pad: escolher  B: digitar  Y: resultados  A: voltar",0,0);
 }
 static int hub_library_count(void) {
@@ -594,7 +594,7 @@ static void hub_draw_library(void) {
     if(my_games)xui_text(&g_canvas,XUI_F_LABEL,64,660,XUI_C_DIM,
              "Nuvem   OWN Comprado   GP Game Pass   F2P   CONSOLE",0,820);
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
-             "Esq/Dir: escolher  Cima/Baixo: pagina  B: jogar  A: voltar",0,0);
+             "Esq/Dir: escolher  Cima/Baixo: pagina  A: jogar  B: voltar",0,0);
 }
 static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
     const char *title="",*subtitle="";
@@ -791,7 +791,7 @@ static void hub_draw_store(void) {
         }
     }
     xui_text(&g_canvas,XUI_F_LABEL,64,680,XUI_C_DIM,
-             "Cima/Baixo: categoria  Esquerda/Direita: jogo  B: jogar na nuvem  A: voltar",0,0);
+             "Cima/Baixo: categoria  Esquerda/Direita: jogo  A: jogar na nuvem  B: voltar",0,0);
 }
 static void hub_draw_page(const msa_status_t *auth,const xbs_status_t *xbox) {
     if(g_hub_page==HUB_MENU)hub_draw_menu();
