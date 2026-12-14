@@ -51,6 +51,49 @@ static void stop_selected(void *user) {
     orbita_xui_video_stop();orbita_log("CLOUD","stop requested");
 }
 
+static float axis_normalized(Sint16 value) {
+    const int deadzone=6000;
+    if(value>-deadzone && value<deadzone)return 0.0f;
+    if(value<0)return (float)value/32768.0f;
+    return (float)value/32767.0f;
+}
+static float trigger_normalized(Sint16 value) {
+    if(value<=0)return 0.0f;
+    return (float)value/32767.0f;
+}
+/* Envia o controle fisico do R36S ao canal input do Xbox Cloud.
+   B fisico (posicao A do R36S) vira A Xbox; A fisico vira B Xbox. */
+static void sync_cloud_gamepad(void) {
+    if(!cloud_stream)return;
+    SDL_GameController *gc=NULL;
+    for(int i=0;i<MAX_CONTROLLERS;i++)if(controllers[i]){gc=controllers[i];break;}
+    if(!gc)return;
+    xcp_gamepad_t pad={0};
+    pad.index=0;
+    pad.a=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_B);
+    pad.b=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_A);
+    pad.x=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_X);
+    pad.y=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_Y);
+    pad.nexus=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_GUIDE);
+    pad.menu=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_START);
+    pad.view=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_BACK);
+    pad.dpad_up=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_DPAD_UP);
+    pad.dpad_down=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_DPAD_DOWN);
+    pad.dpad_left=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_DPAD_LEFT);
+    pad.dpad_right=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
+    pad.left_shoulder=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
+    pad.right_shoulder=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
+    pad.left_thumb=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_LEFTSTICK);
+    pad.right_thumb=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_RIGHTSTICK);
+    pad.left_x=axis_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_LEFTX));
+    pad.left_y=-axis_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_LEFTY));
+    pad.right_x=axis_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_RIGHTX));
+    pad.right_y=-axis_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_RIGHTY));
+    pad.left_trigger=trigger_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_TRIGGERLEFT));
+    pad.right_trigger=trigger_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_TRIGGERRIGHT));
+    orbita_cloud_stream_set_gamepad(cloud_stream,&pad);
+}
+
 static void open_controller(int device_index) {
     if (!SDL_IsGameController(device_index)) return;
     for (int i=0;i<MAX_CONTROLLERS;i++) {
@@ -99,11 +142,13 @@ static void handle_event(const SDL_Event *e,int *running) {
             orbita_log("INPUT","logical button=%s index=%u device=%d",
                        name?name:"UNKNOWN",(unsigned)e->cbutton.button,e->cbutton.which);
             orbita_xui_button((SDL_GameControllerButton)e->cbutton.button);
+            sync_cloud_gamepad();
             break;
         }
         case SDL_CONTROLLERAXISMOTION:
             orbita_log("INPUT","logical axis=%u value=%d device=%d",
                        (unsigned)e->caxis.axis,(int)e->caxis.value,e->caxis.which);
+            sync_cloud_gamepad();
             break;
         case SDL_JOYBUTTONDOWN:
             orbita_log("INPUT_RAW","joystick button=%u device=%d",
