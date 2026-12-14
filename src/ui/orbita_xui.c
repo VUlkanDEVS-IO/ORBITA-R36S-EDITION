@@ -211,7 +211,7 @@ int orbita_xui_init(SDL_Renderer *renderer) {
     xui_canvas_init(&g_canvas,g_pixels,XW,XH,XW);
     g_view=xui_view_new(XW,XH);
     if(!g_view){free(g_pixels);g_pixels=NULL;return -1;}
-    g_texture=SDL_CreateTexture(g_renderer,SDL_PIXELFORMAT_XRGB8888,
+    g_texture=SDL_CreateTexture(g_renderer,SDL_PIXELFORMAT_RGB888,
                                 SDL_TEXTUREACCESS_STREAMING,XW,XH);
     if(!g_texture) {
         SDL_DestroyTexture(g_texture);g_texture=NULL;
