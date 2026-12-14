@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "auth/msa_auth.h"
+#include "audio_output.h"
+#include "v4l2_h264.h"
 #include "catalog/catalog.h"
 #include "orbita_core.h"
 #include "r36s_hw.h"
@@ -98,8 +100,12 @@ int main(int argc,char **argv) {
     orbita_log("HW","DRM_render_node=%d Panfrost_driver=%d V4L2_decoder_candidate=%d node=%s",
                hw.drm_render_node,hw.panfrost_driver,hw.v4l2_decoder_candidate,
                hw.video_device[0]?hw.video_device:"not detected");
+    orbita_v4l2_h264_info v4l2;
+    int v4l2_result=orbita_v4l2_h264_probe(&v4l2);
+    orbita_log("VIDEO","V4L2 H264 probe=%d device=%s mode=%d detail=%s",
+               v4l2_result,v4l2.device[0]?v4l2.device:"none",(int)v4l2.mode,v4l2.detail);
 
-    if (SDL_Init(SDL_INIT_VIDEO|SDL_INIT_GAMECONTROLLER|SDL_INIT_EVENTS)!=0) {
+    if (SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_GAMECONTROLLER|SDL_INIT_EVENTS)!=0) {
         orbita_log("FATAL","SDL_Init failed: %s",SDL_GetError());
         orbita_log_close();
         return 2;
@@ -153,6 +159,10 @@ int main(int argc,char **argv) {
         return 5;
     }
 
+    orbita_audio_output *audio=orbita_audio_open();
+    if(audio) orbita_log("AUDIO","SDL 48kHz stereo + Opus decoder ready");
+    else orbita_log("AUDIO","SDL/Opus output unavailable; UI continues without audio");
+
     /* A autenticação começa no boot. O XUI mostra o QR real assim que o
        endpoint de device-code da Microsoft devolver verification_uri/code. */
     if(msa_auth_start()!=0)
@@ -171,6 +181,7 @@ int main(int argc,char **argv) {
 
     orbita_log("SHUTDOWN","begin clean shutdown");
     orbita_xui_shutdown();
+    orbita_audio_close(audio);
     msa_auth_shutdown();
     oc_shutdown();
     for(int i=0;i<MAX_CONTROLLERS;i++) {
