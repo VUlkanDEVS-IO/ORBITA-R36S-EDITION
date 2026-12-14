@@ -134,6 +134,7 @@ if(BUILD_TESTING)
     third_party/orbita/source/session
     third_party/orbita/hosttest/session)
   target_link_libraries(orbita-upstream-session-regression PRIVATE Threads::Threads)
+  target_compile_definitions(orbita-upstream-session-regression PRIVATE ORBITA_TEST_EN)
   target_compile_options(orbita-upstream-session-regression PRIVATE
     -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -Wno-sign-compare)
   add_test(NAME orbita-upstream-session-regression COMMAND orbita-upstream-session-regression)
