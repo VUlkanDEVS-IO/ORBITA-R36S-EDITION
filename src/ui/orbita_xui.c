@@ -1312,6 +1312,7 @@ void orbita_xui_draw(unsigned now_ms) {
     }
     int authenticated=a.state==MSA_AUTHENTICATED;
     g_home.net_kind=orbita_detect_net_kind();
+    int busy=oc_busy(); /* status indicator only; it no longer gates catalog display */
     if(!authenticated && g_hub_page!=HUB_HOME)hub_set_page(HUB_HOME);
     if(authenticated && !g_was_authenticated) {
         g_was_authenticated=1;
