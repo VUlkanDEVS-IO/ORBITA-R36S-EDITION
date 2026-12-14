@@ -35,8 +35,7 @@ PKG_CONFIG_PATH="/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/lib/pkgconfig:/usr/sh
   --disable-network \
   --enable-decoder=h264 --enable-parser=h264 \
   --enable-hwaccel=h264_v4l2request \
-  --enable-v4l2-request --enable-libdrm --enable-libudev \
-  --enable-swscale --enable-pthreads \
+  --enable-pthreads \
   --extra-cflags="$UAPI -O2 -fPIC"
 
 make -j2
