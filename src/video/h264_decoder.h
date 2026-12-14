@@ -24,6 +24,8 @@ typedef struct {
     uint64_t frames_dropped;
     uint64_t hardware_frames_out;
     uint64_t software_frames_out;
+    uint64_t native_copy_frames;
+    uint64_t scaled_frames;
     uint64_t stale_queued_dropped;
     uint32_t recoveries;
     uint32_t queue_depth;
