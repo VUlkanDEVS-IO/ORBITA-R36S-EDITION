@@ -6,6 +6,7 @@ include(CTest)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
 pkg_check_modules(CURL REQUIRED IMPORTED_TARGET libcurl)
+pkg_check_modules(OPUS REQUIRED IMPORTED_TARGET opus)
 find_package(Threads REQUIRED)
 
 add_library(orbita-json STATIC third_party/orbita/source/login/cjson/cJSON.c)
@@ -29,6 +30,15 @@ target_include_directories(orbita-linux-platform PUBLIC
   src/platform/linux)
 target_compile_options(orbita-linux-platform PRIVATE -Wall -Wextra -Wpedantic -O2)
 
+add_library(orbita-audio STATIC src/audio/audio_output.c)
+target_include_directories(orbita-audio PUBLIC src/audio)
+target_link_libraries(orbita-audio PUBLIC PkgConfig::SDL2 PkgConfig::OPUS)
+target_compile_options(orbita-audio PRIVATE -Wall -Wextra -Wpedantic -O2)
+
+add_library(orbita-video STATIC src/video/v4l2_h264.c)
+target_include_directories(orbita-video PUBLIC src/video)
+target_compile_options(orbita-video PRIVATE -Wall -Wextra -Wpedantic -O2)
+
 add_library(orbita-auth STATIC src/auth/msa_auth.c)
 target_include_directories(orbita-auth PUBLIC src/auth PRIVATE third_party/orbita/source/login/cjson third_party/orbita/source/login)
 target_link_libraries(orbita-auth PUBLIC PkgConfig::CURL Threads::Threads orbita-json orbita-linux-platform)
@@ -51,7 +61,7 @@ target_include_directories(orbita-r36s PRIVATE
   src/ui/original
   third_party/qrcodegen)
 target_link_libraries(orbita-r36s PRIVATE
-  PkgConfig::SDL2 orbita-portable orbita-linux-platform orbita-auth m)
+  PkgConfig::SDL2 orbita-portable orbita-linux-platform orbita-auth orbita-audio orbita-video m)
 target_compile_options(orbita-r36s PRIVATE -Wall -Wextra -Wpedantic -O2)
 
 add_executable(DARKexec src/darkexec.c)
