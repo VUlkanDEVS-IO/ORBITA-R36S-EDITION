@@ -384,6 +384,8 @@ static int g_detail_valid;
 static int g_detail_return_page;
 static int g_detail_slide;
 static int g_detail_slide_count=1;
+static int g_detail_has_screenshots;
+static int g_detail_screenshot_indices[3];
 static int g_detail_loaded_slide=-1;
 static unsigned g_detail_slide_at;
 static uint32_t *g_detail_pixels;
@@ -759,7 +761,7 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
                  "Esquerda/Direita muda a cor; B atualiza catalogo; A volta.",0,740);
     }
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
-             "A: Voltar ao menu    START: Menu    X/Y: sem acao",0,0);
+             "A: detalhes   B: voltar   START: menu",0,0);
 }
 static void hub_draw_store(void) {
     int count=store_count();
@@ -827,7 +829,8 @@ static const xui_image_t *hub_detail_art(void) {
     free(g_detail_pixels);g_detail_pixels=NULL;
     g_detail_loaded_slide=g_detail_slide;
     unsigned char *jpg=NULL;size_t bytes=0;
-    if(oc_screenshot_read(g_detail_game.product,g_detail_slide,&jpg,&bytes)==0) {
+    if(g_detail_has_screenshots &&
+       oc_screenshot_read(g_detail_game.product,g_detail_screenshot_indices[g_detail_slide],&jpg,&bytes)==0) {
         int w=0,h=0;uint32_t *px=NULL;
         int rc=decode_jpeg(jpg,bytes,&px,&w,&h);free(jpg);
         if(rc==0) {
@@ -955,8 +958,15 @@ static void hub_open_detail(const oc_game_t *game) {
             break;
         }
     }
-    g_detail_valid=1;g_detail_slide=0;g_detail_slide_count=0;
-    for(int i=0;i<3;i++)if(g_detail_game.screenshot_url[i][0])g_detail_slide_count++;
+    g_detail_valid=1;g_detail_slide=0;g_detail_slide_count=0;g_detail_has_screenshots=0;
+    for(int i=0;i<3;i++)if(g_detail_game.screenshot_url[i][0]) {
+        unsigned char *probe=NULL;size_t probe_size=0;
+        if(oc_screenshot_read(g_detail_game.product,i,&probe,&probe_size)==0) {
+            free(probe);
+            g_detail_screenshot_indices[g_detail_slide_count++]=i;
+        }
+    }
+    g_detail_has_screenshots=g_detail_slide_count>0;
     if(g_detail_slide_count<1)g_detail_slide_count=1;
     g_detail_loaded_slide=-1;free(g_detail_pixels);g_detail_pixels=NULL;
     g_detail_slide_at=SDL_GetTicks();
