@@ -5,6 +5,7 @@
 #include "../auth/msa_auth.h"
 #include "../catalog/catalog.h"
 #include "../xbox/xbox_services.h"
+#include "../session/cloud_stream.h"
 #include "xc_port.h"
 #include "stb_image.h"
 #include <stdio.h>
@@ -309,8 +310,10 @@ int orbita_xui_init(SDL_Renderer *renderer) {
     }
     SDL_SetTextureBlendMode(g_texture,SDL_BLENDMODE_NONE);
     memset(&g_home,0,sizeof(g_home));
-    g_home.version="v1.0 RC4";
-    g_home.hint="START:Menu|FN:Guia|SELECT:Opcoes|A:Confirmar/Jogar|B:Voltar|Baixo:Abas";
+    g_home.version="v1.4";
+    /* XUI accepts only short A/B/X/Y/Start hints and overlaps long legacy
+       labels. Keep the home hint compact; the real navigation is in the hub. */
+    g_home.hint="A:Detalhes|B:Voltar";
     unsigned char saved_theme=0;
     if(xc_store_load("ui/theme.dat",&saved_theme,sizeof(saved_theme))==1 && saved_theme<3)
         g_theme_index=saved_theme;
@@ -326,6 +329,9 @@ void orbita_xui_shutdown(void) {
     if(!g_initialized)return;
     for(int i=0;i<COVER_CACHE;i++)free_cover(&g_covers[i]);
     free(g_hero_pixels);g_hero_pixels=NULL;
+    free(g_detail_pixels);g_detail_pixels=NULL;
+    g_detail_loaded_slide=-1;
+    SDL_DestroyTexture(g_video_texture);g_video_texture=NULL;g_video_active=0;
     xui_view_free(g_view);g_view=NULL;
     SDL_DestroyTexture(g_texture);g_texture=NULL;
     free(g_pixels);g_pixels=NULL;
@@ -335,7 +341,8 @@ void orbita_xui_shutdown(void) {
 enum {
     HUB_HOME=0, HUB_MENU, HUB_SEARCH, HUB_STORE,
     HUB_PROFILE, HUB_FRIENDS, HUB_ACHIEVEMENTS, HUB_SETTINGS,
-    HUB_FAVORITES, HUB_RECENT, HUB_MY_GAMES
+    HUB_FAVORITES, HUB_RECENT, HUB_MY_GAMES,
+    HUB_XBOX_GAMES, HUB_DETAIL, HUB_PREPARING
 };
 static int g_hub_page=HUB_HOME;
 static int g_hub_dirty=1;
@@ -364,6 +371,7 @@ static void hub_nav_focus_for_page(int page) {
         case HUB_PROFILE:g_bottom_nav_focus=4;break;
         case HUB_FRIENDS:g_bottom_nav_focus=5;break;
         case HUB_SETTINGS:g_bottom_nav_focus=6;break;
+        case HUB_XBOX_GAMES:g_bottom_nav_focus=2;break;
         default:break;
     }
 }
@@ -372,14 +380,29 @@ static int g_search_result;
 static int g_library_index;
 static char g_search_query[64];
 static uint32_t g_search_scaled[84*126];
+static oc_game_t g_detail_game;
+static int g_detail_valid;
+static int g_detail_return_page;
+static int g_detail_slide;
+static int g_detail_slide_count=1;
+static int g_detail_loaded_slide=-1;
+static unsigned g_detail_slide_at;
+static uint32_t *g_detail_pixels;
+static xui_image_t g_detail_image;
+static uint32_t g_detail_scaled[620*349];
+static uint32_t g_detail_poster_scaled[152*228];
+static int g_xbox_catalog_index;
+static char g_prepare_status[160]="Preparando conexão segura com o Xbox Cloud...";
+static int g_prepare_failed;
+static unsigned g_prepare_anim_tick;
 
 static const char *const g_menu_labels[]={
     "Pesquisar jogos","Catalogo Cloud","Perfil Microsoft",
     "Amigos Xbox","XP e conquistas","Personalizacao",
-    "Favoritos","Recentes","Meus Jogos"
+    "Favoritos","Recentes","Meus Jogos","Catálogo Xbox"
 };
 static void hub_set_page(int page) {
-    if(page< HUB_HOME || page>HUB_MY_GAMES)page=HUB_HOME;
+    if(page< HUB_HOME || page>HUB_PREPARING)page=HUB_HOME;
     if(g_hub_page==HUB_SEARCH && page!=HUB_SEARCH)SDL_StopTextInput();
     if(g_hub_page!=HUB_SEARCH && page==HUB_SEARCH)SDL_StartTextInput();
     g_hub_page=page;
@@ -387,6 +410,8 @@ static void hub_set_page(int page) {
     if(page!=HUB_MENU)hub_nav_focus_for_page(page);
     if(page==HUB_FAVORITES||page==HUB_RECENT||page==HUB_MY_GAMES)g_library_index=0;
     if(page==HUB_STORE){g_store_category=0;g_store_index=0;}
+    if(page==HUB_XBOX_GAMES)g_xbox_catalog_index=0;
+    if(page==HUB_DETAIL){g_detail_slide_at=SDL_GetTicks();}
     if(page==HUB_SETTINGS)g_settings_focus=6;
     g_hub_dirty=1;
     if(page==HUB_HOME)xui_view_invalidate(g_view);
@@ -431,15 +456,15 @@ static void hub_draw_header(const char *title,const char *subtitle) {
 }
 static void hub_draw_menu(void) {
     hub_draw_header("Painel principal","Biblioteca, conta Xbox e catalogo Cloud.");
-    for(int i=0;i<9;i++) {
-        int y=216+i*50;
+    for(int i=0;i<10;i++) {
+        int y=207+i*44;
         uint32_t bg=i==g_menu_focus?ui_accent():XUI_C_PANEL;
         uint32_t fg=i==g_menu_focus?XUI_C_BG:XUI_C_TEXT;
-        xui_round_rect(&g_canvas,84,y,792,46,9,bg,245);
-        xui_text(&g_canvas,XUI_F_ROW,112,y+30,fg,g_menu_labels[i],0,660);
-        xui_text(&g_canvas,XUI_F_LABEL,820,y+30,i==g_menu_focus?XUI_C_BG:XUI_C_DIM,">",0,20);
+        xui_round_rect(&g_canvas,84,y,792,40,8,bg,245);
+        xui_text(&g_canvas,XUI_F_ROW,112,y+27,fg,g_menu_labels[i],0,660);
+        xui_text(&g_canvas,XUI_F_LABEL,820,y+27,i==g_menu_focus?XUI_C_BG:XUI_C_DIM,">",0,20);
     }
-    xui_text(&g_canvas,XUI_F_LABEL,64,680,XUI_C_DIM,"B: Abrir    A: Voltar    START: Menu",0,0);
+    xui_text(&g_canvas,XUI_F_LABEL,64,680,XUI_C_DIM,"A: Abrir   B: Voltar   Direcional: navegar",0,0);
 }
 static const char *hub_key_label(int k) {
     static const char *const special[]={"ESPACO","APAGAR","LIMPAR","BUSCAR"};
@@ -490,8 +515,8 @@ static void hub_draw_search(void) {
     if(count==0)xui_text(&g_canvas,XUI_F_BODY,76,540,XUI_C_DIM,
                          "Nenhum jogo encontrado. Limpe a busca ou atualize o catalogo.",0,800);
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
-             g_search_focus?"Esq/Dir: selecionar  A: jogar  B: teclado":
-                            "D-pad: escolher  B: digitar  Y: resultados  A: voltar",0,0);
+             g_search_focus?"Esq/Dir: selecionar  A: detalhes  B: teclado":
+                            "Direcional: escolher  B: digitar  Y: resultados",0,0);
 }
 static int hub_library_count(void) {
     if(g_hub_page==HUB_FAVORITES)return oc_count_favorites();
@@ -548,7 +573,7 @@ static void hub_draw_library(void) {
     xbs_status_t xbox; xbox_services_get_status(&xbox);
     char subtitle[160];
     if(my_games)snprintf(subtitle,sizeof(subtitle),"%d jogo(s) liberados na sua conta Xbox para jogar na nuvem.",count);
-    else snprintf(subtitle,sizeof(subtitle),"%d jogo(s) salvos neste aparelho. B abre jogo; A volta.",count);
+    else snprintf(subtitle,sizeof(subtitle),"%d jogo(s) salvos neste aparelho. A abre detalhes.",count);
     hub_draw_header(my_games?"Meus Jogos":favorites?"Favoritos":"Jogados recentemente",subtitle);
     if(count<=0) {
         xui_round_rect(&g_canvas,72,238,816,352,14,XUI_C_PANEL,245);
@@ -594,7 +619,7 @@ static void hub_draw_library(void) {
     if(my_games)xui_text(&g_canvas,XUI_F_LABEL,64,660,XUI_C_DIM,
              "Nuvem   OWN Comprado   GP Game Pass   F2P   CONSOLE",0,820);
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
-             "Esq/Dir: escolher  Cima/Baixo: pagina  A: jogar  B: voltar",0,0);
+             "Esq/Dir: escolher  Cima/Baixo: pagina  A: detalhes  B: voltar",0,0);
 }
 static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
     const char *title="",*subtitle="";
@@ -791,13 +816,161 @@ static void hub_draw_store(void) {
         }
     }
     xui_text(&g_canvas,XUI_F_LABEL,64,680,XUI_C_DIM,
-             "Cima/Baixo: categoria  Esquerda/Direita: jogo  A: jogar na nuvem  B: voltar",0,0);
+             "Cima/Baixo: categoria  Esquerda/Direita: jogo  A: detalhes  B: voltar",0,0);
 }
-static void hub_draw_page(const msa_status_t *auth,const xbs_status_t *xbox) {
+static const xui_image_t *hub_detail_art(void) {
+    if(!g_detail_valid)return NULL;
+    if(g_detail_loaded_slide==g_detail_slide) {
+        if(g_detail_pixels)return &g_detail_image;
+        const xui_image_t *hero=get_hero(NULL,g_detail_game.product);
+        return hero?hero:get_cover(NULL,g_detail_game.product);
+    }
+    free(g_detail_pixels);g_detail_pixels=NULL;
+    g_detail_loaded_slide=g_detail_slide;
+    unsigned char *jpg=NULL;size_t bytes=0;
+    if(oc_screenshot_read(g_detail_game.product,g_detail_slide,&jpg,&bytes)==0) {
+        int w=0,h=0;uint32_t *px=NULL;
+        int rc=decode_jpeg(jpg,bytes,&px,&w,&h);free(jpg);
+        if(rc==0) {
+            g_detail_pixels=px;
+            g_detail_image.px=px;g_detail_image.w=w;g_detail_image.h=h;
+            g_detail_image.stride=w;g_detail_image.fmt=XUI_FMT_XRGB;
+            return &g_detail_image;
+        }
+    }
+    const xui_image_t *hero=get_hero(NULL,g_detail_game.product);
+    return hero?hero:get_cover(NULL,g_detail_game.product);
+}
+static void hub_draw_detail(void) {
+    if(!g_detail_valid) {
+        hub_draw_header("Detalhes do jogo","Nenhum título selecionado.");
+        return;
+    }
+    hub_draw_header("Detalhes do jogo","Sinopse, arte oficial e capturas do jogo.");
+    xui_text(&g_canvas,XUI_F_H2,72,224,XUI_C_TEXT,g_detail_game.name,0,820);
+    xui_round_rect(&g_canvas,72,246,166,248,10,XUI_C_PANEL,255);
+    const xui_image_t *cover=get_cover(NULL,g_detail_game.product);
+    if(cover) {
+        xui_scale_cover(g_detail_poster_scaled,152,228,cover);
+        xui_image_t poster={g_detail_poster_scaled,152,228,152,XUI_FMT_XRGB};
+        xui_blit(&g_canvas,&poster,79,254,6);
+    } else {
+        xui_round_rect(&g_canvas,79,254,152,228,6,XUI_C_PH,255);
+        xui_text_center(&g_canvas,XUI_F_LABEL,79,152,368,XUI_C_DIM,"ARTE OFICIAL",0);
+    }
+    xui_round_rect(&g_canvas,258,244,630,354,12,XUI_C_PANEL,255);
+    const xui_image_t *art=hub_detail_art();
+    if(art&&art->px&&art->w>0&&art->h>0) {
+        xui_scale_cover(g_detail_scaled,620,349,art);
+        xui_image_t slide={g_detail_scaled,620,349,620,XUI_FMT_XRGB};
+        xui_blit(&g_canvas,&slide,263,247,7);
+    } else {
+        xui_text_center(&g_canvas,XUI_F_ROW,278,590,410,XUI_C_DIM,"Imagens do jogo ainda indisponíveis",0);
+    }
+    char image_label[48];
+    snprintf(image_label,sizeof(image_label),"IMAGEM %d / %d",g_detail_slide+1,g_detail_slide_count);
+    xui_round_rect(&g_canvas,758,556,116,27,7,XUI_C_BG,220);
+    xui_text_center(&g_canvas,XUI_F_LABEL,758,116,575,XUI_C_TEXT,image_label,0);
+    hub_draw_game_badges(78,510,&g_detail_game);
+    xui_text(&g_canvas,XUI_F_LABEL,78,558,ui_accent(),"SINOPSE",0,250);
+    const char *synopsis=g_detail_game.description[0]?g_detail_game.description:
+        "A Microsoft não forneceu uma sinopse para este título no catálogo regional.";
+    xui_text_wrap(&g_canvas,XUI_F_BODY,78,592,800,24,3,0,XUI_C_TEXT,synopsis);
+    xui_text(&g_canvas,XUI_F_LABEL,72,686,XUI_C_DIM,
+             "A: jogar agora   B: voltar   L/R: trocar imagens",0,0);
+}
+static void hub_draw_preparing(unsigned now_ms) {
+    hub_draw_header("Iniciando sessão","Conectando aos serviços Xbox Cloud Gaming.");
+    xui_round_rect(&g_canvas,92,252,776,322,16,XUI_C_PANEL,250);
+    xui_text(&g_canvas,XUI_F_H2,132,318,XUI_C_TEXT,
+             g_detail_valid?g_detail_game.name:"Preparando jogo",0,690);
+    xui_text(&g_canvas,XUI_F_LABEL,132,366,ui_accent(),"PREPARAÇÃO DO SERVIDOR",0,560);
+    xui_text_wrap(&g_canvas,XUI_F_BODY,132,414,680,27,3,0,
+                  g_prepare_failed?XUI_C_RED:XUI_C_TEXT,
+                  g_prepare_status[0]?g_prepare_status:"Solicitando uma sessão segura ao Xbox Cloud...");
+    int x=136,y=498,w=688;
+    xui_round_rect(&g_canvas,x,y,w,12,6,XUI_C_BUTTON,255);
+    if(!g_prepare_failed) {
+        int phase=(int)((now_ms/160u)%4u);
+        int seg=170,off=(phase*176);
+        if(off+seg>w)off=w-seg;
+        xui_round_rect(&g_canvas,x+off,y,seg,12,6,ui_accent(),255);
+    } else {
+        xui_round_rect(&g_canvas,x,y,w,12,6,XUI_C_RED,255);
+    }
+    const char *hint=g_prepare_failed?"A: tentar novamente   B: detalhes":"A sessão será exibida aqui quando o vídeo chegar.";
+    xui_text(&g_canvas,XUI_F_LABEL,132,548,XUI_C_DIM,hint,0,700);
+}
+static void hub_draw_xbox_catalog(void) {
+    int count=oc_count();
+    char subtitle[150];
+    snprintf(subtitle,sizeof(subtitle),"%d títulos do catálogo Xbox (Cloud e Console). Biblioteca da conta fica em Meus Jogos.",count);
+    hub_draw_header("Catálogo Xbox",subtitle);
+    if(count<=0) {
+        xui_round_rect(&g_canvas,72,272,816,290,14,XUI_C_PANEL,245);
+        xui_text(&g_canvas,XUI_F_H2,110,360,XUI_C_TEXT,"Catálogo indisponível",0,700);
+        xui_text_wrap(&g_canvas,XUI_F_BODY,110,414,700,26,3,0,XUI_C_DIM,
+                      oc_busy()?"Sincronizando a lista pública Xbox...":"Conecte à internet e atualize o catálogo.");
+    } else {
+        if(g_xbox_catalog_index>=count)g_xbox_catalog_index=count-1;
+        if(g_xbox_catalog_index<0)g_xbox_catalog_index=0;
+        int first=(g_xbox_catalog_index/4)*4;
+        for(int slot=0;slot<4;slot++) {
+            int index=first+slot;oc_game_t game;
+            if(index>=count||!oc_get(index,&game))continue;
+            int x=48+slot*216;
+            xui_round_rect(&g_canvas,x,250,196,354,12,XUI_C_PANEL,250);
+            const xui_image_t *art=get_cover(NULL,game.product);
+            if(art) {
+                xui_scale_cover(g_search_scaled,84,126,art);
+                xui_image_t scaled={g_search_scaled,84,126,84,XUI_FMT_XRGB};
+                xui_blit(&g_canvas,&scaled,x+56,266,6);
+            } else {
+                xui_round_rect(&g_canvas,x+56,266,84,126,6,XUI_C_PH,255);
+                xui_text_center(&g_canvas,XUI_F_LABEL,x+56,84,334,XUI_C_DIM,"CAPA",0);
+            }
+            hub_draw_game_badges(x+8,258,&game);
+            if(index==g_xbox_catalog_index)xui_round_frame(&g_canvas,x+46,258,104,142,8,3,ui_accent());
+            xui_text_wrap(&g_canvas,XUI_F_BODY,x+10,420,176,23,3,0,XUI_C_TEXT,game.name);
+            xui_text(&g_canvas,XUI_F_LABEL,x+10,552,ui_accent(),
+                     game.is_cloud?"DISPONÍVEL NA NUVEM":game.is_console?"SOMENTE CONSOLE":"CATÁLOGO",0,178);
+        }
+    }
+    xui_text(&g_canvas,XUI_F_LABEL,64,680,XUI_C_DIM,
+             "Esq/Dir: escolher jogo   A: detalhes   B: voltar",0,0);
+}
+static void hub_open_detail(const oc_game_t *game) {
+    if(!game)return;
+    g_detail_return_page=g_hub_page;
+    g_detail_game=*game;
+    /* Library entries can carry entitlement metadata only. Enrich them with
+       the public catalog description and image URLs, without changing the
+       account's OWN/Game Pass/F2P flags. */
+    for(int i=0;i<oc_count();i++) {
+        oc_game_t cached;
+        if(oc_get(i,&cached)&&!strcmp(cached.product,game->product)) {
+            snprintf(g_detail_game.description,sizeof(g_detail_game.description),"%s",cached.description);
+            snprintf(g_detail_game.cover_url,sizeof(g_detail_game.cover_url),"%s",cached.cover_url);
+            snprintf(g_detail_game.hero_url,sizeof(g_detail_game.hero_url),"%s",cached.hero_url);
+            memcpy(g_detail_game.screenshot_url,cached.screenshot_url,sizeof(g_detail_game.screenshot_url));
+            break;
+        }
+    }
+    g_detail_valid=1;g_detail_slide=0;g_detail_slide_count=0;
+    for(int i=0;i<3;i++)if(g_detail_game.screenshot_url[i][0])g_detail_slide_count++;
+    if(g_detail_slide_count<1)g_detail_slide_count=1;
+    g_detail_loaded_slide=-1;free(g_detail_pixels);g_detail_pixels=NULL;
+    g_detail_slide_at=SDL_GetTicks();
+    hub_set_page(HUB_DETAIL);
+}
+static void hub_draw_page(const msa_status_t *auth,const xbs_status_t *xbox,unsigned now_ms) {
     if(g_hub_page==HUB_MENU)hub_draw_menu();
     else if(g_hub_page==HUB_SEARCH)hub_draw_search();
     else if(g_hub_page==HUB_STORE)hub_draw_store();
     else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT||g_hub_page==HUB_MY_GAMES)hub_draw_library();
+    else if(g_hub_page==HUB_XBOX_GAMES)hub_draw_xbox_catalog();
+    else if(g_hub_page==HUB_DETAIL)hub_draw_detail();
+    else if(g_hub_page==HUB_PREPARING)hub_draw_preparing(now_ms);
     else hub_draw_info(auth,xbox);
 }
 
@@ -841,8 +1014,17 @@ void orbita_xui_draw(unsigned now_ms) {
     }
     g_last_busy=busy;
     if(authenticated && g_hub_page!=HUB_HOME) {
+        if(g_hub_page==HUB_DETAIL&&g_detail_slide_count>1&&
+           (Uint32)(now_ms-g_detail_slide_at)>=5200u) {
+            g_detail_slide=(g_detail_slide+1)%g_detail_slide_count;
+            g_detail_slide_at=now_ms;g_detail_loaded_slide=-1;g_hub_dirty=1;
+        }
+        if(g_hub_page==HUB_PREPARING &&
+           (Uint32)(now_ms-g_prepare_anim_tick)>=120u) {
+            g_prepare_anim_tick=now_ms;g_hub_dirty=1;
+        }
         if(g_hub_dirty) {
-            hub_draw_page(&a,&xbox);
+            hub_draw_page(&a,&xbox,now_ms);
             SDL_UpdateTexture(g_texture,NULL,g_pixels,XW*(int)sizeof(uint32_t));
             g_hub_dirty=0;
         }
@@ -911,16 +1093,28 @@ static void hub_play_game(const oc_game_t *game) {
        the live GSSV entitlement check and chooses the correct offering before
        any session is created. */
     oc_touch_recent(game->product);
-    hub_set_page(HUB_HOME);
+    g_prepare_failed=0;
+    snprintf(g_prepare_status,sizeof(g_prepare_status),"Solicitando sessão e validando o acesso ao Xbox Cloud...");
+    hub_set_page(HUB_PREPARING);
     if(g_play_callback)g_play_callback(g_stream_user,game->product);
-    else show_notice("Inicializacao de Cloud Gaming indisponivel.");
+    else {
+        g_prepare_failed=1;
+        snprintf(g_prepare_status,sizeof(g_prepare_status),"Inicialização do Cloud Gaming indisponível.");
+    }
 }
-void orbita_xui_stream_status(const char *message) {
+void orbita_xui_stream_status(const char *message,int phase) {
     const char *next=message?message:"";
-    if(strcmp(g_notice,next)==0)return;
-    snprintf(g_notice,sizeof(g_notice),"%s",next);
-    if(g_hub_page==HUB_HOME)xui_view_invalidate(g_view);
-    else g_hub_dirty=1;
+    if(g_hub_page==HUB_PREPARING) {
+        snprintf(g_prepare_status,sizeof(g_prepare_status),"%s",next[0]?next:"Aguardando resposta do Xbox Cloud...");
+        g_prepare_failed=(phase==ORBITA_STREAM_FAILED);
+        g_hub_dirty=1;
+    } else {
+        if(strcmp(g_notice,next)!=0) {
+            snprintf(g_notice,sizeof(g_notice),"%s",next);
+            if(g_hub_page==HUB_HOME)xui_view_invalidate(g_view);
+            else g_hub_dirty=1;
+        }
+    }
 }
 void orbita_xui_set_stream_callbacks(void (*play)(void *,const char *),void (*stop)(void *),void *user) {
     g_play_callback=play;g_stop_callback=stop;g_stream_user=user;
@@ -930,7 +1124,11 @@ void orbita_xui_video_frame(const uint8_t *y,const uint8_t *u,const uint8_t *v) 
     if(!g_video_texture)g_video_texture=SDL_CreateTexture(g_renderer,SDL_PIXELFORMAT_IYUV,
         SDL_TEXTUREACCESS_STREAMING,640,360);
     if(!g_video_texture)return;
-    if(SDL_UpdateYUVTexture(g_video_texture,NULL,y,640,u,320,v,320)==0)g_video_active=1;
+    if(SDL_UpdateYUVTexture(g_video_texture,NULL,y,640,u,320,v,320)==0) {
+        g_video_active=1;
+        /* First video frame replaces the preparation screen; no fake success
+           state is shown while the actual server/decoder is still starting. */
+    }
 }
 void orbita_xui_video_stop(void) { g_video_active=0; }
 void orbita_xui_button(SDL_GameControllerButton button) {
