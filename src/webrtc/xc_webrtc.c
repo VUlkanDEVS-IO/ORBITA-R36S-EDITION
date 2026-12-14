@@ -59,6 +59,9 @@ struct xcw {
 
     /* any-thread flags */
     volatile int kf_wanted, kf_force, resync_req, video_kbps;
+    int video_kbps_min, video_kbps_max;
+    int bad_loss_windows, good_loss_windows;
+    uint8_t last_loss_fraction;
 
     /* gamepads (stage 5: up to XCW_MAX_PADS, like capture-rtp kMaxPads):
      * one seqlock per index, single writer per index. present = indices
@@ -607,7 +610,7 @@ xcw_t *xcw_create(const xcw_cfg_t *cfg) {
     if (x->cfg.max_drain <= 0) x->cfg.max_drain = 32;
     if (x->cfg.video_kbps <= 0) x->cfg.video_kbps = 3000;
     snprintf(x->alias, sizeof(x->alias), "%s", cfg->resolution_alias ? cfg->resolution_alias : "720");
-    x->video_kbps = x->cfg.video_kbps;
+    x->video_kbps = x->cfg.video_kbps;\n    x->video_kbps_max = x->cfg.video_kbps;\n    x->video_kbps_min = x->cfg.video_kbps >= 1500 ? 650 : 400;
     x->wait_idr = 1;
     x->log_sps_pending = x->log_pps_pending = 1;
     x->pad_present = 1;     /* player 1 always (zero frames until a pad talks) */
@@ -820,7 +823,54 @@ void xcw_set_video_paused(xcw_t *x, int on) {
 }
 
 void xcw_set_video_kbps(xcw_t *x, int kbps) {
-    if (kbps > 0) x->video_kbps = kbps;
+    if (!x || kbps <= 0) return;
+    if (kbps < x->video_kbps_min) kbps = x->video_kbps_min;
+    if (kbps > x->video_kbps_max) kbps = x->video_kbps_max;
+    x->video_kbps = kbps;
+}
+
+/* Loss-based REMB controller. Two consecutive loss-heavy one-second windows
+ * reduce bitrate; eight clean windows permit a cautious 5% recovery. This
+ * avoids oscillation on cheap USB Wi-Fi adapters and never exceeds the
+ * hardware/software profile selected by the application. */
+static void adapt_video_bitrate(xcw_t *x, uint8_t fraction_lost) {
+    x->last_loss_fraction = fraction_lost;
+    if (fraction_lost >= 13) { /* >= about 5% RTP loss */
+        x->bad_loss_windows++;
+        x->good_loss_windows = 0;
+        if (x->bad_loss_windows >= 2) {
+            int old_rate = x->video_kbps;
+            int next_rate = (old_rate * 85) / 100;
+            if (next_rate < x->video_kbps_min) next_rate = x->video_kbps_min;
+            if (next_rate < old_rate) {
+                x->video_kbps = next_rate;
+                x->s.adaptive_downshifts++;
+                xlog(x, "[net] packet loss %.1f%%: REMB %d -> %d kbps",
+                     (double)fraction_lost * 100.0 / 256.0, old_rate, next_rate);
+            }
+            x->bad_loss_windows = 0;
+        }
+    } else if (fraction_lost <= 3) { /* <= about 1.2% loss */
+        x->good_loss_windows++;
+        x->bad_loss_windows = 0;
+        if (x->good_loss_windows >= 8) {
+            int old_rate = x->video_kbps;
+            int step = old_rate / 20;
+            if (step < 50) step = 50;
+            int next_rate = old_rate + step;
+            if (next_rate > x->video_kbps_max) next_rate = x->video_kbps_max;
+            if (next_rate > old_rate) {
+                x->video_kbps = next_rate;
+                x->s.adaptive_upshifts++;
+                xlog(x, "[net] link stable: REMB %d -> %d kbps",
+                     old_rate, next_rate);
+            }
+            x->good_loss_windows = 0;
+        }
+    } else {
+        x->bad_loss_windows = 0;
+        x->good_loss_windows = 0;
+    }
 }
 
 static int xchg0(volatile int *p) {
@@ -844,9 +894,11 @@ static void poll_timers(xcw_t *x, uint64_t now) {
         x->last_rr_ms = now;
         uint8_t fraction;
         uint32_t cumulative, highest_ext;
-        if (xcj_report_stats(&x->jit, &fraction, &cumulative, &highest_ext) &&
-            peer_connection_send_receiver_report(x->pc, fraction, cumulative, highest_ext, 0) >= 0)
-            x->s.rr_sent++;
+        if (xcj_report_stats(&x->jit, &fraction, &cumulative, &highest_ext)) {
+            adapt_video_bitrate(x, fraction);
+            if (peer_connection_send_receiver_report(x->pc, fraction, cumulative, highest_ext, 0) >= 0)
+                x->s.rr_sent++;
+        }
         if (peer_connection_send_remb(x->pc, (uint32_t)x->video_kbps * 1000u) >= 0) x->s.remb_sent++;
     }
     input_step(x, now);
@@ -905,7 +957,7 @@ void xcw_get_stats(xcw_t *x, xcw_stats_t *out) {
     x->s.jit_late = js.late;
     x->s.jit_dup = js.duplicates;
     x->s.jit_pool_full = js.pool_full;
-    x->s.waiting_keyframe = (uint8_t)(xcj_waiting_keyframe(&x->jit) || x->wait_idr);
+    x->s.waiting_keyframe = (uint8_t)(xcj_waiting_keyframe(&x->jit) || x->wait_idr);\n    x->s.adaptive_video_kbps = (uint32_t)x->video_kbps;\n    x->s.last_loss_fraction = x->last_loss_fraction;
     x->s.srtp_errors = x->pc ? peer_connection_get_srtp_errors(x->pc) : 0;
     if (x->jit.have_seq) {   /* RFC 3550 cumulative loss, read-only (the RR keeps its intervals) */
         uint32_t expected = x->jit.cycles + x->jit.max_seq - x->jit.base_seq + 1;
