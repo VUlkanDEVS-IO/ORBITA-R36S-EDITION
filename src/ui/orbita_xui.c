@@ -23,6 +23,11 @@ typedef struct {
 
 static SDL_Renderer *g_renderer;
 static SDL_Texture *g_texture;
+static SDL_Texture *g_video_texture;
+static int g_video_active;
+static void (*g_play_callback)(void *,const char *);
+static void (*g_stop_callback)(void *);
+static void *g_stream_user;
 static uint32_t *g_pixels;
 static xui_canvas_t g_canvas;
 static xui_view_t *g_view;
@@ -215,6 +220,7 @@ int orbita_xui_init(SDL_Renderer *renderer) {
                                 SDL_TEXTUREACCESS_STREAMING,XW,XH);
     if(!g_texture) {
         SDL_DestroyTexture(g_texture);g_texture=NULL;
+    SDL_DestroyTexture(g_video_texture);g_video_texture=NULL;g_video_active=0;
         xui_view_free(g_view);g_view=NULL;free(g_pixels);g_pixels=NULL;
         return -1;
     }
@@ -241,6 +247,13 @@ void orbita_xui_shutdown(void) {
 }
 void orbita_xui_draw(unsigned now_ms) {
     if(!g_initialized)return;
+    if(g_video_active && g_video_texture) {
+        SDL_RenderClear(g_renderer);
+        SDL_Rect dst={0,60,640,360};
+        SDL_RenderCopy(g_renderer,g_video_texture,NULL,&dst);
+        SDL_RenderPresent(g_renderer);
+        return;
+    }
     msa_status_t a;msa_auth_get_status(&a);
     int authenticated=a.state==MSA_AUTHENTICATED;
     int busy=oc_busy();
@@ -281,6 +294,17 @@ void orbita_xui_draw(unsigned now_ms) {
 static void show_notice(const char *s) {
     snprintf(g_notice,sizeof(g_notice),"%s",s?s:"");
 }
+void orbita_xui_set_stream_callbacks(void (*play)(void *,const char *),void (*stop)(void *),void *user) {
+    g_play_callback=play;g_stop_callback=stop;g_stream_user=user;
+}
+void orbita_xui_video_frame(const uint8_t *y,const uint8_t *u,const uint8_t *v) {
+    if(!g_initialized||!y||!u||!v)return;
+    if(!g_video_texture)g_video_texture=SDL_CreateTexture(g_renderer,SDL_PIXELFORMAT_IYUV,
+        SDL_TEXTUREACCESS_STREAMING,640,360);
+    if(!g_video_texture)return;
+    if(SDL_UpdateYUVTexture(g_video_texture,NULL,y,640,u,320,v,320)==0)g_video_active=1;
+}
+void orbita_xui_video_stop(void) { g_video_active=0; }
 void orbita_xui_button(SDL_GameControllerButton button) {
     msa_status_t a;msa_auth_get_status(&a);
     if(a.state!=MSA_AUTHENTICATED) {
@@ -303,7 +327,8 @@ void orbita_xui_button(SDL_GameControllerButton button) {
             oc_game_t game;
             if(current_game(&game)) {
                 oc_touch_recent(game.product);
-                show_notice("Detalhes selecionados. A sessão na nuvem ainda não está ligada nesta versão.");
+                if(g_play_callback)g_play_callback(g_stream_user,game.product);
+                else show_notice("Inicialização de Cloud Gaming indisponível.");
                 rebuild_rows();
             }
             break;
@@ -317,6 +342,8 @@ void orbita_xui_button(SDL_GameControllerButton button) {
             oc_refresh_async();show_notice("Atualizando catálogo e artes...");
             break;
         case SDL_CONTROLLER_BUTTON_B:
+            if(g_stop_callback)g_stop_callback(g_stream_user);
+            orbita_xui_video_stop();
             show_notice("ORBITA R36S");
             break;
         default:break;
