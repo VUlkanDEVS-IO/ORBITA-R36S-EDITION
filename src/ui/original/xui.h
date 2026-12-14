@@ -241,8 +241,9 @@ typedef struct {
     int         kind;
     const char *title;       /* UTF-8 */
     const char *text;        /* parágrafo (quebra sozinho) */
-    const char *url;         /* LOGIN */
-    const char *code;        /* LOGIN */
+    const char *url;         /* LOGIN: endereço de verificação devolvido pela Microsoft */
+    const char *qr_payload;  /* LOGIN: conteúdo dinâmico do QR (normalmente o mesmo URL) */
+    const char *code;        /* LOGIN: código real do device flow */
     const char *detail;      /* linha pequena (status do login, posição...) */
     const char *hint;        /* "B Cancelar" etc.: "A ...", "B ...", "X ...", "Y ..." */
     const char *game_id;     /* fundo: hero/capa desse jogo, se houver */
