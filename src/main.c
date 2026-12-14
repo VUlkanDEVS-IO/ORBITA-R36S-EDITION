@@ -210,7 +210,7 @@ int main(int argc,char **argv) {
         SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,640,480,SDL_WINDOW_FULLSCREEN);
     if (!window) {
         orbita_log("WARN","fullscreen window failed: %s",SDL_GetError());
-        window=SDL_CreateWindow("ORBITA R36S - BUILD 0.14.1",
+        window=SDL_CreateWindow("ORBITA R36S - 1.0.0 RC2",
             SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,640,480,0);
     }
     if (!window) {
