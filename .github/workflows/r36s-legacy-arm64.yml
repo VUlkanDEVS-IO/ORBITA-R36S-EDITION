@@ -57,11 +57,12 @@ jobs:
               rm -f /etc/apt/sources.list.d/noble-uapi.list
               apt-get update
               bash deps/ffmpeg-v4l2/build.sh "$HOME/ffmpeg-v4l2"
+              bash deps/mpp/build.sh "$HOME/rockchip-mpp"
               git clone --recursive https://github.com/sepfy/libpeer.git "$HOME/libpeer"
               git -C "$HOME/libpeer" checkout 9319aa434cb9e893faed0293ba9d2a21eca59c8b
               git -C "$HOME/libpeer" submodule update --init --recursive
               LIBPEER_DIR="$HOME/libpeer" OUTROOT="$HOME/webrtc-arm64" bash deps/webrtc-arm64/build.sh host
-              PKG_CONFIG_PATH="$HOME/ffmpeg-v4l2/lib/pkgconfig:${PKG_CONFIG_PATH:-}" cmake -S . -B build-r36s -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DORBITA_WEBRTC_ROOT="$HOME/webrtc-arm64/host" -DFFMPEG_PREFIX="$HOME/ffmpeg-v4l2"
+              PKG_CONFIG_PATH="$HOME/ffmpeg-v4l2/lib/pkgconfig:$HOME/rockchip-mpp/lib/pkgconfig:${PKG_CONFIG_PATH:-}" cmake -S . -B build-r36s -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DORBITA_WEBRTC_ROOT="$HOME/webrtc-arm64/host" -DFFMPEG_PREFIX="$HOME/ffmpeg-v4l2" -DMPP_PREFIX="$HOME/rockchip-mpp"
               cmake --build build-r36s --parallel 2
               ctest --test-dir build-r36s --output-on-failure
               mkdir -p dist/ORBITA/orbita/bin dist/ORBITA/orbita/config dist/ORBITA/orbita/cache dist/ORBITA/orbita/logs
