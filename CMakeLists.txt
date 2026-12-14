@@ -36,12 +36,14 @@ add_executable(orbita-r36s
   src/orbita_core.c
   src/catalog/catalog.c
   src/catalog/stb_image_impl.c
+  src/ui/orbita_xui.c
   src/ui/original/xui_gfx.c
   src/ui/original/xui_text.c
   src/ui/original/xui_home.c
   third_party/qrcodegen/qrcodegen.c)
 target_include_directories(orbita-r36s PRIVATE
   src/catalog
+  src/ui
   src/ui/original
   third_party/qrcodegen)
 target_link_libraries(orbita-r36s PRIVATE
