@@ -25,15 +25,22 @@ Branch: build-0.10-account-xcloud
 
 ## Not yet complete / release blockers
 
-- H.264 decoding and SDL video presentation are not implemented. The current
-  V4L2 code is capability negotiation only. RK3326 Hantro commonly exposes a
-  stateless request-API path, which needs per-frame SPS/PPS, slice, DPB and
-  reference-frame controls. A stateful M2M decoder cannot be assumed.
-- The stream coordinator's video callback is an integration point; it is not
-  yet connected to a working decoder/texture renderer.
-- The XUI Play button and SDL controller event loop are not yet wired to the
-  cloud stream coordinator. The coordinator API accepts gamepad state, but
-  the app does not yet feed it from physical R36S events.
+- H.264 decoding now uses a pinned FFmpeg V4L2 Request API build (Kwiboo
+  v4l2-request-n8.0.1, commit 8066a27619dc2abafb00f532e3f2e3d6e3cdd022).
+  The decoder opens /dev/mediaN, requests DRM_PRIME frames, transfers them to
+  system memory and scales to 640x360 YUV420 for the SDL renderer. If the
+  kernel has no usable Request API node, it falls back to FFmpeg software
+  H.264; status reports which path was selected.
+- A bounded two-access-unit decode queue is IDR-gated and drops queued
+  reference-dependent video after overflow until the next IDR, avoiding
+  unbounded cloud latency.
+- The SDL XUI now has a 640x360 IYUV video texture, letterboxed at 640x480.
+  The selected game's A action starts the cloud coordinator; B stops it.
+  WebRTC access units feed the decoder worker, and the main thread presents
+  the newest completed frame.
+- Build/CI and physical RK3326 validation are still pending. Hardware
+  acceleration is not claimed until the target kernel exposes a compatible
+  V4L2 Request API media node and the runtime reports hardware=1.
 - Account-aware catalog/entitlement filtering is separate from the public
   catalog currently shown by the UI.
 - No R36S hardware session has been validated yet. CI must complete before
