@@ -1,154 +1,365 @@
 #define _POSIX_C_SOURCE 200809L
 #include "cloud_stream.h"
+#include "xs_machine.h"
+#include "xc_port.h"
+#include "https.h"
+
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
+
+#define ORBITA_REFRESH_FILE "auth/refresh-token.dat"
+#define ORBITA_REFRESH_MAX 16384
 
 struct orbita_cloud_stream {
-    orbita_cloud_session *session;
-    orbita_webrtc_runtime *rtc;
     orbita_audio_output *audio;
     orbita_webrtc_callbacks app_callbacks;
     orbita_stream_status status;
-    uint64_t next_state_poll_ms;
-    uint64_t next_ice_poll_ms;
-    uint64_t next_keepalive_ms;
-    char *answer;
-    int local_ice_sent;
+
+    xsm_t machine;
+    int machine_initialized;
+    pthread_t worker;
+    int worker_started;
+    int worker_joined;
+    atomic_int worker_done;
+    int stop_requested;
+
+    orbita_webrtc_runtime *rtc;
+    unsigned rtc_generation;
     int answer_applied;
-    int remote_candidate_count;
-    uint64_t answer_received_ms;
+    int video_seen;
+    int rtc_failure_reported;
+    int closing_rtc;
 };
-static uint64_t now_ms(void) {
-    struct timespec ts;clock_gettime(CLOCK_MONOTONIC,&ts);
-    return (uint64_t)ts.tv_sec*1000u+(uint64_t)ts.tv_nsec/1000000u;
+
+static void set_status(orbita_cloud_stream *s, orbita_stream_phase phase,
+                       const char *message) {
+    s->status.phase = phase;
+    snprintf(s->status.message, sizeof(s->status.message), "%s",
+             message ? message : "");
 }
-static void set_message(orbita_cloud_stream *s,orbita_stream_phase phase,const char *msg) {
-    s->status.phase=phase;snprintf(s->status.message,sizeof(s->status.message),"%s",msg?msg:"");
+
+static void secure_zero(char *p, size_t n) {
+    volatile char *v = (volatile char *)p;
+    while (n--) *v++ = 0;
 }
-static void stream_video(void *user,const uint8_t *au,size_t n,const xcw_au_info_t *info) {
-    orbita_cloud_stream *s=user;
-    if(s->app_callbacks.on_video_au)s->app_callbacks.on_video_au(s->app_callbacks.user,au,n,info);
+
+static void *session_worker(void *opaque) {
+    orbita_cloud_stream *s = (orbita_cloud_stream *)opaque;
+    (void)xsm_thread_run(&s->machine);
+    atomic_store_explicit(&s->worker_done, 1, memory_order_release);
+    return NULL;
 }
-static void stream_state(void *user,xcw_state_t state) {
-    orbita_cloud_stream *s=user;s->status.webrtc=state;
-    if(s->app_callbacks.on_state)s->app_callbacks.on_state(s->app_callbacks.user,state);
-    if(state==XCW_FAILED||state==XCW_CLOSED) set_message(s,ORBITA_STREAM_FAILED,"WebRTC transport failed");
-    else if(state==XCW_STREAMING) set_message(s,ORBITA_STREAMING,"Cloud stream active");
-    else if(state>=XCW_CHECKING) set_message(s,ORBITA_STREAM_CONNECTING,xcw_state_name(state));
+
+static void close_peer(orbita_cloud_stream *s) {
+    if (!s->rtc) return;
+    s->closing_rtc = 1;
+    orbita_webrtc_close(s->rtc);
+    s->rtc = NULL;
+    s->closing_rtc = 0;
+    s->answer_applied = 0;
+    s->video_seen = 0;
+    s->rtc_failure_reported = 0;
 }
-static void stream_log(void *user,const char *line) {
-    orbita_cloud_stream *s=user;
-    if(s->app_callbacks.on_log)s->app_callbacks.on_log(s->app_callbacks.user,line);
+
+static void stream_video(void *user, const uint8_t *au, size_t n,
+                         const xcw_au_info_t *info) {
+    orbita_cloud_stream *s = (orbita_cloud_stream *)user;
+    if (!s || s->closing_rtc) return;
+    s->video_seen = 1;
+    if (s->machine_initialized)
+        xsm_rtc_report(&s->machine, s->rtc_generation, XSM_RTC_VIDEO);
+    if (s->app_callbacks.on_video_au)
+        s->app_callbacks.on_video_au(s->app_callbacks.user, au, n, info);
 }
-orbita_cloud_stream *orbita_cloud_stream_create(orbita_audio_output *audio,const orbita_webrtc_callbacks *callbacks) {
-    orbita_cloud_stream *s=calloc(1,sizeof(*s));if(!s)return NULL;
-    s->audio=audio;if(callbacks)s->app_callbacks=*callbacks;
-    s->status.phase=ORBITA_STREAM_IDLE;s->status.webrtc=XCW_NEW;
-    return s;
-}
-int orbita_cloud_stream_start(orbita_cloud_stream *s,const char *title_id) {
-    if(!s||!title_id||s->status.phase==ORBITA_STREAM_STARTING||s->status.phase==ORBITA_STREAM_QUEUE||
-       s->status.phase==ORBITA_STREAM_SIGNALING||s->status.phase==ORBITA_STREAM_CONNECTING||
-       s->status.phase==ORBITA_STREAMING)return -1;
-    if(s->session||s->rtc)orbita_cloud_stream_stop(s);
-    s->next_keepalive_ms=0;s->next_ice_poll_ms=0;s->remote_candidate_count=0;
-    s->session=orbita_cloud_session_open();
-    if(!s->session){set_message(s,ORBITA_STREAM_FAILED,"No signed-in xCloud account credentials");return -1;}
-    if(orbita_cloud_session_play(s->session,title_id)!=0){
-        orbita_cloud_session_close(s->session);s->session=NULL;
-        set_message(s,ORBITA_STREAM_FAILED,"xCloud rejected session start");return -1;
+
+static void stream_state(void *user, xcw_state_t state) {
+    orbita_cloud_stream *s = (orbita_cloud_stream *)user;
+    if (!s || s->closing_rtc) return;
+    s->status.webrtc = state;
+
+    if (s->machine_initialized && !s->stop_requested) {
+        if (state == XCW_ICE_CONNECTED || state == XCW_DTLS_CONNECTED ||
+            state == XCW_CHANNELS_OPEN || state == XCW_STREAMING) {
+            xsm_rtc_report(&s->machine, s->rtc_generation, XSM_RTC_ICE_UP);
+        }
+        if (state == XCW_CHANNELS_OPEN || state == XCW_STREAMING)
+            xsm_rtc_report(&s->machine, s->rtc_generation, XSM_RTC_MEDIA_UP);
+
+        if ((state == XCW_FAILED || state == XCW_CLOSED) &&
+            !s->rtc_failure_reported) {
+            s->rtc_failure_reported = 1;
+            xsm_rtc_report(&s->machine, s->rtc_generation,
+                           s->video_seen ? XSM_RTC_DROPPED : XSM_RTC_DEAD);
+        }
     }
-    set_message(s,ORBITA_STREAM_STARTING,"Starting cloud session...");
-    s->next_state_poll_ms=now_ms();
-    s->local_ice_sent=0;s->answer_applied=0;s->remote_candidate_count=0;s->answer_received_ms=0;
-    free(s->answer);s->answer=NULL;
+
+    if (s->app_callbacks.on_state)
+        s->app_callbacks.on_state(s->app_callbacks.user, state);
+}
+
+static void stream_log(void *user, const char *line) {
+    orbita_cloud_stream *s = (orbita_cloud_stream *)user;
+    if (s && s->app_callbacks.on_log)
+        s->app_callbacks.on_log(s->app_callbacks.user, line);
+}
+
+static int start_peer_for_generation(orbita_cloud_stream *s, unsigned generation) {
+    orbita_webrtc_callbacks callbacks = {
+        stream_video, stream_state, stream_log, s
+    };
+    close_peer(s);
+    s->rtc = orbita_webrtc_open(s->audio, &callbacks, 2500);
+    if (!s->rtc) {
+        xsm_rtc_report(&s->machine, generation, XSM_RTC_DEAD);
+        set_status(s, ORBITA_STREAM_FAILED,
+                   "Não foi possível inicializar o WebRTC ARM64.");
+        return -1;
+    }
+
+    s->rtc_generation = generation;
+    s->answer_applied = 0;
+    s->video_seen = 0;
+    s->rtc_failure_reported = 0;
+    const char *offer = orbita_webrtc_create_offer(s->rtc);
+    if (!offer || !offer[0]) {
+        xsm_rtc_report(&s->machine, generation, XSM_RTC_DEAD);
+        set_status(s, ORBITA_STREAM_FAILED,
+                   "O WebRTC não conseguiu criar a oferta SDP.");
+        return -1;
+    }
+
+    xsm_rtc_set_offer(&s->machine, generation, offer);
+
+    int count = orbita_webrtc_local_candidate_count(s->rtc);
+    if (count > XSM_MAX_LOCAL) count = XSM_MAX_LOCAL;
+    for (int i = 0; i < count; ++i) {
+        const char *candidate = orbita_webrtc_local_candidate(s->rtc, i);
+        if (candidate && candidate[0])
+            xsm_rtc_add_local(&s->machine, generation, candidate);
+    }
     return 0;
 }
-void orbita_cloud_stream_step(orbita_cloud_stream *s) {
-    if(!s||!s->session||s->status.phase==ORBITA_STREAM_FAILED||s->status.phase==ORBITA_STREAM_STOPPED)return;
-    uint64_t now=now_ms();
-    if(s->status.phase==ORBITA_STREAM_STARTING||s->status.phase==ORBITA_STREAM_QUEUE){
-        if(now<s->next_state_poll_ms)return;
-        int rc=orbita_cloud_session_state(s->session,&s->status.cloud);
-        s->next_state_poll_ms=now+1000;
-        if(rc!=0){set_message(s,ORBITA_STREAM_FAILED,"Could not read xCloud session state");return;}
-        if(s->status.cloud.state==ORBITA_CLOUD_FAILED){
-            set_message(s,ORBITA_STREAM_FAILED,s->status.cloud.error[0]?s->status.cloud.error:"xCloud session failed");return;
-        }
-        if(s->status.cloud.state==ORBITA_CLOUD_WAITING){
-            set_message(s,ORBITA_STREAM_QUEUE,"Waiting in Xbox Cloud Gaming queue...");return;
-        }
-        if(s->status.cloud.state==ORBITA_CLOUD_READY||s->status.cloud.state==ORBITA_CLOUD_PROVISIONED){
-            if(orbita_cloud_session_connect(s->session)!=0){set_message(s,ORBITA_STREAM_FAILED,"xCloud connect authorization failed");return;}
-            orbita_webrtc_callbacks cb={stream_video,stream_state,stream_log,s};
-            s->rtc=orbita_webrtc_open(s->audio,&cb,2500);
-            if(!s->rtc){set_message(s,ORBITA_STREAM_FAILED,"Could not initialize ARM64 WebRTC receiver");return;}
-            const char *offer=orbita_webrtc_create_offer(s->rtc);
-            if(!offer||orbita_cloud_session_send_offer(s->session,offer)!=0){
-                set_message(s,ORBITA_STREAM_FAILED,"SDP offer exchange failed");return;
+
+static void pump_machine_to_peer(orbita_cloud_stream *s) {
+    if (!s->machine_initialized || s->stop_requested) return;
+
+    unsigned generation = xsm_rtc_gen(&s->machine);
+    int wants_offer = xsm_rtc_want_offer(&s->machine, NULL);
+
+    if (s->rtc && generation != s->rtc_generation) close_peer(s);
+    if (wants_offer && !s->rtc)
+        (void)start_peer_for_generation(s, generation);
+
+    if (!s->rtc) return;
+
+    /* xsm publishes the answer only after the original pre-SRD ICE bridge.
+       Take the initial remote candidates first, then apply the SDP answer. */
+    if (!s->answer_applied) {
+        char *answer = xsm_rtc_take_answer(&s->machine, s->rtc_generation);
+        if (answer) {
+            char remotes[XSM_MAX_REMOTE][XS_CAND_LEN];
+            int n = xsm_rtc_take_remote(&s->machine, s->rtc_generation,
+                                        remotes, XSM_MAX_REMOTE);
+            int failed = 0;
+            for (int i = 0; i < n; ++i) {
+                if (orbita_webrtc_add_remote_candidate(s->rtc, remotes[i]) != 0) {
+                    failed = 1;
+                    break;
+                }
             }
-            int n=orbita_webrtc_local_candidate_count(s->rtc);
-            const char *items[16];if(n>16)n=16;
-            for(int i=0;i<n;i++)items[i]=orbita_webrtc_local_candidate(s->rtc,i);
-            if(orbita_cloud_session_send_ice(s->session,items,n,orbita_webrtc_local_ufrag(s->rtc))!=0){
-                set_message(s,ORBITA_STREAM_FAILED,"Local ICE candidate exchange failed");return;
+            if (!failed && orbita_webrtc_set_answer(s->rtc, answer) == 0) {
+                s->answer_applied = 1;
+            } else {
+                xsm_rtc_report(&s->machine, s->rtc_generation, XSM_RTC_DEAD);
+                set_status(s, ORBITA_STREAM_FAILED,
+                           "Falha ao aplicar a resposta SDP/ICE do xCloud.");
             }
-            s->local_ice_sent=1;s->next_ice_poll_ms=now;
-            set_message(s,ORBITA_STREAM_SIGNALING,"Negotiating WebRTC with Xbox Cloud...");
+            free(answer);
         }
+    } else {
+        char remotes[XSM_MAX_REMOTE][XS_CAND_LEN];
+        int n = xsm_rtc_take_remote(&s->machine, s->rtc_generation,
+                                    remotes, XSM_MAX_REMOTE);
+        for (int i = 0; i < n; ++i) {
+            if (orbita_webrtc_add_remote_candidate(s->rtc, remotes[i]) != 0) {
+                xsm_rtc_report(&s->machine, s->rtc_generation, XSM_RTC_DEAD);
+                break;
+            }
+        }
+    }
+
+    orbita_webrtc_poll(s->rtc);
+}
+
+static void refresh_display_status(orbita_cloud_stream *s) {
+    char code[16] = {0}, message[160] = {0};
+    (void)xsm_snapshot(&s->machine, code, sizeof(code),
+                       message, sizeof(message));
+    if (s->stop_requested) {
+        if (atomic_load_explicit(&s->worker_done, memory_order_acquire))
+            set_status(s, ORBITA_STREAM_STOPPED,
+                       message[0] ? message : "Sessão encerrada.");
+        else
+            set_status(s, ORBITA_STREAM_STOPPED, "Encerrando sessão xCloud...");
         return;
     }
-    if(s->status.phase==ORBITA_STREAM_SIGNALING||s->status.phase==ORBITA_STREAM_CONNECTING||s->status.phase==ORBITA_STREAMING){
-        if(now>=s->next_ice_poll_ms){
-            char candidates[16][256];int n=orbita_cloud_session_poll_ice(s->session,candidates,16);
-            if(n<0){set_message(s,ORBITA_STREAM_FAILED,"Remote ICE exchange failed");return;}
-            for(int i=0;i<n;i++)if(orbita_webrtc_add_remote_candidate(s->rtc,candidates[i])!=0){
-                set_message(s,ORBITA_STREAM_FAILED,"Invalid remote ICE candidate");return;
-            }
-            s->remote_candidate_count+=n;
-            s->next_ice_poll_ms=now+200;
+    if (!strcmp(code, "ERROR")) set_status(s, ORBITA_STREAM_FAILED, message);
+    else if (!strcmp(code, "QUEUE")) set_status(s, ORBITA_STREAM_QUEUE, message);
+    else if (!strcmp(code, "STREAMING")) set_status(s, ORBITA_STREAMING, message);
+    else if (!strcmp(code, "IDLE")) set_status(s, ORBITA_STREAM_STOPPED, message);
+    else if (!strcmp(code, "RECONNECTING"))
+        set_status(s, ORBITA_STREAM_CONNECTING, message);
+    else if (s->status.webrtc >= XCW_CHECKING &&
+             s->status.webrtc < XCW_FAILED)
+        set_status(s, ORBITA_STREAM_CONNECTING, message);
+    else
+        set_status(s, ORBITA_STREAM_STARTING, message);
+}
+
+orbita_cloud_stream *orbita_cloud_stream_create(
+    orbita_audio_output *audio, const orbita_webrtc_callbacks *callbacks) {
+    orbita_cloud_stream *s = (orbita_cloud_stream *)calloc(1, sizeof(*s));
+    if (!s) return NULL;
+    s->audio = audio;
+    if (callbacks) s->app_callbacks = *callbacks;
+    s->status.phase = ORBITA_STREAM_IDLE;
+    s->status.webrtc = XCW_NEW;
+    s->status.cloud.queue_position = -1;
+    s->status.cloud.wait_seconds = -1;
+
+    xc_err_t error;
+    memset(&error, 0, sizeof(error));
+    if (https_init(&error) != HTTPS_OK) {
+        free(s);
+        return NULL;
+    }
+    return s;
+}
+
+int orbita_cloud_stream_start(orbita_cloud_stream *s, const char *title_id) {
+    if (!s || !title_id || !title_id[0]) return -1;
+
+    if (s->worker_started) {
+        if (!atomic_load_explicit(&s->worker_done, memory_order_acquire)) {
+            set_status(s, ORBITA_STREAM_FAILED,
+                       "A sessão anterior ainda está encerrando.");
+            return -1;
         }
-        if(!s->answer_applied){
-            char *answer=NULL;int rc=orbita_cloud_session_poll_answer(s->session,&answer);
-            if(rc==0){
-                s->answer=answer;
-                s->answer_received_ms=now;
-            } else if(rc<0){set_message(s,ORBITA_STREAM_FAILED,"Could not retrieve xCloud SDP answer");return;}
+        if (!s->worker_joined) {
+            (void)pthread_join(s->worker, NULL);
+            s->worker_joined = 1;
         }
-        /* xCloud's signaling bridge expects remote ICE candidates before SRD.
-           Wait for the first candidate, with the upstream 8-second fallback. */
-        if(!s->answer_applied && s->answer &&
-           (s->remote_candidate_count>0 || now-s->answer_received_ms>=8000)){
-            if(orbita_webrtc_set_answer(s->rtc,s->answer)!=0){
-                set_message(s,ORBITA_STREAM_FAILED,"WebRTC rejected xCloud SDP answer");return;
-            }
-            free(s->answer);s->answer=NULL;s->answer_applied=1;
-            set_message(s,ORBITA_STREAM_CONNECTING,"Waiting for ICE and DTLS...");
+        close_peer(s);
+        if (s->machine_initialized) {
+            xsm_free(&s->machine);
+            s->machine_initialized = 0;
         }
-        orbita_webrtc_poll(s->rtc);
-        if(now>=s->next_keepalive_ms){
-            if(orbita_cloud_session_keepalive(s->session)!=0){
-                set_message(s,ORBITA_STREAM_FAILED,"xCloud keepalive failed");return;
-            }
-            s->next_keepalive_ms=now+5000;
-        }
+        s->worker_started = 0;
+    }
+
+    char refresh[ORBITA_REFRESH_MAX];
+    memset(refresh, 0, sizeof(refresh));
+    int stored = xc_store_load(ORBITA_REFRESH_FILE, refresh, sizeof(refresh) - 1);
+    if (stored <= 0 || stored >= (int)sizeof(refresh) - 1) {
+        secure_zero(refresh, sizeof(refresh));
+        set_status(s, ORBITA_STREAM_FAILED,
+                   "Entre na conta Microsoft antes de iniciar um jogo.");
+        return -1;
+    }
+    refresh[stored] = '\0';
+    while (stored > 0 &&
+           (refresh[stored - 1] == '\r' || refresh[stored - 1] == '\n' ||
+            refresh[stored - 1] == ' ')) {
+        refresh[--stored] = '\0';
+    }
+    if (stored < 20) {
+        secure_zero(refresh, sizeof(refresh));
+        set_status(s, ORBITA_STREAM_FAILED,
+                   "Credencial Microsoft salva está inválida.");
+        return -1;
+    }
+
+    xsm_cfg_t config;
+    xsm_cfg_defaults(&config, title_id, title_id);
+    config.active_policy = XSM_ACTIVE_CANCEL;
+    config.waittime = 1;
+    config.net_live = 0; /* HTTP bloqueante na thread dedicada da sessão */
+    xsm_init(&s->machine, &config, refresh);
+    secure_zero(refresh, sizeof(refresh));
+    s->machine_initialized = 1;
+    s->stop_requested = 0;
+    s->status.webrtc = XCW_NEW;
+    s->status.cloud.queue_position = -1;
+    s->status.cloud.wait_seconds = -1;
+    set_status(s, ORBITA_STREAM_STARTING, "Iniciando ORBITA xCloud...");
+    atomic_store_explicit(&s->worker_done, 0, memory_order_release);
+
+    if (pthread_create(&s->worker, NULL, session_worker, s) != 0) {
+        xsm_free(&s->machine);
+        s->machine_initialized = 0;
+        set_status(s, ORBITA_STREAM_FAILED,
+                   "Não foi possível iniciar a thread da sessão xCloud.");
+        return -1;
+    }
+    s->worker_started = 1;
+    s->worker_joined = 0;
+    return 0;
+}
+
+void orbita_cloud_stream_step(orbita_cloud_stream *s) {
+    if (!s || !s->machine_initialized) return;
+    if (!s->stop_requested) pump_machine_to_peer(s);
+    refresh_display_status(s);
+
+    if (atomic_load_explicit(&s->worker_done, memory_order_acquire) &&
+        s->worker_started && !s->worker_joined) {
+        (void)pthread_join(s->worker, NULL);
+        s->worker_joined = 1;
+        close_peer(s);
+        refresh_display_status(s);
     }
 }
-void orbita_cloud_stream_set_gamepad(orbita_cloud_stream *s,const xcp_gamepad_t *pad) {
-    if(s&&s->rtc&&pad)orbita_webrtc_set_gamepad(s->rtc,pad);
+
+void orbita_cloud_stream_set_gamepad(orbita_cloud_stream *s,
+                                     const xcp_gamepad_t *pad) {
+    if (s && s->rtc && pad && !s->stop_requested)
+        orbita_webrtc_set_gamepad(s->rtc, pad);
 }
-void orbita_cloud_stream_get_status(orbita_cloud_stream *s,orbita_stream_status *out) {
-    if(s&&out)*out=s->status;
+
+void orbita_cloud_stream_get_status(orbita_cloud_stream *s,
+                                    orbita_stream_status *out) {
+    if (s && out) *out = s->status;
 }
+
 void orbita_cloud_stream_stop(orbita_cloud_stream *s) {
-    if(!s)return;
-    if(s->rtc){orbita_webrtc_close(s->rtc);s->rtc=NULL;}
-    if(s->session){orbita_cloud_session_stop(s->session);orbita_cloud_session_close(s->session);s->session=NULL;}
-    free(s->answer);s->answer=NULL;
-    set_message(s,ORBITA_STREAM_STOPPED,"Cloud session stopped");
+    if (!s) return;
+    if (s->machine_initialized && s->worker_started &&
+        !atomic_load_explicit(&s->worker_done, memory_order_acquire)) {
+        s->stop_requested = 1;
+        xsm_request_stop(&s->machine);
+        close_peer(s);
+        set_status(s, ORBITA_STREAM_STOPPED, "Encerrando sessão xCloud...");
+        return;
+    }
+    close_peer(s);
+    if (s->machine_initialized && s->worker_started && !s->worker_joined) {
+        (void)pthread_join(s->worker, NULL);
+        s->worker_joined = 1;
+    }
+    set_status(s, ORBITA_STREAM_STOPPED, "Sessão encerrada.");
 }
+
 void orbita_cloud_stream_destroy(orbita_cloud_stream *s) {
-    if(!s)return;orbita_cloud_stream_stop(s);free(s);
+    if (!s) return;
+    orbita_cloud_stream_stop(s);
+    if (s->worker_started && !s->worker_joined) {
+        (void)pthread_join(s->worker, NULL);
+        s->worker_joined = 1;
+    }
+    close_peer(s);
+    if (s->machine_initialized) xsm_free(&s->machine);
+    free(s);
 }
