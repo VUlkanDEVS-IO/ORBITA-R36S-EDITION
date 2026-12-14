@@ -22,6 +22,14 @@ int main(void) {
                       "SDL down must remain positive before Xbox serialization");
     failures += check(orbita_r36s_sdl_axis_to_gamepad(1000) == 0.0f,
                       "small stick noise must remain inside the deadzone");
+    failures += check(ORBITA_R36S_FN_JOYSTICK_BUTTON == 16,
+                      "R36S FN must use raw GO-Super joystick button 16");
+    failures += check(!orbita_r36s_is_nexus_pressed(0, 0),
+                      "Nexus must be released when Guide and FN are released");
+    failures += check(orbita_r36s_is_nexus_pressed(1, 0),
+                      "standard SDL Guide must map to Xbox Nexus");
+    failures += check(orbita_r36s_is_nexus_pressed(0, 1),
+                      "raw R36S FN button must map to Xbox Nexus");
 
     xcp_gamepad_t pad = {0};
     pad.left_y = orbita_r36s_sdl_axis_to_gamepad(-32768);
@@ -46,6 +54,6 @@ int main(void) {
                       "right stick down must serialize opposite to up");
 
     if (failures) return 1;
-    puts("R36S SDL-to-Xbox axis mapping PASS");
+    puts("R36S SDL axes and FN-to-Xbox-Nexus mapping PASS");
     return 0;
 }
