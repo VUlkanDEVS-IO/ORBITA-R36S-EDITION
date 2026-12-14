@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(orbita_r36s VERSION 0.6.0 LANGUAGES C)
+project(orbita_r36s VERSION 0.8.0 LANGUAGES C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 include(CTest)
@@ -30,9 +30,22 @@ target_include_directories(orbita-auth PUBLIC src/auth PRIVATE third_party/orbit
 target_link_libraries(orbita-auth PUBLIC PkgConfig::CURL Threads::Threads orbita-json orbita-linux-platform)
 target_compile_options(orbita-auth PRIVATE -Wall -Wextra -Wpedantic -O2)
 
-add_executable(orbita-r36s src/main.c src/runtime_log.c src/orbita_core.c src/catalog/catalog.c src/catalog/stb_image_impl.c)
-target_include_directories(orbita-r36s PRIVATE src/catalog)
-target_link_libraries(orbita-r36s PRIVATE PkgConfig::SDL2 orbita-portable orbita-linux-platform orbita-auth)
+add_executable(orbita-r36s
+  src/main.c
+  src/runtime_log.c
+  src/orbita_core.c
+  src/catalog/catalog.c
+  src/catalog/stb_image_impl.c
+  src/ui/original/xui_gfx.c
+  src/ui/original/xui_text.c
+  src/ui/original/xui_home.c
+  third_party/qrcodegen/qrcodegen.c)
+target_include_directories(orbita-r36s PRIVATE
+  src/catalog
+  src/ui/original
+  third_party/qrcodegen)
+target_link_libraries(orbita-r36s PRIVATE
+  PkgConfig::SDL2 orbita-portable orbita-linux-platform orbita-auth m)
 target_compile_options(orbita-r36s PRIVATE -Wall -Wextra -Wpedantic -O2)
 
 add_executable(DARKexec src/darkexec.c)
