@@ -20,8 +20,9 @@ const char *xsm_phase_name(xsm_phase_t p) {
 
 void xsm_cfg_defaults(xsm_cfg_t *c, const char *title_id, const char *name) {
     memset(c, 0, sizeof(*c));
+    snprintf(c->product_id, sizeof(c->product_id), "%s", title_id ? title_id : "");
     snprintf(c->title_id, sizeof(c->title_id), "%s", title_id ? title_id : "");
-    snprintf(c->name, sizeof(c->name), "%s", name && name[0] ? name : c->title_id);
+    snprintf(c->name, sizeof(c->name), "%s", name && name[0] ? name : c->product_id);
     c->active_policy = XSM_ACTIVE_CANCEL;
     c->max_attempts = 2;
     c->poll_ms = 1000;
@@ -335,6 +336,24 @@ static void st_auth(xsm_t *m) {
     }
     int r = xs_creds_login(&m->creds, &e);
     if (r != XS_OK) { login_fail(m, r, &e); return; }
+#ifndef ORBITA_TEST_EN
+    char resolved_title[48] = {0};
+    int use_f2p = 0;
+    unsigned title_flags = 0;
+    r = xs_resolve_title(&m->creds, m->cfg.product_id, resolved_title, sizeof(resolved_title),
+                         &use_f2p, &title_flags, &e);
+    if (r != XS_OK) {
+        char message[160];
+        snprintf(message, sizeof(message), "Jogo indisponivel para Cloud nesta conta: %.110s",
+                 e.msg[0] ? e.msg : "sem entitlement valido");
+        fail(m, message);
+        return;
+    }
+    snprintf(m->cfg.title_id, sizeof(m->cfg.title_id), "%s", resolved_title);
+    m->cfg.f2p = use_f2p;
+    xc_log("[cat] validated product=%.23s titleId=%.47s offering=%s flags=0x%x",
+           m->cfg.product_id, m->cfg.title_id, use_f2p ? "xgpuwebf2p" : "xgpuweb", title_flags);
+#endif
     m->attempt = 1;
     go(m, XSM_P_ACTIVE);
 }
