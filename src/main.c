@@ -54,6 +54,15 @@ static void stop_selected(void *user) {
 /* Durante uma sessão ativa, os botões pertencem ao jogo, não ao XUI.
    No R36S o B físico é mapeado para A do Xbox; antes, o XUI recebia o
    mesmo evento e interpretava B como "encerrar sessão". */
+static int read_sysfs_integer(const char *path) {
+    FILE *file=fopen(path,"r");
+    if(!file)return -1;
+    int value=-1;
+    if(fscanf(file,"%d",&value)!=1)value=-1;
+    fclose(file);
+    return value;
+}
+
 static int cloud_input_active(void) {
     if(!cloud_stream)return 0;
     orbita_stream_status st;
@@ -362,11 +371,14 @@ int main(int argc,char **argv) {
             double input_fps=(double)(vs.frames_in-perf_prev_frames_in)*scale;
             double upload_fps=(double)(video_uploads-perf_prev_uploads)*scale;
             double draw_fps=(double)(draw_count-perf_prev_draws)*scale;
-            orbita_log("PERF","phase=%d webrtc=%d decoder_hw=%d requested_profile=%s input_fps=%.1f decoded_fps=%.1f upload_fps=%.1f draw_fps=%.1f dropped_10s=%llu",
+            int cpu_temp_mc=read_sysfs_integer("/sys/class/thermal/thermal_zone0/temp");
+            int battery_pct=read_sysfs_integer("/sys/class/power_supply/battery/capacity");
+            orbita_log("PERF","phase=%d webrtc=%d decoder_hw=%d requested_profile=%s input_fps=%.1f decoded_fps=%.1f upload_fps=%.1f draw_fps=%.1f dropped_10s=%llu cpu_temp_mc=%d battery_pct=%d",
                        (int)ss.phase,(int)ss.webrtc,vs.hardware,
                        vs.hardware?"720p60":"360p30",input_fps,decoded_fps,
                        upload_fps,draw_fps,
-                       (unsigned long long)(vs.frames_dropped-perf_prev_frames_dropped));
+                       (unsigned long long)(vs.frames_dropped-perf_prev_frames_dropped),
+                       cpu_temp_mc,battery_pct);
             perf_prev_frames_in=vs.frames_in;
             perf_prev_frames_out=vs.frames_out;
             perf_prev_frames_dropped=vs.frames_dropped;
