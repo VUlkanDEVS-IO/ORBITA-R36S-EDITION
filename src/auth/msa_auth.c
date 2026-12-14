@@ -258,7 +258,6 @@ static int xbox_gssv_login(const char *xsts,const char *offering,char **gs_token
 }
 static void *auth_worker(void *unused) {
     (void)unused;
-    if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK){set_status(MSA_FAILED,NULL,"Falha ao iniciar HTTPS");return NULL;}
     set_status(MSA_REQUESTING,"Conectando à Microsoft...",NULL);
     char *refresh=NULL,*access=NULL,*new_refresh=NULL,*device=NULL,*user=NULL,*uri=NULL,*xsts=NULL;
     char hash[64]={0};int interval=5,expires=900;
@@ -325,7 +324,6 @@ static void *auth_worker(void *unused) {
 done:
     msa_auth_secure_free(&device);msa_auth_secure_free(&user);msa_auth_secure_free(&uri);msa_auth_secure_free(&access);
     msa_auth_secure_free(&refresh);msa_auth_secure_free(&new_refresh);msa_auth_secure_free(&xsts);
-    curl_global_cleanup();
     return NULL;
 }
 int msa_auth_start(void) {
