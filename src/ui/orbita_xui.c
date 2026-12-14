@@ -6,6 +6,7 @@
 #include "../catalog/catalog.h"
 #include "../xbox/xbox_services.h"
 #include "../session/cloud_stream.h"
+#include "../audio/audio_output.h"
 #include "xc_port.h"
 #include "stb_image.h"
 #include "qrcodegen.h"
@@ -92,19 +93,106 @@ static unsigned g_xbox_generation;
 static char g_notice[160];
 static int g_bottom_nav_active;
 static int g_bottom_nav_focus;
-static int g_settings_focus=7;
+static int g_settings_focus=9;
 static unsigned char g_stream_bitrate_index=1; /* 600/900/1200 kbps */
 static unsigned char g_stream_fps_index=1; /* 24/30 fps */
 static int g_store_category;
 static int g_store_index;
 static unsigned char g_theme_index;
+static unsigned char g_language_index;
+static unsigned char g_menu_sounds_enabled=1;
+static orbita_audio_output *g_ui_audio;
 static const char *const g_theme_names[]={"ORBITA SKY","XBOX GREEN","PURPLE","MINECRAFT"};
 static uint32_t ui_accent(void) {
     static const uint32_t colors[]={
-        XUI_RGB(56,182,255), XUI_RGB(16,124,16), XUI_RGB(160,104,220), XUI_RGB(91,156,58)
+        XUI_RGB(56,182,255), XUI_RGB(16,124,16), XUI_RGB(160,104,220), XUI_RGB(126,200,92)
     };
     return colors[g_theme_index<4?g_theme_index:0];
 }
+/* Keep the Minecraft preset visually distinct without expensive textures. */
+#undef XUI_C_BG
+#undef XUI_C_PANEL
+#undef XUI_C_BUTTON
+#define XUI_C_BG (g_theme_index==3?XUI_RGB(18,34,25):XUI_RGB(27,28,30))
+#define XUI_C_PANEL (g_theme_index==3?XUI_RGB(39,59,42):XUI_RGB(45,48,53))
+#define XUI_C_BUTTON (g_theme_index==3?XUI_RGB(65,83,49):XUI_RGB(59,62,68))
+
+typedef struct { const char *pt; const char *en; } ui_translation_t;
+static const ui_translation_t ui_translations[] = {
+ {"Destaques","Featured"},{"Populares na nuvem","Popular on Cloud"},{"Adicionados recentemente","Recently added"},
+ {"Entre na sua conta Microsoft","Sign in to your Microsoft account"},{"Escaneie o QR ou use o celular/computador para entrar.","Scan the QR code or use your phone/computer to sign in."},
+ {"O código expira automaticamente.","The code expires automatically."},{"Y:Cancelar","Y:Cancel"},{"Login cancelado","Sign-in cancelled"},
+ {"Não foi possível entrar","Could not sign in"},{"Verifique a internet e tente novamente.","Check your internet connection and try again."},
+ {"B:Tentar novamente","B:Try again"},{"Conectando à Microsoft","Connecting to Microsoft"},{"Preparando a autenticação segura da sua conta.","Preparing secure account authentication."},
+ {"Aguarde a geração do código de acesso.","Waiting for the sign-in code."},
+ {"Pesquisar jogos","Search games"},{"Catalogo Cloud","Cloud catalog"},{"Perfil Microsoft","Microsoft profile"},{"Amigos Xbox","Xbox friends"},
+ {"XP e conquistas","XP & achievements"},{"Personalizacao","Personalization"},{"Favoritos","Favorites"},{"Recentes","Recent"},
+ {"Meus Jogos","My Games"},{"Catálogo Xbox","Xbox catalog"},{"Novidades","What's New"},{"Rewards","Rewards"},{"Suporte","Support"},
+ {"Painel principal","Dashboard"},{"Biblioteca, conta Xbox e catalogo Cloud.","Library, Xbox account and Cloud catalog."},
+ {"A: Abrir   B: Voltar   Direcional: navegar","A: Open   B: Back   D-pad: Navigate"},
+ {"ESPACO","SPACE"},{"APAGAR","DELETE"},{"LIMPAR","CLEAR"},{"BUSCAR","SEARCH"},
+ {"Digite o nome do jogo...","Enter a game name..."},{"Resultados selecionados","Selected results"},
+ {"Nenhum jogo encontrado. Limpe a busca ou atualize o catalogo.","No games found. Clear the search or refresh the catalog."},
+ {"Esq/Dir: selecionar  A: detalhes  B: menu","Left/Right: Select  A: Details  B: Menu"},
+ {"Direcional: escolher  B: digitar  Y: resultados","D-pad: Choose  B: Type  Y: Results"},
+ {"Dados reais da conta Xbox autenticada.","Real data from the signed-in Xbox account."},
+ {"Conta Microsoft desconectada","Microsoft account disconnected"},{"Consultando perfil Xbox...","Loading Xbox profile..."},
+ {"A consulta roda em segundo plano; a interface continua navegavel.","This runs in the background; the interface remains responsive."},
+ {"Perfil Xbox indisponivel","Xbox profile unavailable"},{"O servico nao retornou os dados do perfil.","The service did not return profile data."},
+ {"GAMERTAG","GAMERTAG"},{"NOME DE EXIBICAO","DISPLAY NAME"},{"GAMERSCORE","GAMERSCORE"},{"Nao informado","Not provided"},
+ {"Carregando pessoas Xbox...","Loading Xbox people..."},{"Lista de amigos indisponivel","Friends list unavailable"},
+ {"A Microsoft nao retornou a lista de pessoas.","Microsoft did not return a people list."},{"Nenhum amigo retornado","No friends returned"},
+ {"Sua presenca propria continua sendo consultada independentemente da lista.","Your own presence is checked independently of the friends list."},
+ {"Indisponivel","Unavailable"},{"online","online"},{"Convites pelo overlay oficial Xbox durante o streaming. X: atualizar","Invites use the official Xbox overlay during streaming. X: Refresh"},
+ {"Presenca indisponivel; privacidade da conta pode ocultar o status.","Presence unavailable; account privacy may hide status."},
+ {"Consultando conquistas...","Loading achievements..."},{"Conquistas indisponiveis","Achievements unavailable"},
+ {"O servico Xbox Achievements nao retornou dados.","Xbox Achievements returned no data."},
+ {"Nenhuma conquista desbloqueada retornada","No unlocked achievements returned"},
+ {"GAMERSCORE OFICIAL","OFFICIAL GAMERSCORE"},
+ {"B fisico = A Xbox: confirmar e iniciar jogo","Physical B = Xbox A: confirm and launch game"},
+ {"A fisico = B Xbox: voltar","Physical A = Xbox B: back"},
+ {"START = Menu | SELECT = Opcoes | FN = Guia Xbox","START = Menu | SELECT = Options | FN = Xbox Guide"},
+ {"Analogo esquerdo/direito e gatilhos enviados ao jogo","Left/right sticks and triggers are sent to the game"},
+ {"X/Y: sem acao nos menus; X/Y Xbox durante o jogo","X/Y: no menu action; Xbox X/Y during gameplay"},
+ {"Tela R36S 640 x 480 | video Cloud 640 x 360","R36S screen 640 x 480 | Cloud video 640 x 360"},
+ {"Perfil grafico","Graphics profile"},{"Tema do painel","Dashboard theme"},
+ {"Suporte ORBITA","ORBITA Support"},{"Canal de contato do projeto.","Project contact channel."},
+ {"PRECISA DE AJUDA?","NEED HELP?"},{"Fale com a equipe ORBITA","Contact the ORBITA team"},{"SUPORTE POR E-MAIL","EMAIL SUPPORT"},
+ {"Ao entrar em contato, informe o modelo do aparelho, a versao do ArkOS e descreva o problema. Nunca envie sua senha ou tokens da conta Microsoft.","When contacting support, include your device model, ArkOS version and a description of the issue. Never send your password or Microsoft account tokens."},
+ {"Microsoft Rewards","Microsoft Rewards"},{"Consulte seus pontos e resgate premios no painel oficial.","Check your points and redeem rewards on the official dashboard."},
+ {"Falha ao gerar QR Code.","Could not generate QR code."},{"PAINEL OFICIAL MICROSOFT","OFFICIAL MICROSOFT DASHBOARD"},
+ {"1. Escaneie o QR Code com o celular. 2. Entre na mesma conta Microsoft usada no Xbox. 3. Confira seus pontos e escolha os premios disponiveis para resgate.","1. Scan the QR code with your phone. 2. Sign in with the same Microsoft account used on Xbox. 3. Check your points and available rewards."},
+ {"O ORBITA nao consulta saldo nem realiza resgates. As informacoes e transacoes ficam no site oficial.","ORBITA does not read your balance or redeem rewards. All information and transactions remain on the official site."},
+ {"Destaques e lancamentos do Xbox Cloud Gaming.","Xbox Cloud Gaming highlights and releases."},{"DESTAQUE","FEATURED"},
+ {"Em Breve no Cloud Gaming","Coming soon to Cloud Gaming"},
+ {"Disponibilidade no Xbox Cloud depende do catalogo e da regiao. A ficha so abre se o catalogo local retornar o titulo.","Xbox Cloud availability depends on the catalog and region. The game page opens only if the local catalog returns the title."},
+ {"A: abrir ficha do catalogo","A: Open catalog page"},{"Ficha ainda nao retornada pelo catalogo local.","The local catalog has not returned this game yet."},
+ {"POPULARES","POPULAR"},{"ADICIONADOS RECENTEMENTE","RECENTLY ADDED"},
+ {"Atualizando catalogo...","Refreshing catalog..."},{"Nenhum jogo nesta secao","No games in this section"},
+ {"Obter jogo","Get game"},{"Abra a pagina oficial da Xbox Store pelo QR Code.","Open the official Xbox Store page using the QR code."},
+ {"Microsoft Store","Microsoft Store"},{"B: voltar aos detalhes do jogo","B: Back to game details"},
+ {"Configuracoes salvas. Aplicadas no proximo jogo.","Settings saved. Applied to the next game."},
+ {"Atualizando catalogo e capas...","Refreshing catalog and covers..."},{"Atualizando perfil, amigos e presenca Xbox...","Refreshing Xbox profile, friends and presence..."},
+ {"Voltando ao ORBITA","Returning to ORBITA"}
+};
+static const char *ui_tr(const char *src) {
+    if(!src || g_language_index==0)return src;
+    for(size_t i=0;i<sizeof(ui_translations)/sizeof(ui_translations[0]);i++)
+        if(strcmp(src,ui_translations[i].pt)==0)return ui_translations[i].en;
+    return src;
+}
+static int ui_draw_text(xui_canvas_t *c,int f,int x,int y,uint32_t col,const char *s,int letter,int max_w) {
+    return xui_text(c,f,x,y,col,ui_tr(s),letter,max_w);
+}
+static void ui_draw_center(xui_canvas_t *c,int f,int x,int w,int y,uint32_t col,const char *s,int letter) {
+    xui_text_center(c,f,x,w,y,col,ui_tr(s),letter);
+}
+static int ui_draw_wrap(xui_canvas_t *c,int f,int x,int y,int w,int line_h,int max_lines,int align,uint32_t col,const char *s) {
+    return xui_text_wrap(c,f,x,y,w,line_h,max_lines,align,col,ui_tr(s));
+}
+#define xui_text ui_draw_text
+#define xui_text_center ui_draw_center
+#define xui_text_wrap ui_draw_wrap
 
 enum { ROW_FEATURED=0, ROW_POPULAR=1, ROW_NEW=2 };
 static const char *const g_featured_terms[]={"Fortnite","Stumble Guys"};
