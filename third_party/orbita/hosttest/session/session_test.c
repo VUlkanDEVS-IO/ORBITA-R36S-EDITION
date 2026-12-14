@@ -567,8 +567,8 @@ static void test_queue(void) {
     xsm_init(&m, &cfg, NULL);
     xsm_phase_t p = run(&m, &s, 120000);
     CHECK(p == XSM_P_DONE, "fase final %s", xsm_phase_name(p));
-    CHECK(has_line("STATE\tQUEUE\tNa fila: ~10 min"), "fila com ETA do /v1/waittime");
-    CHECK(has_line("STATE\tQUEUE\tNa fila: posicao 3, <1 min"), "fila com posicao do /state");
+    CHECK(has_line("STATE\tQUEUE\tNa fila do xCloud há 0 s · estimativa ~10 min. Aguarde, o jogo abre sozinho."), "fila com ETA do /v1/waittime");
+    CHECK(has_line("STATE\tQUEUE\tNa fila do xCloud há 4 s · posição 3 · estimativa ~10 min. Aguarde, o jogo abre sozinho."), "fila com posicao do /state");
     CHECK(s.n_wait == 1, "waittime 1x em 4s (a cada 30s): %d", s.n_wait);
     const mock_req_t *q = find_req("GET", "/v1/waittime/", 0);
     CHECK(q && !strcmp(q->path, "/v1/waittime/" TITLE), "path do waittime");
