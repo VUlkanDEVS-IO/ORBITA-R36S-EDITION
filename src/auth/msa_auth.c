@@ -114,18 +114,30 @@ static int request_device(char **device,char **user,char **uri,int *interval,int
     *device=*user=*uri=NULL;
     char *id=form_encode(client_id()),*scope=form_encode(MSA_SCOPE);
     if(!id||!scope){free(id);free(scope);return -1;}
-    size_t n=strlen(id)+strlen(scope)+16;char *body=malloc(n);
+    /* Include the complete form prefix and the trailing NUL byte. */
+    size_t n=strlen(id)+strlen(scope)+sizeof("client_id=&scope=");
+    char *body=malloc(n);
     if(!body){free(id);free(scope);return -1;}
-    snprintf(body,n,"client_id=%s&scope=%s",id,scope);free(id);free(scope);
+    int written=snprintf(body,n,"client_id=%s&scope=%s",id,scope);
+    free(id);free(scope);
+    if(written<0||(size_t)written>=n){free(body);return -1;}
     char *resp=NULL;long code=0;
     int rc=https_post("https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode","application/x-www-form-urlencoded",body,&resp,&code);
-    secure_free(&body);if(rc||code<200||code>=300){free(resp);return -1;}
-    cJSON *j=cJSON_Parse(resp);free(resp);if(!j)return -1;
+    secure_free(&body);
+    if(rc||code<200||code>=300){
+        xc_log("[auth] device-code request failed: curl=%d HTTP=%ld",(int)rc,code);
+        free(resp);return -1;
+    }
+    cJSON *j=cJSON_Parse(resp);free(resp);
+    if(!j){xc_log("[auth] device-code response was not valid JSON");return -1;}
     const char *d=jstr(j,"device_code"),*u=jstr(j,"user_code"),*v=jstr(j,"verification_uri");
     if(d&&u&&v){*device=strdup(d);*user=strdup(u);*uri=strdup(v);}
     *interval=jint(j,"interval",5);*expires=jint(j,"expires_in",900);
     cJSON_Delete(j);
-    if(!*device||!*user||!*uri){secure_free(device);free(*user);*user=NULL;free(*uri);*uri=NULL;return -1;}
+    if(!*device||!*user||!*uri){
+        xc_log("[auth] device-code response is missing required fields");
+        secure_free(device);free(*user);*user=NULL;free(*uri);*uri=NULL;return -1;
+    }
     if(*interval<1)*interval=5;if(*interval>30)*interval=30;
     return 0;
 }
