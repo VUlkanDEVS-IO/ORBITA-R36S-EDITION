@@ -413,7 +413,6 @@ int orbita_xui_init(SDL_Renderer *renderer) {
     g_home.version="v2.0 DEV";
     /* XUI accepts only short A/B/X/Y/Start hints and overlaps long legacy
        labels. Keep the home hint compact; the real navigation is in the hub. */
-    g_home.hint=g_language_index?"A:Details|B:Back":"A:Detalhes|B:Voltar";
     unsigned char saved_theme=0;
     if(xc_store_load("ui/theme.dat",&saved_theme,sizeof(saved_theme))==1 && saved_theme<4)
         g_theme_index=saved_theme;
@@ -421,6 +420,7 @@ int orbita_xui_init(SDL_Renderer *renderer) {
     if(g_language_index>1)g_language_index=0;
     (void)xc_store_load("ui/menu-sounds.dat",&g_menu_sounds_enabled,sizeof(g_menu_sounds_enabled));
     if(g_menu_sounds_enabled>1)g_menu_sounds_enabled=1;
+    g_home.hint=g_language_index?"A:Details|B:Back":"A:Detalhes|B:Voltar";
     (void)xc_store_load("stream/bitrate.dat",&g_stream_bitrate_index,sizeof(g_stream_bitrate_index));
     (void)xc_store_load("stream/fps.dat",&g_stream_fps_index,sizeof(g_stream_fps_index));
     /* bitrate.dat is retained as the profile index for backward compatibility. */
