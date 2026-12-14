@@ -310,7 +310,7 @@ int orbita_xui_init(SDL_Renderer *renderer) {
     SDL_SetTextureBlendMode(g_texture,SDL_BLENDMODE_NONE);
     memset(&g_home,0,sizeof(g_home));
     g_home.version="v1.0 RC1";
-    g_home.hint="START:Menu|FN:Guia|SELECT:Opcoes|B:Confirmar/Jogar|A:Voltar|Baixo:Abas";
+    g_home.hint="START:Menu|FN:Guia|SELECT:Opcoes|A:Confirmar/Jogar|B:Voltar|Baixo:Abas";
     unsigned char saved_theme=0;
     if(xc_store_load("ui/theme.dat",&saved_theme,sizeof(saved_theme))==1 && saved_theme<3)
         g_theme_index=saved_theme;
@@ -897,8 +897,20 @@ static void show_notice(const char *s) {
 }
 static void hub_play_game(const oc_game_t *game) {
     if(!game)return;
-    if(!game->is_cloud) {
-        show_notice("Este titulo esta marcado como somente Console; nao pode iniciar no xCloud.");
+    xbs_cloud_game_t account_game;
+    xbs_status_t account_status;
+    memset(&account_game,0,sizeof(account_game));
+    memset(&account_status,0,sizeof(account_status));
+    int account_entitled = xbox_services_cloud_game_find(game->product,&account_game) &&
+        (account_game.flags & XBS_GAME_CLOUD) && account_game.title_id[0];
+    xbox_services_get_status(&account_status);
+    if(!game->is_cloud && !account_entitled) {
+        show_notice("Este titulo e somente Console ou nao tem permissao Cloud nesta conta.");
+        g_hub_dirty=1;
+        return;
+    }
+    if(account_status.cloud_library_ok && !account_entitled) {
+        show_notice("Jogo nao liberado para Cloud nesta conta (compra, Game Pass ou F2P).");
         g_hub_dirty=1;
         return;
     }
@@ -943,7 +955,30 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 /* SELECT físico abre opções/configurações. */
                 hub_set_page(HUB_SETTINGS);break;
             case SDL_CONTROLLER_BUTTON_A:
-                /* A físico = voltar: nunca confirma nem inicia jogos. */
+                if(g_hub_page==HUB_MENU) {
+                    if(g_menu_focus<6)hub_set_page(HUB_SEARCH+g_menu_focus);
+                    else if(g_menu_focus==6)hub_set_page(HUB_FAVORITES);
+                    else if(g_menu_focus==7)hub_set_page(HUB_RECENT);
+                    else hub_set_page(HUB_MY_GAMES);
+                } else if(g_hub_page==HUB_SEARCH) {
+                    if(!g_search_focus)hub_search_activate_key();
+                    else {
+                        oc_game_t game;
+                        if(oc_search_get(g_search_query,g_search_result,&game))hub_play_game(&game);
+                    }
+                } else if(g_hub_page==HUB_STORE) {
+                    oc_game_t game;
+                    if(store_get(g_store_index,&game))hub_play_game(&game);
+                } else if(g_hub_page==HUB_SETTINGS) {
+                    if(g_settings_focus==6)show_notice("Cor de destaque salva.");
+                    else {oc_refresh_async();show_notice("Atualizando catalogo e capas...");}
+                    g_hub_dirty=1;
+                } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT||g_hub_page==HUB_MY_GAMES) {
+                    oc_game_t game;
+                    if(hub_library_get(g_library_index,&game))hub_play_game(&game);
+                }
+                break;
+            case SDL_CONTROLLER_BUTTON_B:
                 if(g_hub_page==HUB_MENU)hub_set_page(HUB_HOME);
                 else hub_set_page(HUB_MENU);
                 break;
@@ -1053,10 +1088,10 @@ void orbita_xui_button(SDL_GameControllerButton button) {
             g_focus_row=ROW_COUNT-1;
             g_focus_col=0;
             g_home.row=g_focus_row;g_home.col=g_focus_col;
-        } else if(button==SDL_CONTROLLER_BUTTON_B) {
+        } else if(button==SDL_CONTROLLER_BUTTON_A) {
             static const int pages[]={HUB_HOME,HUB_SEARCH,HUB_STORE,HUB_ACHIEVEMENTS,HUB_PROFILE,HUB_FRIENDS,HUB_SETTINGS};
             hub_set_page(pages[g_bottom_nav_focus]);
-        } else if(button==SDL_CONTROLLER_BUTTON_A) {
+        } else if(button==SDL_CONTROLLER_BUTTON_B) {
             g_bottom_nav_active=0;
         }
         xui_view_invalidate(g_view);
@@ -1074,7 +1109,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
             if(g_focus_col>0){g_focus_col--;changed=1;}break;
         case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
             if(g_focus_row<g_home.nrows && g_focus_col+1<g_row_count[g_focus_row]){g_focus_col++;changed=1;}break;
-        case SDL_CONTROLLER_BUTTON_B: {
+        case SDL_CONTROLLER_BUTTON_A: {
             oc_game_t game;
             if(current_game(&game)) {
                 hub_play_game(&game);
@@ -1086,8 +1121,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
         case SDL_CONTROLLER_BUTTON_Y:
             /* X e Y ficam sem acao conforme o mapeamento solicitado. */
             break;
-        case SDL_CONTROLLER_BUTTON_A:
-            /* A físico = voltar/sair da sessão; não é botão de jogar. */
+        case SDL_CONTROLLER_BUTTON_B:
             if(g_stop_callback)g_stop_callback(g_stream_user);
             orbita_xui_video_stop();
             show_notice("Voltando ao ORBITA");
@@ -1112,8 +1146,8 @@ void orbita_xui_key(SDL_Keycode key) {
         case SDLK_DOWN:orbita_xui_button(SDL_CONTROLLER_BUTTON_DPAD_DOWN);break;
         case SDLK_LEFT:orbita_xui_button(SDL_CONTROLLER_BUTTON_DPAD_LEFT);break;
         case SDLK_RIGHT:orbita_xui_button(SDL_CONTROLLER_BUTTON_DPAD_RIGHT);break;
-        case SDLK_RETURN:case SDLK_SPACE:orbita_xui_button(SDL_CONTROLLER_BUTTON_B);break;
-        case SDLK_ESCAPE:orbita_xui_button(SDL_CONTROLLER_BUTTON_A);break;
+        case SDLK_RETURN:case SDLK_SPACE:orbita_xui_button(SDL_CONTROLLER_BUTTON_A);break;
+        case SDLK_ESCAPE:orbita_xui_button(SDL_CONTROLLER_BUTTON_B);break;
         case SDLK_BACKSPACE:if(g_hub_page==HUB_SEARCH)hub_search_backspace();break;
         default:break;
     }
