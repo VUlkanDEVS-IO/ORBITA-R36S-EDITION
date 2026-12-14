@@ -217,7 +217,7 @@ int main(int argc,char **argv) {
     if (https_init(&https_error) != HTTPS_OK)
         orbita_log("FATAL","libcurl initialization failed: %s", https_error.msg);
     SDL_LogSetAllPriority(SDL_LOG_PRIORITY_INFO);
-    orbita_log("BOOT","ORBITA R36S 1.0.0-rc4 - Cloud catalog and controller");
+    orbita_log("BOOT","ORBITA R36S 1.3.0 - RK3326 video pipeline");
 
     orbita_r36s_hw_info hw;
     orbita_r36s_hw_probe(&hw);
@@ -239,11 +239,11 @@ int main(int argc,char **argv) {
     SDL_GameControllerEventState(SDL_ENABLE);
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"1");
 
-    SDL_Window *window=SDL_CreateWindow("ORBITA R36S - 1.0.0 RC4",
+    SDL_Window *window=SDL_CreateWindow("ORBITA R36S - 1.3.0",
         SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,640,480,SDL_WINDOW_FULLSCREEN);
     if (!window) {
         orbita_log("WARN","fullscreen window failed: %s",SDL_GetError());
-        window=SDL_CreateWindow("ORBITA R36S - 1.0.0 RC4",
+        window=SDL_CreateWindow("ORBITA R36S - 1.3.0",
             SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,640,480,0);
     }
     if (!window) {
@@ -303,19 +303,15 @@ int main(int argc,char **argv) {
     orbita_webrtc_callbacks stream_callbacks={on_cloud_video,on_cloud_state,on_cloud_log,NULL};
     cloud_stream=orbita_cloud_stream_create(audio,&stream_callbacks);
     if(cloud_stream) {
-        /* The RK3326 software fallback is deliberately capped lower to avoid
-           holding all CPU cores at high load and draining the handheld battery.
-           The hardware path keeps the 720p60 target and can adapt bitrate. */
-        int width=decoder_status.hardware?1280:640;
-        int height=decoder_status.hardware?720:360;
-        int fps=decoder_status.hardware?60:30;
-        int bitrate=decoder_status.hardware?2000:900;
-        const char *alias=decoder_status.hardware?"720":"360";
-        if(orbita_cloud_stream_set_video_profile(cloud_stream,width,height,fps,bitrate,alias)==0)
-            orbita_log("PROFILE","decoder=%s request=%dx%d@%dfps start_bitrate=%dkbps",
-                       decoder_status.hardware?"hardware":"software",width,height,fps,bitrate);
+        /* R36S baseline: do not trust device-node/MPP initialization as proof
+           of sustained real-time decode. Start at 640x360@30 and only raise
+           quality after measured device-side decode/render headroom exists. */
+        const int width=640, height=360, fps=30, bitrate=900;
+        if(orbita_cloud_stream_set_video_profile(cloud_stream,width,height,fps,bitrate,"360")==0)
+            orbita_log("PROFILE","R36S-safe request=%dx%d@%dfps start_bitrate=%dkbps; adaptive upgrade disabled pending validation",
+                       width,height,fps,bitrate);
         else
-            orbita_log("PROFILE","custom stream profile rejected; safe default retained");
+            orbita_log("PROFILE","safe 640x360@30 profile rejected; coordinator defaults retained");
     }
     orbita_xui_set_stream_callbacks(play_selected,stop_selected,NULL);
     if(!cloud_stream)orbita_log("CLOUD","could not initialize cloud stream coordinator");
@@ -334,6 +330,8 @@ int main(int argc,char **argv) {
     uint64_t perf_prev_uploads=0;
     uint64_t draw_count=0;
     uint64_t perf_prev_draws=0;
+    uint64_t perf_prev_video_bytes=0;
+    unsigned audio_underruns_prev=0, audio_dropped_prev=0;
     int running=1;
     while(running) {
         SDL_Event event;
@@ -349,6 +347,8 @@ int main(int argc,char **argv) {
         oc_poll();
         if(cloud_stream){
             orbita_cloud_stream_step(cloud_stream);
+            if(video_decoder && orbita_h264_decoder_take_keyframe_request(video_decoder))
+                orbita_cloud_stream_request_keyframe(cloud_stream);
             orbita_stream_status ss;orbita_cloud_stream_get_status(cloud_stream,&ss);
             orbita_xui_stream_status(ss.message);
             if(ss.phase==ORBITA_STREAM_FAILED)orbita_xui_video_stop();
@@ -374,17 +374,32 @@ int main(int argc,char **argv) {
             double draw_fps=(double)(draw_count-perf_prev_draws)*scale;
             int cpu_temp_mc=read_sysfs_integer("/sys/class/thermal/thermal_zone0/temp");
             int battery_pct=read_sysfs_integer("/sys/class/power_supply/battery/capacity");
-            orbita_log("PERF","phase=%d webrtc=%d decoder_hw=%d requested_profile=%s au_fps=%.1f decoded_fps=%.1f upload_fps=%.1f draw_fps=%.1f dropped_10s=%llu cpu_temp_mc=%d battery_pct=%d",
-                       (int)ss.phase,(int)ss.webrtc,vs.hardware,
-                       video_decoder?(vs.hardware?"720p60":"360p30"):"unavailable",au_fps,decoded_fps,
-                       upload_fps,draw_fps,
+            unsigned audio_underruns=0, audio_dropped=0;
+            if(audio)orbita_audio_get_stats(audio,&audio_underruns,&audio_dropped);
+            uint64_t rx_bytes_delta=ss.media.video_bytes>=perf_prev_video_bytes
+                ? ss.media.video_bytes-perf_prev_video_bytes : ss.media.video_bytes;
+            double rx_kbps=elapsed_ms?(double)rx_bytes_delta*8.0/(double)elapsed_ms:0.0;
+            orbita_log("PERF","phase=%d webrtc=%d hw_decode_validated=%d profile=640x360@30 rx_kbps=%.0f rtp_packets=%u video_aus=%u idr=%u lost=%u/%u jitter_drop=%u jitter_resync=%u jitter_late=%u pool_full=%u nacks=%u wait_idr=%u adaptive_kbps=%u au_fps=%.1f decoded_fps=%.1f upload_fps=%.1f draw_fps=%.1f queue=%u/%u queue_bytes=%llu queue_overflows=%u decode_last_ms=%.2f decode_max_ms=%.2f dropped_10s=%llu audio_underruns=%u audio_dropped=%u temp_mc=%d battery_pct=%d",
+                       (int)ss.phase,(int)ss.webrtc,vs.hardware,rx_kbps,
+                       ss.media.rtp_packets,ss.media.aus,ss.media.idrs,
+                       ss.media.rtp_lost,ss.media.rtp_expected,
+                       ss.media.jit_dropped,ss.media.jit_resyncs,ss.media.jit_late,
+                       ss.media.jit_pool_full,ss.media.nacks_sent,ss.media.waiting_keyframe,
+                       ss.media.adaptive_video_kbps,au_fps,decoded_fps,upload_fps,draw_fps,
+                       vs.queue_depth,vs.queue_high_water,(unsigned long long)vs.queue_bytes,
+                       vs.queue_overflows,(double)vs.decode_last_us/1000.0,
+                       (double)vs.decode_max_us/1000.0,
                        (unsigned long long)(vs.frames_dropped-perf_prev_frames_dropped),
+                       audio_underruns-audio_underruns_prev,audio_dropped-audio_dropped_prev,
                        cpu_temp_mc,battery_pct);
             perf_prev_frames_in=vs.frames_in;
             perf_prev_frames_out=vs.frames_out;
             perf_prev_frames_dropped=vs.frames_dropped;
             perf_prev_uploads=video_uploads;
             perf_prev_draws=draw_count;
+            perf_prev_video_bytes=ss.media.video_bytes;
+            audio_underruns_prev=audio_underruns;
+            audio_dropped_prev=audio_dropped;
             perf_last_log=now;
         }
         Uint32 draw_interval=cloud_input_active()?16u:33u;
