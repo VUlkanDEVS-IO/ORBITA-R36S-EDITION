@@ -71,6 +71,7 @@ add_executable(orbita-r36s
   third_party/qrcodegen/qrcodegen.c)
 target_include_directories(orbita-r36s PRIVATE
   src/catalog
+  src/video
   src/ui
   src/ui/original
   third_party/qrcodegen
