@@ -19,7 +19,7 @@ fail() {
     exit 1
 }
 
-log "Inicializando ORBITA R36S 1.0.0-rc1"
+log "Inicializando ORBITA R36S 1.0.0-rc2"
 [ -d "$APP_DIR" ] || fail "Pasta orbita nao encontrada ao lado de orbita.sh."
 [ -r "$APP_DIR" ] || fail "Sem permissao de leitura na pasta orbita."
 ARCH="$(uname -m 2>/dev/null || printf unknown)"
