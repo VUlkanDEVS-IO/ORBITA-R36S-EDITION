@@ -7,9 +7,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <stdint.h>
-#include <time.h>
-#include <unistd.h>
 
 #define CLOUD_BODY_MAX (256u*1024u)
 #define MSA_CLIENT_ID "1f907974-e22b-4810-a9de-d9647380c97e"
@@ -83,30 +80,6 @@ static const char *jstr(const cJSON *j,const char *key) {
     const cJSON *v=cJSON_GetObjectItemCaseSensitive(j,key);
     return cJSON_IsString(v)?v->valuestring:NULL;
 }
-static int make_ms_cv(char *out,size_t cap) {
-    static const char b64[]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    unsigned char raw[16]={0};
-    FILE *random=fopen("/dev/urandom","rb");
-    size_t got=random?fread(raw,1,sizeof(raw),random):0;
-    if(random)fclose(random);
-    if(got!=sizeof(raw)) {
-        struct timespec ts;clock_gettime(CLOCK_REALTIME,&ts);
-        uint64_t seed=(uint64_t)ts.tv_sec^((uint64_t)ts.tv_nsec<<17)^(uint64_t)getpid();
-        for(size_t i=0;i<sizeof(raw);i++){seed^=seed<<13;seed^=seed>>7;seed^=seed<<17;raw[i]=(unsigned char)seed;}
-    }
-    char encoded[25];size_t j=0;
-    for(size_t i=0;i<sizeof(raw);i+=3) {
-        uint32_t v=(uint32_t)raw[i]<<16;
-        if(i+1<sizeof(raw))v|=(uint32_t)raw[i+1]<<8;
-        if(i+2<sizeof(raw))v|=raw[i+2];
-        encoded[j++]=b64[(v>>18)&63];encoded[j++]=b64[(v>>12)&63];
-        encoded[j++]=(i+1<sizeof(raw))?b64[(v>>6)&63]:'=';
-        encoded[j++]=(i+2<sizeof(raw))?b64[v&63]:'=';
-    }
-    encoded[j]=0;
-    int n=snprintf(out,cap,"MS-CV: %s.0",encoded);
-    return n>0&&(size_t)n<cap?0:-1;
-}
 static int is_2xx(long status){return status>=200&&status<300;}
 static int gssv_request(orbita_cloud_session *s,const char *method,const char *path,
                         const char *body,char **response,long *status) {
@@ -116,10 +89,7 @@ static int gssv_request(orbita_cloud_session *s,const char *method,const char *p
     struct curl_slist *h=NULL;
     h=curl_slist_append(h,"Accept: application/json");
     h=curl_slist_append(h,"Content-Type: application/json");
-    h=curl_slist_append(h,"Cache-Control: no-store, must-revalidate, no-cache");
     h=curl_slist_append(h,"X-Gssv-Client: XboxComBrowser");
-    char ms_cv[64];
-    if(make_ms_cv(ms_cv,sizeof(ms_cv))==0)h=curl_slist_append(h,ms_cv);
     h=curl_slist_append(h,"X-MS-Device-Info: {\"appInfo\":{\"env\":{\"clientAppId\":\"www.xbox.com\",\"clientAppType\":\"browser\",\"clientAppVersion\":\"26.1.97\",\"clientSdkVersion\":\"10.3.7\",\"httpEnvironment\":\"prod\",\"sdkInstallId\":\"\"}},\"dev\":{\"browser\":{\"browserName\":\"chrome\",\"browserVersion\":\"140.0.3485.54\"},\"displayInfo\":{\"dimensions\":{\"heightInPixels\":720,\"widthInPixels\":1280},\"pixelDensity\":{\"dpiX\":1,\"dpiY\":1}},\"hw\":{\"make\":\"Microsoft\",\"model\":\"unknown\",\"sdktype\":\"web\"},\"os\":{\"name\":\"android\",\"platform\":\"desktop\",\"ver\":\"22631.2715\"}}}");
     h=curl_slist_append(h,auth);
     int rc=request(url,method,h,body,response,status);
