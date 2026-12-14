@@ -20,6 +20,8 @@ cmake -S "$SRC" -B "$SRC/build-orbita" \
   -DBUILD_TEST=OFF
 cmake --build "$SRC/build-orbita" --parallel 2
 cmake --install "$SRC/build-orbita"
+# The port links MPP statically so no extra MPP shared object is needed on ArkOS.
+rm -f "$PREFIX"/lib/librockchip_mpp.so* "$PREFIX"/lib/librockchip_vpu.so*
 test -f "$PREFIX/lib/librockchip_mpp.a"
 test -f "$PREFIX/include/rockchip/rk_mpi.h"
 test -f "$PREFIX/lib/pkgconfig/rockchip_mpp.pc"
