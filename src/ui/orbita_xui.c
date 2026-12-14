@@ -937,7 +937,7 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
         xui_round_frame(&g_canvas,96,sy-26,764,36,7,g_settings_focus==9?2:1,g_settings_focus==9?ui_accent():XUI_C_BUTTON);
         xui_text(&g_canvas,XUI_F_ROW,108,sy,XUI_C_TEXT,"Sons de navegacao",0,390);
         xui_text(&g_canvas,XUI_F_LABEL,590,sy,ui_accent(),g_menu_sounds_enabled?"LIGADOS":"DESLIGADOS",0,250);
-        xui_text(&g_canvas,XUI_F_LABEL,108,674,XUI_C_DIM,
+        xui_text(&g_canvas,XUI_F_LABEL,108,656,XUI_C_DIM,
                  "Perfil grafico: 30 FPS. Idioma e sons salvos automaticamente.",0,740);
     }
     const char *footer = g_hub_page==HUB_FRIENDS ?
