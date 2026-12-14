@@ -22,6 +22,8 @@ void msa_auth_shutdown(void);
  * Caller must securely clear/free both strings. Never log either value. */
 int msa_auth_copy_cloud_credentials(char **gssv_token, char **refresh_token,
                                     char *region_host, size_t host_capacity);
+/* Returns a heap copy of the GSSV-relying-party XSTS token. Never log it. */
+int msa_auth_copy_gssv_xsts(char **xsts_token);
 /* Synchronously renew the cloud Xbox credentials after a GSSV HTTP 401.
  * Keeps the existing refresh token unless Microsoft returns and we persist a rotated one. */
 int msa_auth_refresh_cloud_credentials(void);
