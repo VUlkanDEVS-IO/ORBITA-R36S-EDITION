@@ -124,9 +124,11 @@ static int request_device(char **device,char **user,char **uri,int *interval,int
     *device=*user=*uri=NULL;
     char *id=form_encode(client_id()),*scope=form_encode(MSA_SCOPE);
     if(!id||!scope){free(id);free(scope);return -1;}
-    size_t n=strlen(id)+strlen(scope)+16;char *body=malloc(n);
+    size_t n=strlen(id)+strlen(scope)+sizeof("client_id=&scope=");char *body=malloc(n);
     if(!body){free(id);free(scope);return -1;}
-    snprintf(body,n,"client_id=%s&scope=%s",id,scope);free(id);free(scope);
+    int body_len=snprintf(body,n,"client_id=%s&scope=%s",id,scope);
+    free(id);free(scope);
+    if(body_len<0||(size_t)body_len>=n){msa_auth_secure_free(&body);return -1;}
     char *resp=NULL;long code=0;
     int rc=https_post("https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode","application/x-www-form-urlencoded",body,&resp,&code);
     msa_auth_secure_free(&body);if(rc||code<200||code>=300){free(resp);return -1;}
