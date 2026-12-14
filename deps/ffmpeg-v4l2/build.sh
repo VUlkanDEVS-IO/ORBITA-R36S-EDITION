@@ -29,7 +29,7 @@ PKG_CONFIG_PATH="/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/lib/pkgconfig:/usr/sh
   --cc=gcc --ar=ar --ranlib=ranlib \
   --enable-static --disable-shared --disable-everything \
   --disable-programs --disable-doc --disable-debug \
-  --disable-avdevice --disable-avfilter --disable-postproc \
+  --disable-avdevice --disable-avfilter \
   --disable-avformat --disable-swresample \
   --disable-encoders --disable-muxers --disable-demuxers --disable-protocols \
   --disable-network \
