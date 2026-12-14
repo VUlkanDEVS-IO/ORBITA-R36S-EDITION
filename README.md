@@ -1,3 +1,13 @@
+## 1.4.0 — R36S UI overhaul and decoder fast path
+
+- Adds a dedicated game-details screen with Microsoft catalogue synopsis, vertical cover art, and up to three official screenshots in an automatic/manual slideshow. When screenshots are unavailable, the UI falls back to official hero art or the existing cover.
+- Adds a separate full Xbox catalogue screen while keeping **Meus Jogos** as the authenticated account's Cloud-entitled library. OWN, Game Pass, F2P and console-only labels continue to use the existing Microsoft entitlement metadata; the app does not invent ownership.
+- Adds a dedicated session-preparation screen that displays the real xCloud coordinator status and only shows a failure state when the backend reports one.
+- Replaces the old long, overlapping controller hint with short, valid A/B prompts and makes the action sequence explicit: select a title → review details → press A to launch.
+- Downloads vertical cover art at up to 512×768 and higher JPEG quality, preserving the earlier 256×384 cache as a fallback. The screenshot slideshow uses official Microsoft catalogue image URLs when available.
+- Adds a tested 640×360 native YUV420P/NV12/NV21 copy path. It preserves the decoded pixel samples and avoids a redundant swscale pass when the decoder already outputs the requested dimensions and format. The 640×360@30 request profile and bitrate are unchanged; no visual-quality reduction is used to manufacture FPS.
+- Adds CI coverage for planar, NV12 and NV21 plane layout conversion. A real R36S playback session is still required to measure the actual FPS improvement and validate FN/button mappings.
+
 ## 1.3.2 — R36S controller correction
 
 - Fixes the vertical-axis sign path: SDL Y values are kept in their native convention and the Xbox input serializer applies the wire-format inversion exactly once. Both left and right sticks are covered by an input-packet smoke test.
