@@ -235,11 +235,13 @@ orbita_cloud_stream *orbita_cloud_stream_create(
     orbita_cloud_stream *s = (orbita_cloud_stream *)calloc(1, sizeof(*s));
     if (!s) return NULL;
     s->audio = audio;
-    s->video_width = 1280;
-    s->video_height = 720;
-    s->video_fps = 60;
-    s->video_kbps = 2000;
-    snprintf(s->resolution_alias, sizeof(s->resolution_alias), "720");
+    /* Safe R36S default: the caller may override this from xc_store before
+       start, but a forgotten settings load must never fall back to 720p60. */
+    s->video_width = 640;
+    s->video_height = 360;
+    s->video_fps = 30;
+    s->video_kbps = 900;
+    snprintf(s->resolution_alias, sizeof(s->resolution_alias), "360");
     if (callbacks) s->app_callbacks = *callbacks;
     s->status.phase = ORBITA_STREAM_IDLE;
     s->status.webrtc = XCW_NEW;
