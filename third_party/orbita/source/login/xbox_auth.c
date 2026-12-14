@@ -374,8 +374,12 @@ int xa_parse_titles(const char *json, xa_title_t **out, int *n) {
                 else if (strcmp(nm, "BYOG") && strcmp(nm, "EARLYACCESS")) g->flags |= XA_F_SUB;
                 if (json_str_in(subs, nm)) g->flags |= XA_F_INSUB;
             }
-            if (json_str_in(cJSON_GetObjectItemCaseSensitive(d, "userPrograms"), "F2P"))
+            if (json_str_in(cJSON_GetObjectItemCaseSensitive(d, "userPrograms"), "F2P")) {
+                /* GSSV may set hasEntitlement for an ad-supported grant too.
+                 * Do not misclassify that grant as a paid purchase. */
                 g->flags |= XA_F_ADGRANT;
+                g->flags &= ~(unsigned)XA_F_OWNED;
+            }
         }
         k++;
     }
