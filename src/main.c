@@ -38,6 +38,7 @@ static SDL_AudioDeviceID audio_device=0;
 static int catalog_cursor=0;
 static unsigned long long render_frames=0;
 static int last_auth_log_state=-1;
+static char last_input_event[80]="AGUARDANDO BOTAO";
 static char catalog_query[64]={0};
 static int search_mode=0,search_key_cursor=0;
 static SDL_Texture *catalog_texture=NULL;
@@ -116,7 +117,7 @@ static void draw(void){
   char line[80];snprintf(line,sizeof(line),"CONTROLES CONECTADOS: %d",controller_count);txt(214,180,line,1,white);
   snprintf(line,sizeof(line),"LEFT X:%d Y:%d",(int)axes[SDL_CONTROLLER_AXIS_LEFTX],(int)axes[SDL_CONTROLLER_AXIS_LEFTY]);txt(214,210,line,1,white);
   snprintf(line,sizeof(line),"RIGHT X:%d Y:%d",(int)axes[SDL_CONTROLLER_AXIS_RIGHTX],(int)axes[SDL_CONTROLLER_AXIS_RIGHTY]);txt(214,238,line,1,white);
-  txt(214,280,"DEADZONE INICIAL: 12000",1,muted);txt(214,310,"A CONFIRMA  B VOLTA  START HOME",1,muted);
+  txt(214,280,"DEADZONE INICIAL: 12000",1,muted);txt(214,310,"A CONFIRMA  B VOLTA  START HOME",1,muted);txt(214,340,last_input_event,1,cyan);
  } else if(page==5){rect(194,125,425,230,(SDL_Color){20,31,49,255});txt(214,145,"ORBITA PORTABLE CORE",2,cyan);
   txt(214,180,core_status==0?"HTTP PARSER: OK":"HTTP PARSER: FALHOU",1,core_status==0?cyan:white);
   txt(214,205,core_status==0?"GAMEPAD PROTOCOL: OK":"GAMEPAD PROTOCOL: FALHOU",1,core_status==0?cyan:white);
@@ -163,6 +164,9 @@ int main(int argc,char**argv){(void)argc;(void)argv;orbita_log_init();SDL_LogSet
  core_status=orbita_core_probe();orbita_log("CORE","orbita_core_probe=%s",core_status==0?"PASS":"FAIL");int cat=oc_init();orbita_log("CATALOG","oc_init=%d",cat);oc_refresh_async();int running=1;SDL_Event e;draw();orbita_log("FRAME","initial draw completed");while(running){if(SDL_WaitEventTimeout(&e,250)){if(e.type==SDL_QUIT){running=0;break;}if(e.type==SDL_KEYDOWN){switch(e.key.keysym.sym){case SDLK_ESCAPE:page=0;selected=0;catalog_cursor=0;break;case SDLK_BACKSPACE:if(page==1&&catalog_query[0])catalog_query[strlen(catalog_query)-1]=0;else {page=0;selected=0;}catalog_cursor=0;break;case SDLK_UP:if(page==1||page==2||page==7){if(catalog_cursor>0)catalog_cursor--;}else selected=(selected+7)%8;break;case SDLK_DOWN:if(page==1||page==2||page==7){if(catalog_cursor+1<catalog_items(page))catalog_cursor++;}else selected=(selected+1)%8;break;case SDLK_RETURN:case SDLK_SPACE:if(page==1||page==2||page==7){oc_game_t g;if(catalog_item(page,catalog_cursor,&g))oc_touch_recent(g.product);}else{page=selected;catalog_cursor=0;}if(page==6){msa_status_t st;msa_auth_get_status(&st);if(st.state==MSA_IDLE||st.state==MSA_FAILED||st.state==MSA_CANCELLED)msa_auth_start();}break;case SDLK_HOME:page=0;selected=0;break;case SDLK_x:if(page==1||page==2||page==7){oc_game_t g;if(catalog_item(page,catalog_cursor,&g))oc_toggle_favorite(g.product);}break;case SDLK_y:if(page==1||page==2||page==7)oc_refresh_async();break;default:break;}draw();}
  if(e.type==SDL_TEXTINPUT&&page==1){size_t qn=strlen(catalog_query),add=strlen(e.text.text);if(qn+add<sizeof(catalog_query)-1)strncat(catalog_query,e.text.text,sizeof(catalog_query)-qn-1);catalog_cursor=0;draw();}
  if(e.type==SDL_CONTROLLERBUTTONDOWN){
+  const char *logical=SDL_GameControllerGetStringForButton((SDL_GameControllerButton)e.cbutton.button);
+  snprintf(last_input_event,sizeof(last_input_event),"SDL: %.66s",logical?logical:"UNKNOWN");
+  orbita_log("INPUT","logical button=%s index=%u device=%d",logical?logical:"UNKNOWN",(unsigned)e.cbutton.button,e.cbutton.which);
  if(page==1&&search_mode){
   switch(e.cbutton.button){
    case SDL_CONTROLLER_BUTTON_DPAD_UP:search_key_cursor=(search_key_cursor+24)%32;break;
@@ -193,7 +197,9 @@ int main(int argc,char**argv){(void)argc;(void)argv;orbita_log_init();SDL_LogSet
   }
  }
  draw();}
- if(e.type==SDL_CONTROLLERAXISMOTION){if(e.caxis.axis<SDL_CONTROLLER_AXIS_MAX)axes[e.caxis.axis]=e.caxis.value;if(page==4)draw();}
+ if(e.type==SDL_CONTROLLERAXISMOTION){if(e.caxis.axis<SDL_CONTROLLER_AXIS_MAX)axes[e.caxis.axis]=e.caxis.value;orbita_log("INPUT","logical axis=%u value=%d device=%d",(unsigned)e.caxis.axis,(int)e.caxis.value,e.caxis.which);if(page==4)draw();}
+ if(e.type==SDL_JOYBUTTONDOWN){snprintf(last_input_event,sizeof(last_input_event),"RAW BUTTON %u",(unsigned)e.jbutton.button);orbita_log("INPUT_RAW","joystick button=%u device=%d",(unsigned)e.jbutton.button,e.jbutton.which);if(page==4)draw();}
+ if(e.type==SDL_JOYHATMOTION){snprintf(last_input_event,sizeof(last_input_event),"RAW HAT %u VALUE %u",(unsigned)e.jhat.hat,(unsigned)e.jhat.value);orbita_log("INPUT_RAW","joystick hat=%u value=%u device=%d",(unsigned)e.jhat.hat,(unsigned)e.jhat.value,e.jhat.which);if(page==4)draw();}
  if(e.type==SDL_CONTROLLERDEVICEADDED){SDL_GameController *gc=SDL_GameControllerOpen(e.cdevice.which);if(gc)controller_count++;if(page==4)draw();}
  if(e.type==SDL_CONTROLLERDEVICEREMOVED){if(controller_count>0)controller_count--;memset(axes,0,sizeof(axes));if(page==4)draw();}
  if(e.type==SDL_WINDOWEVENT&&e.window.event==SDL_WINDOWEVENT_EXPOSED)draw();
