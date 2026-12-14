@@ -309,7 +309,7 @@ int orbita_xui_init(SDL_Renderer *renderer) {
     }
     SDL_SetTextureBlendMode(g_texture,SDL_BLENDMODE_NONE);
     memset(&g_home,0,sizeof(g_home));
-    g_home.version="v1.0 RC2";
+    g_home.version="v1.0 RC3";
     g_home.hint="START:Menu|FN:Guia|SELECT:Opcoes|A:Confirmar/Jogar|B:Voltar|Baixo:Abas";
     unsigned char saved_theme=0;
     if(xc_store_load("ui/theme.dat",&saved_theme,sizeof(saved_theme))==1 && saved_theme<3)
