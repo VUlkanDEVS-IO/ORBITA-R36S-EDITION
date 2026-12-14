@@ -3,6 +3,12 @@
 
 #include <stdint.h>
 
+#define ORBITA_R36S_FN_JOYSTICK_BUTTON 16
+
+static inline int orbita_r36s_is_nexus_pressed(int guide_pressed, int fn_pressed) {
+    return guide_pressed || fn_pressed;
+}
+
 /* SDL's GameController Y axis is negative when pushed up and positive when
  * pushed down. Preserve that sign; the Xbox wire serializer performs the
  * one required Y inversion. Applying another inversion here breaks controls. */
