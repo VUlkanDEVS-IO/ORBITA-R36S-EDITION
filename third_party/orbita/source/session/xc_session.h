@@ -46,7 +46,7 @@ enum {
     XS_INPROGRESS = 2     /* v0.19.2 assíncrono: pedido ainda em voo */
 };
 
-#define XS_TOKEN_FILE   "TOKEN.TXT"        /* = LF_TOKEN_FILE */
+#define XS_TOKEN_FILE   "auth/refresh-token.dat" /* R36S: share persistent OAuth token with the existing ORBITA sign-in UI */
 #define XS_LOCALE       "en-US"            /* = default do GssvSession */
 /* v0.21.38: idioma pedido ao xCloud no play (pt-BR, pt-PT, en-US, es-MX) */
 void        xs_set_play_locale(const char *loc);
