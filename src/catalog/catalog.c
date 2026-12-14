@@ -121,7 +121,11 @@ static int fetch_sigl_v2(const char*id,char ids[][24],int cap){
  char url[512],*body=NULL;snprintf(url,sizeof(url),"https://catalog.gamepass.com/sigls/v2?id=%s&market=BR&language=pt-BR",id);
  if(get_url(url,&body,NULL))return 0;int n=parse_sigl(body,ids,cap);free(body);return n;
 }
-static int hydrate(char ids[][24],int n){
+static int hydrate(char ids[][24],int n,
+                   char pop[][24],int np,
+                   char fresh[][24],int nn,
+                   char cloud[][24],int ncloud,
+                   char console[][24],int nconsole){
  for(int off=0;off<n;off+=20){
   char path[1024],*body=NULL;size_t used=0;used+=(size_t)snprintf(path+used,sizeof(path)-used,"https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=");
   int end=off+20<n?off+20:n;for(int i=off;i<end;i++)used+=(size_t)snprintf(path+used,sizeof(path)-used,"%s%s",i==off?"":",",ids[i]);
@@ -153,7 +157,23 @@ static int hydrate(char ids[][24],int n){
     if(rank<best){best=rank;uri=u->valuestring;}if(hrank<hero_best){hero_best=hrank;hero_uri=u->valuestring;}}
    if(uri){if(uri[0]=='/')snprintf(g_games[idx].cover_url,sizeof(g_games[idx].cover_url),"https:%s",uri);else snprintf(g_games[idx].cover_url,sizeof(g_games[idx].cover_url),"%s",uri);}
    if(hero_uri){if(hero_uri[0]=='/')snprintf(g_games[idx].hero_url,sizeof(g_games[idx].hero_url),"https:%s",hero_uri);else snprintf(g_games[idx].hero_url,sizeof(g_games[idx].hero_url),"%s",hero_uri);}
-  }pthread_mutex_unlock(&g_lock);cJSON_Delete(j);
+  }
+  /* Classify this batch and publish it immediately. The UI can render these
+     titles while the remaining Microsoft catalogue pages are still loading. */
+  for(int i=off;i<end;i++){
+   int idx=find_game(ids[i]);
+   if(idx<0)continue;
+   g_games[idx].is_new=id_in(fresh,nn,g_games[idx].product);
+   g_games[idx].is_popular=id_in(pop,np,g_games[idx].product);
+   if(ncloud>0)g_games[idx].is_cloud=id_in(cloud,ncloud,g_games[idx].product);
+   else if(np>0||nn>0)
+    g_games[idx].is_cloud=id_in(pop,np,g_games[idx].product)||
+                          id_in(fresh,nn,g_games[idx].product);
+   g_games[idx].is_console=id_in(console,nconsole,g_games[idx].product);
+  }
+  pthread_mutex_unlock(&g_lock);
+  cJSON_Delete(j);
+  atomic_fetch_add_explicit(&g_catalog_generation,1u,memory_order_release);
  }
  return g_n;
 }
@@ -187,13 +207,15 @@ static void*worker(void*unused){
  int nconsole=fetch_sigl_v2(OC_ALL_CONSOLE,console,OC_SIGL_MAX);
  char ids[OC_MAX][24];int n=0;
  for(int i=0;i<nn&&i<30;i++)append_id(ids,&n,OC_MAX,fresh[i]);
- for(int i=0;i<ncloud;i++)append_id(ids,&n,OC_MAX,cloud[i]);
+ /* Put the popular list ahead of the long Cloud catalogue so Store tiles
+    become useful after the first few metadata batches. */
  for(int i=0;i<np;i++)append_id(ids,&n,OC_MAX,pop[i]);
+ for(int i=0;i<ncloud;i++)append_id(ids,&n,OC_MAX,cloud[i]);
  for(int i=0;i<nconsole;i++)append_id(ids,&n,OC_MAX,console[i]);
  if(n){
   oc_game_t old[OC_MAX];int old_n;
   pthread_mutex_lock(&g_lock);old_n=g_n;memcpy(old,g_games,(size_t)old_n*sizeof(oc_game_t));g_n=0;pthread_mutex_unlock(&g_lock);
-  int hydrated=hydrate(ids,n);
+  int hydrated=hydrate(ids,n,pop,np,fresh,nn,cloud,ncloud,console,nconsole);
   pthread_mutex_lock(&g_lock);
   if(hydrated==0){g_n=old_n;memcpy(g_games,old,(size_t)old_n*sizeof(oc_game_t));}
   else {
