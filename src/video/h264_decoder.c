@@ -261,7 +261,7 @@ static int publish_frame(orbita_h264_decoder *d, AVFrame *decoded,
             if(copied==0){d->sequence++;d->status.frames_out++;}
             pthread_mutex_unlock(&d->lock);
             if(copied==0){av_frame_free(&transfer);return 0;}
-            if(copied<0){av_frame_free(&transfer);return -1;}
+            /* Unusual strides/layouts fall through to the generic scaler. */
         }
     }
 
