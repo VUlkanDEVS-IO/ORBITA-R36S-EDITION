@@ -359,23 +359,24 @@ int main(int argc,char **argv) {
             video_uploads++;
         }
         Uint32 now=SDL_GetTicks();
-        if(video_decoder && (Uint32)(now-perf_last_log)>=10000u) {
+        if((Uint32)(now-perf_last_log)>=10000u) {
             orbita_h264_status vs;
-            orbita_h264_decoder_get_status(video_decoder,&vs);
+            memset(&vs,0,sizeof(vs));
+            if(video_decoder)orbita_h264_decoder_get_status(video_decoder,&vs);
             orbita_stream_status ss;
             memset(&ss,0,sizeof(ss));
             if(cloud_stream)orbita_cloud_stream_get_status(cloud_stream,&ss);
             Uint32 elapsed_ms=(Uint32)(now-perf_last_log);
             double scale=elapsed_ms?1000.0/(double)elapsed_ms:0.0;
             double decoded_fps=(double)(vs.frames_out-perf_prev_frames_out)*scale;
-            double input_fps=(double)(vs.frames_in-perf_prev_frames_in)*scale;
+            double au_fps=(double)(vs.frames_in-perf_prev_frames_in)*scale;
             double upload_fps=(double)(video_uploads-perf_prev_uploads)*scale;
             double draw_fps=(double)(draw_count-perf_prev_draws)*scale;
             int cpu_temp_mc=read_sysfs_integer("/sys/class/thermal/thermal_zone0/temp");
             int battery_pct=read_sysfs_integer("/sys/class/power_supply/battery/capacity");
-            orbita_log("PERF","phase=%d webrtc=%d decoder_hw=%d requested_profile=%s input_fps=%.1f decoded_fps=%.1f upload_fps=%.1f draw_fps=%.1f dropped_10s=%llu cpu_temp_mc=%d battery_pct=%d",
+            orbita_log("PERF","phase=%d webrtc=%d decoder_hw=%d requested_profile=%s au_fps=%.1f decoded_fps=%.1f upload_fps=%.1f draw_fps=%.1f dropped_10s=%llu cpu_temp_mc=%d battery_pct=%d",
                        (int)ss.phase,(int)ss.webrtc,vs.hardware,
-                       vs.hardware?"720p60":"360p30",input_fps,decoded_fps,
+                       video_decoder?(vs.hardware?"720p60":"360p30"):"unavailable",au_fps,decoded_fps,
                        upload_fps,draw_fps,
                        (unsigned long long)(vs.frames_dropped-perf_prev_frames_dropped),
                        cpu_temp_mc,battery_pct);
