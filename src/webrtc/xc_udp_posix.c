@@ -176,10 +176,4 @@ void xcw_log(const char *line) {
     fprintf(stderr, "%7.3f %s\n", (now - t0) / 1000.0, line);
 }
 
-/* MBEDTLS_ENTROPY_HARDWARE_ALT (shared login/WebRTC mbedTLS config) */
-int mbedtls_hardware_poll(void *data, unsigned char *output, size_t len, size_t *olen) {
-    (void)data;
-    xcw_random(output, len);
-    *olen = len;
-    return 0;
-}
+/* Entropy is provided once by src/platform/linux/xc_port_posix.c. */
