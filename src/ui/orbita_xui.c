@@ -75,6 +75,10 @@ static xbox_avatar_slot_t g_xbox_avatars[XBOX_AVATAR_CACHE];
 static unsigned long g_xbox_avatar_age;
 static char g_hero_id[24];
 static uint32_t *g_hero_pixels;
+/* These two resources are also released by shutdown(), before the hub-page
+   implementation section where the rest of the detail-screen state lives. */
+static uint32_t *g_detail_pixels;
+static int g_detail_loaded_slide=-1;
 static xui_image_t g_hero_image;
 static unsigned long g_age;
 static int g_focus_row;
@@ -386,9 +390,7 @@ static int g_detail_slide;
 static int g_detail_slide_count=1;
 static int g_detail_has_screenshots;
 static int g_detail_screenshot_indices[3];
-static int g_detail_loaded_slide=-1;
 static unsigned g_detail_slide_at;
-static uint32_t *g_detail_pixels;
 static xui_image_t g_detail_image;
 static uint32_t g_detail_scaled[620*349];
 static uint32_t g_detail_poster_scaled[152*228];
