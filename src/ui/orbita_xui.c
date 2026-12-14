@@ -304,7 +304,6 @@ int orbita_xui_init(SDL_Renderer *renderer) {
                                 SDL_TEXTUREACCESS_STREAMING,XW,XH);
     if(!g_texture) {
         SDL_DestroyTexture(g_texture);g_texture=NULL;
-    SDL_DestroyTexture(g_video_texture);g_video_texture=NULL;g_video_active=0;
         xui_view_free(g_view);g_view=NULL;free(g_pixels);g_pixels=NULL;
         return -1;
     }
