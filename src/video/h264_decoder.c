@@ -174,9 +174,9 @@ static int mpp_decode_access_unit(orbita_h264_decoder *d,mpp_h264_decoder *m,
     }
     if(ret!=MPP_OK){mpp_packet_deinit(&packet);return -1;}
     int produced=0;
-    for(int i=0;i<20;i++){
+    for(int i=0;i<30;i++){
         MppFrame frame=NULL;ret=m->mpi->decode_get_frame(m->ctx,&frame);
-        if(ret==MPP_ERR_TIMEOUT){if(i<4){sleep_one_ms();continue;}break;}
+        if(ret==MPP_ERR_TIMEOUT){if(i<29){sleep_one_ms();continue;}break;}
         if(ret!=MPP_OK||!frame)break;
         if(mpp_frame_get_info_change(frame)){
             if(mpp_prepare_info_change(m,frame)!=0){mpp_frame_deinit(&frame);mpp_packet_deinit(&packet);return -1;}
