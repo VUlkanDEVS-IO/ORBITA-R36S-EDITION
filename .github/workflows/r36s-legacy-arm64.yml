@@ -3,13 +3,17 @@ name: ORBITA R36S - Legacy GLIBC ARM64
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, build-0.6-sdl-diagnostics-ms-login]
     paths:
       - '.github/workflows/r36s-legacy-arm64.yml'
       - 'CMakeLists.txt'
       - 'src/**'
       - 'third_party/**'
       - 'tests/**'
+      - 'config/**'
+      - 'packaging/**'
+      - 'orbita.sh'
+      - 'README.md'
 
 permissions:
   contents: read
@@ -46,26 +50,30 @@ jobs:
               cmake -S . -B build-r36s -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
               cmake --build build-r36s --parallel 2
               ctest --test-dir build-r36s --output-on-failure
-              mkdir -p dist
-              install -m 755 build-r36s/orbita-r36s dist/orbita-r36s
-              install -m 755 build-r36s/DARKexec dist/DARKexec
-              file dist/orbita-r36s dist/DARKexec
-              readelf -h dist/orbita-r36s | grep -E "Class:|Machine:"
-              for binary in dist/orbita-r36s dist/DARKexec; do
+              mkdir -p dist/ORBITA/orbita/bin dist/ORBITA/orbita/config dist/ORBITA/orbita/cache dist/ORBITA/orbita/logs
+              install -m 755 build-r36s/orbita-r36s dist/ORBITA/orbita/bin/orbita-r36s
+              install -m 755 build-r36s/DARKexec dist/ORBITA/orbita/bin/DARKexec
+              install -m 755 orbita.sh dist/ORBITA/orbita.sh
+              install -m 755 packaging/ORBITA.sh dist/ORBITA.sh
+              install -m 644 config/default.ini dist/ORBITA/orbita/config/default.ini
+              : > dist/ORBITA/orbita/logs/.keep
+              file dist/ORBITA/orbita/bin/orbita-r36s dist/ORBITA/orbita/bin/DARKexec
+              readelf -h dist/ORBITA/orbita/bin/orbita-r36s | grep -E "Class:|Machine:"
+              for binary in dist/ORBITA/orbita/bin/orbita-r36s dist/ORBITA/orbita/bin/DARKexec; do
                 if readelf --version-info "$binary" | grep -Eo "GLIBC_[0-9]+\\.[0-9]+" | sort -Vu | grep -E "GLIBC_(2\\.(28|29|3[0-9])|[3-9]\\.)"; then
                   echo "ERROR: $binary requires GLIBC newer than 2.27"
                   exit 1
                 fi
               done
-              ldd dist/orbita-r36s
-              printf "Target: R36S RK3326 AArch64\\nBuild sysroot: Ubuntu 18.04 / GLIBC 2.27\\nGraphics: SDL2 renderer with accelerated and software fallback\\n" > dist/BUILD-INFO.txt
-              (cd dist && zip -9 ../ORBITA-R36S-LEGACY-GLIBC-ARM64.zip *)
+              ldd dist/ORBITA/orbita/bin/orbita-r36s
+              printf "ORBITA R36S Build 0.6\\nTarget: R36S RK3326 AArch64\\nBuild sysroot: Ubuntu 18.04 / GLIBC 2.27\\nSDL2: accelerated+vsync, accelerated, then software renderer fallback\\nDiagnostics: logs/orbita-runtime.log (SDL driver, display, renderer, input, audio, memory, errors)\\nMicrosoft: OAuth device-code sign-in and Xbox Live/XSTS exchange; tokens stored outside the port with mode 0600\\nStreaming: not included in this build; catalog/login do not imply playable xCloud sessions\\nInstall: extract ORBITA.sh and ORBITA/ into /roms/ports/\\n" > dist/BUILD-INFO.txt
+              (cd dist && zip -9 -r ../ORBITA-R36S-BUILD-0.6-ARM64.zip ORBITA.sh ORBITA BUILD-INFO.txt)
             '
 
       - name: Upload compatible binaries
         uses: actions/upload-artifact@v4
         with:
-          name: ORBITA-R36S-LEGACY-GLIBC-ARM64
-          path: ORBITA-R36S-LEGACY-GLIBC-ARM64.zip
+          name: ORBITA-R36S-BUILD-0.6-ARM64
+          path: ORBITA-R36S-BUILD-0.6-ARM64.zip
           if-no-files-found: error
           retention-days: 30
