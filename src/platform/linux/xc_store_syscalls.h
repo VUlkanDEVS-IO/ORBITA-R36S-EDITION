@@ -1,6 +1,7 @@
 #ifndef ORBITA_XC_STORE_SYSCALLS_H
 #define ORBITA_XC_STORE_SYSCALLS_H
 
+#include <stddef.h>
 #include <sys/types.h>
 #include <sys/stat.h>
 
