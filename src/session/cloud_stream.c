@@ -358,7 +358,14 @@ void orbita_cloud_stream_set_gamepad(orbita_cloud_stream *s,
 
 void orbita_cloud_stream_get_status(orbita_cloud_stream *s,
                                     orbita_stream_status *out) {
-    if (s && out) *out = s->status;
+    if (!s || !out) return;
+    *out = s->status;
+    memset(&out->media, 0, sizeof(out->media));
+    if (s->rtc) (void)orbita_webrtc_get_stats(s->rtc, &out->media);
+}
+void orbita_cloud_stream_request_keyframe(orbita_cloud_stream *s) {
+    if (s && s->rtc && !s->stop_requested)
+        orbita_webrtc_request_keyframe(s->rtc);
 }
 
 void orbita_cloud_stream_stop(orbita_cloud_stream *s) {
