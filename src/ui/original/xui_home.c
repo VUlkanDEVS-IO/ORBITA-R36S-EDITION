@@ -446,7 +446,7 @@ static void render_home(xui_view_t *v, xui_canvas_t *c, const xui_home_data_t *d
             xui_text(c, XUI_F_LABEL, x + 20, HERO_META_Y, XUI_C_TEXT,
                      L("Sessão em andamento  ·  A: voltar ao jogo"), 0, 0);
         } else {
-            xui_text(c, XUI_F_LABEL, x, HERO_META_Y, XUI_C_DIM, L("Jogue na nuvem  ·  A: jogar"), 0, 0);
+            xui_text(c, XUI_F_LABEL, x, HERO_META_Y, XUI_C_DIM, L("Selecione um jogo  ·  A: ver detalhes"), 0, 0);
         }
     }
     if (d->notice && d->notice[0])
