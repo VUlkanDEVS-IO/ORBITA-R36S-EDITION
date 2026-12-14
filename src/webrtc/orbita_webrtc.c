@@ -33,7 +33,9 @@ static void media_log(void *user, const char *line) {
 
 orbita_webrtc_runtime *orbita_webrtc_open(orbita_audio_output *audio,
                                           const orbita_webrtc_callbacks *callbacks,
-                                          int video_width, int video_height,\n                                          int video_fps, int video_kbps,\n                                          const char *resolution_alias) {
+                                          int video_width, int video_height,
+                                          int video_fps, int video_kbps,
+                                          const char *resolution_alias) {
     orbita_webrtc_runtime *r = calloc(1, sizeof(*r));
     if (!r) return NULL;
     r->audio = audio;
