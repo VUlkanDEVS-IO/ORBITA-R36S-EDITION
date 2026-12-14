@@ -51,6 +51,20 @@ static void stop_selected(void *user) {
     orbita_xui_video_stop();orbita_log("CLOUD","stop requested");
 }
 
+/* Durante uma sessão ativa, os botões pertencem ao jogo, não ao XUI.
+   No R36S o B físico é mapeado para A do Xbox; antes, o XUI recebia o
+   mesmo evento e interpretava B como "encerrar sessão". */
+static int cloud_input_active(void) {
+    if(!cloud_stream)return 0;
+    orbita_stream_status st;
+    orbita_cloud_stream_get_status(cloud_stream,&st);
+    return st.phase==ORBITA_STREAM_STARTING ||
+           st.phase==ORBITA_STREAM_QUEUE ||
+           st.phase==ORBITA_STREAM_SIGNALING ||
+           st.phase==ORBITA_STREAM_CONNECTING ||
+           st.phase==ORBITA_STREAMING;
+}
+
 static float axis_normalized(Sint16 value) {
     const int deadzone=6000;
     if(value>-deadzone && value<deadzone)return 0.0f;
@@ -144,8 +158,18 @@ static void handle_event(const SDL_Event *e,int *running) {
                 (SDL_GameControllerButton)e->cbutton.button);
             orbita_log("INPUT","logical button=%s index=%u device=%d",
                        name?name:"UNKNOWN",(unsigned)e->cbutton.button,e->cbutton.which);
-            orbita_xui_button((SDL_GameControllerButton)e->cbutton.button);
-            sync_cloud_gamepad();
+            if(cloud_input_active()) {
+                if(e->cbutton.button==SDL_CONTROLLER_BUTTON_GUIDE) {
+                    orbita_log("INPUT","Guide reserved: stop cloud session");
+                    stop_selected(NULL);
+                } else {
+                    /* B/A/Start/Back and sticks go straight to Xbox Cloud. */
+                    sync_cloud_gamepad();
+                }
+            } else {
+                orbita_xui_button((SDL_GameControllerButton)e->cbutton.button);
+                sync_cloud_gamepad();
+            }
             break;
         }
         case SDL_CONTROLLERBUTTONUP:
