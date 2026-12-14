@@ -1105,9 +1105,13 @@ static void hub_play_game(const oc_game_t *game) {
 void orbita_xui_stream_status(const char *message,int phase) {
     const char *next=message?message:"";
     if(g_hub_page==HUB_PREPARING) {
-        snprintf(g_prepare_status,sizeof(g_prepare_status),"%s",next[0]?next:"Aguardando resposta do Xbox Cloud...");
-        g_prepare_failed=(phase==ORBITA_STREAM_FAILED);
-        g_hub_dirty=1;
+        int failed=(phase==ORBITA_STREAM_FAILED);
+        const char *display=next[0]?next:"Aguardando resposta do Xbox Cloud...";
+        if(strcmp(g_prepare_status,display)!=0 || g_prepare_failed!=failed) {
+            snprintf(g_prepare_status,sizeof(g_prepare_status),"%s",display);
+            g_prepare_failed=failed;
+            g_hub_dirty=1;
+        }
     } else {
         if(strcmp(g_notice,next)!=0) {
             snprintf(g_notice,sizeof(g_notice),"%s",next);
@@ -1153,36 +1157,48 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                     if(g_menu_focus<6)hub_set_page(HUB_SEARCH+g_menu_focus);
                     else if(g_menu_focus==6)hub_set_page(HUB_FAVORITES);
                     else if(g_menu_focus==7)hub_set_page(HUB_RECENT);
-                    else hub_set_page(HUB_MY_GAMES);
+                    else if(g_menu_focus==8)hub_set_page(HUB_MY_GAMES);
+                    else hub_set_page(HUB_XBOX_GAMES);
                 } else if(g_hub_page==HUB_SEARCH) {
                     if(!g_search_focus)hub_search_activate_key();
                     else {
                         oc_game_t game;
-                        if(oc_search_get(g_search_query,g_search_result,&game))hub_play_game(&game);
+                        if(oc_search_get(g_search_query,g_search_result,&game))hub_open_detail(&game);
                     }
                 } else if(g_hub_page==HUB_STORE) {
                     oc_game_t game;
-                    if(store_get(g_store_index,&game))hub_play_game(&game);
+                    if(store_get(g_store_index,&game))hub_open_detail(&game);
+                } else if(g_hub_page==HUB_XBOX_GAMES) {
+                    oc_game_t game;
+                    if(oc_get(g_xbox_catalog_index,&game))hub_open_detail(&game);
+                } else if(g_hub_page==HUB_DETAIL) {
+                    hub_play_game(&g_detail_game);
+                } else if(g_hub_page==HUB_PREPARING) {
+                    if(g_prepare_failed&&g_detail_valid)hub_play_game(&g_detail_game);
                 } else if(g_hub_page==HUB_SETTINGS) {
                     if(g_settings_focus==6)show_notice("Cor de destaque salva.");
                     else {oc_refresh_async();show_notice("Atualizando catalogo e capas...");}
                     g_hub_dirty=1;
                 } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT||g_hub_page==HUB_MY_GAMES) {
                     oc_game_t game;
-                    if(hub_library_get(g_library_index,&game))hub_play_game(&game);
+                    if(hub_library_get(g_library_index,&game))hub_open_detail(&game);
                 }
                 break;
             case SDL_CONTROLLER_BUTTON_B:
                 if(g_hub_page==HUB_MENU)hub_set_page(HUB_HOME);
+                else if(g_hub_page==HUB_DETAIL)hub_set_page(g_detail_return_page);
+                else if(g_hub_page==HUB_PREPARING&&g_prepare_failed)hub_set_page(HUB_DETAIL);
                 else hub_set_page(HUB_MENU);
                 break;
             case SDL_CONTROLLER_BUTTON_DPAD_UP:
-                if(g_hub_page==HUB_MENU)g_menu_focus=(g_menu_focus+8)%9;
+                if(g_hub_page==HUB_MENU)g_menu_focus=(g_menu_focus+9)%10;
                 else if(g_hub_page==HUB_SEARCH) {
                     if(g_search_focus)g_search_focus=0;
                     else g_search_key=(g_search_key+20)%30;
                 } else if(g_hub_page==HUB_STORE) {
                     g_store_category=0;g_store_index=0;
+                 } else if(g_hub_page==HUB_XBOX_GAMES) {
+                    if(g_xbox_catalog_index>=4)g_xbox_catalog_index-=4;
                 } else if(g_hub_page==HUB_SETTINGS) {
                     if(g_settings_focus>0)g_settings_focus--;
                 } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT||g_hub_page==HUB_MY_GAMES) {
@@ -1190,10 +1206,12 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 }
                 g_hub_dirty=1;break;
             case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
-                if(g_hub_page==HUB_MENU)g_menu_focus=(g_menu_focus+1)%9;
+                if(g_hub_page==HUB_MENU)g_menu_focus=(g_menu_focus+1)%10;
                 else if(g_hub_page==HUB_SEARCH && !g_search_focus)g_search_key=(g_search_key+10)%30;
                 else if(g_hub_page==HUB_STORE) {
                     g_store_category=1;g_store_index=0;
+                } else if(g_hub_page==HUB_XBOX_GAMES) {
+                    if(g_xbox_catalog_index+4<oc_count())g_xbox_catalog_index+=4;
                 } else if(g_hub_page==HUB_SETTINGS) {
                     if(g_settings_focus<6)g_settings_focus++;
                 } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT||g_hub_page==HUB_MY_GAMES) {
@@ -1209,6 +1227,12 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 } else if(g_hub_page==HUB_STORE) {
                     if(g_store_index>0)g_store_index--;
                     g_hub_dirty=1;
+                } else if(g_hub_page==HUB_XBOX_GAMES) {
+                    if(g_xbox_catalog_index>0)g_xbox_catalog_index--;
+                    g_hub_dirty=1;
+                } else if(g_hub_page==HUB_DETAIL && g_detail_slide_count>1) {
+                    g_detail_slide=(g_detail_slide+g_detail_slide_count-1)%g_detail_slide_count;
+                    g_detail_slide_at=SDL_GetTicks();g_detail_loaded_slide=-1;g_hub_dirty=1;
                 } else if(g_hub_page==HUB_SETTINGS && g_settings_focus==6) {
                     ui_theme_step(-1);
                 } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT||g_hub_page==HUB_MY_GAMES) {
@@ -1227,11 +1251,29 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 } else if(g_hub_page==HUB_STORE) {
                     if(g_store_index+1<store_count())g_store_index++;
                     g_hub_dirty=1;
+                } else if(g_hub_page==HUB_XBOX_GAMES) {
+                    if(g_xbox_catalog_index+1<oc_count())g_xbox_catalog_index++;
+                    g_hub_dirty=1;
+                } else if(g_hub_page==HUB_DETAIL && g_detail_slide_count>1) {
+                    g_detail_slide=(g_detail_slide+1)%g_detail_slide_count;
+                    g_detail_slide_at=SDL_GetTicks();g_detail_loaded_slide=-1;g_hub_dirty=1;
                 } else if(g_hub_page==HUB_SETTINGS && g_settings_focus==6) {
                     ui_theme_step(1);
                 } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT||g_hub_page==HUB_MY_GAMES) {
                     if(g_library_index+1<hub_library_count())g_library_index++;
                     g_hub_dirty=1;
+                }
+                break;
+            case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:
+                if(g_hub_page==HUB_DETAIL&&g_detail_slide_count>1) {
+                    g_detail_slide=(g_detail_slide+g_detail_slide_count-1)%g_detail_slide_count;
+                    g_detail_slide_at=SDL_GetTicks();g_detail_loaded_slide=-1;g_hub_dirty=1;
+                }
+                break;
+            case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:
+                if(g_hub_page==HUB_DETAIL&&g_detail_slide_count>1) {
+                    g_detail_slide=(g_detail_slide+1)%g_detail_slide_count;
+                    g_detail_slide_at=SDL_GetTicks();g_detail_loaded_slide=-1;g_hub_dirty=1;
                 }
                 break;
             case SDL_CONTROLLER_BUTTON_X:
@@ -1277,10 +1319,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
             if(g_focus_row<g_home.nrows && g_focus_col+1<g_row_count[g_focus_row]){g_focus_col++;changed=1;}break;
         case SDL_CONTROLLER_BUTTON_A: {
             oc_game_t game;
-            if(current_game(&game)) {
-                hub_play_game(&game);
-                rebuild_rows();
-            }
+            if(current_game(&game))hub_open_detail(&game);
             break;
         }
         case SDL_CONTROLLER_BUTTON_X:
