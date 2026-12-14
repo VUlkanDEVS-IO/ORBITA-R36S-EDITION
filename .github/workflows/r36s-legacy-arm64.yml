@@ -47,7 +47,11 @@ jobs:
               tar -xzf /tmp/cmake.tar.gz --strip-components=1 -C /opt/cmake
               export PATH="/opt/cmake/bin:$PATH"
               cmake --version
-              cmake -S . -B build-r36s -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+              git clone --recursive https://github.com/sepfy/libpeer.git "$HOME/libpeer"
+              git -C "$HOME/libpeer" checkout 9319aa434cb9e893faed0293ba9d2a21eca59c8b
+              git -C "$HOME/libpeer" submodule update --init --recursive
+              LIBPEER_DIR="$HOME/libpeer" OUTROOT="$HOME/webrtc-arm64" bash deps/webrtc-arm64/build.sh host
+              cmake -S . -B build-r36s -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DORBITA_WEBRTC_ROOT="$HOME/webrtc-arm64/host"
               cmake --build build-r36s --parallel 2
               ctest --test-dir build-r36s --output-on-failure
               mkdir -p dist/ORBITA/orbita/bin dist/ORBITA/orbita/config dist/ORBITA/orbita/cache dist/ORBITA/orbita/logs
