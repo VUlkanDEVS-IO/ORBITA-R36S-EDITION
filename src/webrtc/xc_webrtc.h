@@ -108,7 +108,8 @@ typedef struct xcw_stats {
     uint32_t t_ice_ms, t_dtls_ms, t_sctp_ms, t_handshake_ms, t_first_au_ms;
     /* video */
     uint32_t rtp_packets, aus, au_bytes_last, idrs, nonref_dropped, gated_dropped;
-    uint64_t video_bytes;
+    uint64_t rtp_bytes;        /* raw received RTP packet bytes */
+    uint64_t video_bytes;      /* complete assembled H.264 access-unit bytes */
     uint32_t jit_dropped, jit_resyncs, jit_late, jit_dup, jit_pool_full;
     uint32_t nacks_sent, pli_sent, keyframe_requests, remb_sent, rr_sent;
     uint8_t  waiting_keyframe;
