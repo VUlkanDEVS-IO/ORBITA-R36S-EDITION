@@ -12,6 +12,7 @@
 #include "xbox/xbox_services.h"
 #include "orbita_core.h"
 #include "r36s_hw.h"
+#include "r36s_input.h"
 #include "runtime_log.h"
 #include "ui/orbita_xui.h"
 #include "https.h"
@@ -75,10 +76,7 @@ static int cloud_input_active(void) {
 }
 
 static float axis_normalized(Sint16 value) {
-    const int deadzone=6000;
-    if(value>-deadzone && value<deadzone)return 0.0f;
-    if(value<0)return (float)value/32768.0f;
-    return (float)value/32767.0f;
+    return orbita_r36s_sdl_axis_to_gamepad((int16_t)value);
 }
 static float trigger_normalized(Sint16 value) {
     if(value<=0)return 0.0f;
@@ -111,9 +109,13 @@ static void sync_cloud_gamepad(void) {
         pad.left_thumb=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_LEFTSTICK);
         pad.right_thumb=SDL_GameControllerGetButton(gc,SDL_CONTROLLER_BUTTON_RIGHTSTICK);
         pad.left_x=axis_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_LEFTX));
-        pad.left_y=-axis_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_LEFTY));
+        /* SDL GameController reports Y < 0 when the stick is pushed up.
+           Keep that native sign here: xcp_gamepad_packet() performs the
+           single Xbox-wire Y inversion. Pre-inverting here caused a double
+           inversion and made up/down controls run backwards on the R36S. */
+        pad.left_y=axis_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_LEFTY));
         pad.right_x=axis_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_RIGHTX));
-        pad.right_y=-axis_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_RIGHTY));
+        pad.right_y=axis_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_RIGHTY));
         pad.left_trigger=trigger_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_TRIGGERLEFT));
         pad.right_trigger=trigger_normalized(SDL_GameControllerGetAxis(gc,SDL_CONTROLLER_AXIS_TRIGGERRIGHT));
     }
@@ -168,13 +170,12 @@ static void handle_event(const SDL_Event *e,int *running) {
             orbita_log("INPUT","logical button=%s index=%u device=%d",
                        name?name:"UNKNOWN",(unsigned)e->cbutton.button,e->cbutton.which);
             if(cloud_input_active()) {
-                if(e->cbutton.button==SDL_CONTROLLER_BUTTON_GUIDE) {
-                    orbita_log("INPUT","Guide reserved: stop cloud session");
-                    stop_selected(NULL);
-                } else {
-                    /* B/A/Start/Back and sticks go straight to Xbox Cloud. */
-                    sync_cloud_gamepad();
-                }
+                /* Guide/FN is the Xbox Nexus button during Cloud gameplay.
+                   sync_cloud_gamepad() maps it to pad.nexus; never consume it
+                   locally or tear down the streaming session. */
+                if(e->cbutton.button==SDL_CONTROLLER_BUTTON_GUIDE)
+                    orbita_log("INPUT","Guide/Nexus forwarded to Xbox Cloud");
+                sync_cloud_gamepad();
             } else {
                 orbita_xui_button((SDL_GameControllerButton)e->cbutton.button);
                 sync_cloud_gamepad();
@@ -217,7 +218,7 @@ int main(int argc,char **argv) {
     if (https_init(&https_error) != HTTPS_OK)
         orbita_log("FATAL","libcurl initialization failed: %s", https_error.msg);
     SDL_LogSetAllPriority(SDL_LOG_PRIORITY_INFO);
-    orbita_log("BOOT","ORBITA R36S 1.3.0 - RK3326 video pipeline");
+    orbita_log("BOOT","ORBITA R36S 1.3.2 - RK3326 video pipeline");
 
     orbita_r36s_hw_info hw;
     orbita_r36s_hw_probe(&hw);
