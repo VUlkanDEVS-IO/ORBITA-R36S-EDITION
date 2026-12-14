@@ -124,6 +124,7 @@ void xs_creds_init(xs_creds_t *c, const char *offering) {
 void xs_creds_free(xs_creds_t *c) {
     if (c->conn) { https_conn_free(c->conn); c->conn = NULL; }
     xa_secret_free(&c->gs_token);
+    xa_secret_free(&c->gssv_token);
     xa_secret_free(&c->refresh);
     xa_secret_free(&c->passport);
 }
@@ -182,9 +183,11 @@ int xs_creds_login(xs_creds_t *c, xc_err_t *e) {
     r = xa_xsts_authorize(user, "http://gssv.xboxlive.com/", &gssv, e);
     xa_secret_free(&user);
     if (r != XA_OK) return XS_ERR;
+    xa_secret_free(&c->gssv_token);
+    c->gssv_token = gssv;
+    gssv = NULL;
     xa_endpoint_t ep;
-    r = xa_streaming_login(c->offering, gssv, &ep, e);
-    xa_secret_free(&gssv);
+    r = xa_streaming_login(c->offering, c->gssv_token, &ep, e);
     if (r != XA_OK) return XS_ERR;
     xa_secret_free(&c->gs_token);
     c->gs_token = ep.token;          /* passa a ser nosso */
@@ -195,6 +198,83 @@ int xs_creds_login(xs_creds_t *c, xc_err_t *e) {
     return XS_OK;
 }
 
+static int xs_title_find_product(const xa_title_t *titles, int count,
+                                 const char *product_id, unsigned required,
+                                 xa_title_t *out) {
+    if (!titles || !product_id || !product_id[0]) return 0;
+    for (int i = 0; i < count; ++i) {
+        if (titles[i].product[0] && strcasecmp(titles[i].product, product_id) == 0 &&
+            (titles[i].flags & required) == required) {
+            if (out) *out = titles[i];
+            return 1;
+        }
+    }
+    return 0;
+}
+static void xs_creds_adopt_endpoint(xs_creds_t *c, const char *offering, xa_endpoint_t *ep) {
+    if (c->conn) { https_conn_free(c->conn); c->conn = NULL; }
+    xa_secret_free(&c->gs_token);
+    xa_secret_free(&c->passport);
+    c->gs_token = ep->token; ep->token = NULL;
+    snprintf(c->host, sizeof(c->host), "%s", ep->host);
+    snprintf(c->offering, sizeof(c->offering), "%s", offering);
+}
+int xs_resolve_title(xs_creds_t *c, const char *product_id, char *title_id,
+                     size_t title_capacity, int *use_f2p, unsigned *title_flags, xc_err_t *e) {
+    if (title_id && title_capacity) title_id[0] = 0;
+    if (use_f2p) *use_f2p = 0;
+    if (title_flags) *title_flags = 0;
+    if (!c || !product_id || !product_id[0] || !title_id || !title_capacity ||
+        !c->gs_token || !c->host[0]) {
+        set_err(e, HTTPS_EHTTP, "identificador do jogo ou credenciais Cloud invalidos");
+        return XS_ERR;
+    }
+    xa_endpoint_t standard = {0};
+    standard.token = c->gs_token; /* emprestado: nao liberar */
+    snprintf(standard.host, sizeof(standard.host), "%s", c->host);
+    xa_title_t *titles = NULL, selected = {0};
+    int count = 0;
+    int rc = xa_fetch_titles(&standard, &titles, &count, e);
+    if (rc != XA_OK) {
+        free(titles);
+        set_err(e, HTTPS_EHTTP, "nao foi possivel validar o catalogo xCloud da conta");
+        return XS_ERR;
+    }
+    if (xs_title_find_product(titles, count, product_id, 0, &selected) &&
+        (selected.flags & (XA_F_OWNED | XA_F_INSUB))) {
+        snprintf(title_id, title_capacity, "%s", selected.id);
+        if (title_flags) *title_flags = selected.flags;
+        free(titles);
+        xc_log("[cat] productId %.23s -> titleId %.47s (xgpuweb)", product_id, title_id);
+        return XS_OK;
+    }
+    free(titles);
+    if (!c->gssv_token) {
+        set_err(e, HTTPS_EHTTP, "credencial GSSV indisponivel para validar jogos F2P");
+        return XS_ERR;
+    }
+    xa_endpoint_t ads_endpoint = {0};
+    rc = xa_streaming_login("xgpuwebf2p", c->gssv_token, &ads_endpoint, e);
+    if (rc == XA_OK) {
+        xa_title_t *ads = NULL;
+        int ads_count = 0;
+        rc = xa_fetch_titles(&ads_endpoint, &ads, &ads_count, e);
+        if (rc == XA_OK && xs_title_find_product(ads, ads_count, product_id, XA_F_ADGRANT, &selected)) {
+            xs_creds_adopt_endpoint(c, "xgpuwebf2p", &ads_endpoint);
+            snprintf(title_id, title_capacity, "%s", selected.id);
+            if (title_flags) *title_flags = selected.flags | XA_F_ADSUP | XA_F_ADPLAY;
+            if (use_f2p) *use_f2p = 1;
+            free(ads);
+            xa_endpoint_free(&ads_endpoint);
+            xc_log("[cat] productId %.23s -> titleId %.47s (xgpuwebf2p)", product_id, title_id);
+            return XS_OK;
+        }
+        free(ads);
+    }
+    xa_endpoint_free(&ads_endpoint);
+    set_err(e, HTTPS_EHTTP, "jogo sem acesso Cloud nesta conta (compra, Game Pass ou concessao F2P)");
+    return XS_ERR;
+}
 int xs_creds_passport(xs_creds_t *c, xc_err_t *e) {
     xa_secret_free(&c->passport);
     if (!c->refresh) { set_err(e, HTTPS_EHTTP, "sem login salvo"); return XS_ELOGIN; }
