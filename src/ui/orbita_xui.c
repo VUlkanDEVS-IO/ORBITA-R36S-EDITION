@@ -316,7 +316,7 @@ int orbita_xui_init(SDL_Renderer *renderer) {
     }
     SDL_SetTextureBlendMode(g_texture,SDL_BLENDMODE_NONE);
     memset(&g_home,0,sizeof(g_home));
-    g_home.version="v1.4";
+    g_home.version="v2.0 DEV";
     /* XUI accepts only short A/B/X/Y/Start hints and overlaps long legacy
        labels. Keep the home hint compact; the real navigation is in the hub. */
     g_home.hint="A:Detalhes|B:Voltar";
