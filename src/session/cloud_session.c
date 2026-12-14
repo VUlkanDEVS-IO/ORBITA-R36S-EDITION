@@ -20,7 +20,6 @@ struct orbita_cloud_session {
     char host[128];
     char path[192];
     char title_id[48];
-    int curl_initialized;
 };
 
 static void secret_free(char **p) {
@@ -118,8 +117,6 @@ static int get_passport(orbita_cloud_session *s) {
 }
 orbita_cloud_session *orbita_cloud_session_open(void) {
     orbita_cloud_session *s=calloc(1,sizeof(*s));if(!s)return NULL;
-    if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK){free(s);return NULL;}
-    s->curl_initialized=1;
     if(msa_auth_copy_cloud_credentials(&s->gs_token,&s->refresh_token,s->host,sizeof(s->host))!=0) {
         orbita_cloud_session_close(s);return NULL;
     }
@@ -273,5 +270,5 @@ void orbita_cloud_session_close(orbita_cloud_session *s) {
     if(!s)return;
     orbita_cloud_session_stop(s);
     secret_free(&s->gs_token);secret_free(&s->refresh_token);secret_free(&s->passport);
-    if(s->curl_initialized)curl_global_cleanup();free(s);
+    free(s);
 }
