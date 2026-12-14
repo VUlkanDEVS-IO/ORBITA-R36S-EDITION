@@ -20,7 +20,7 @@
 #include <unistd.h>
 #include <time.h>
 
-#define AU_QUEUE_MAX 6
+#define AU_QUEUE_MAX 4
 #define AU_MAX_BYTES (2u * 1024u * 1024u)
 #define AU_QUEUE_MAX_BYTES (4u * 1024u * 1024u)
 
@@ -48,11 +48,11 @@ struct orbita_h264_decoder {
 static enum AVPixelFormat choose_hw_format(AVCodecContext *ctx,
                                             const enum AVPixelFormat *formats) {
     (void)ctx;
+    /* Hardware-only callback: a CPU pixel format must never be treated as
+       proof that the V4L2 Request decoder is actually accelerating. */
     for (const enum AVPixelFormat *p=formats; *p!=AV_PIX_FMT_NONE; ++p)
         if (*p==AV_PIX_FMT_DRM_PRIME) return *p;
-    for (const enum AVPixelFormat *p=formats; *p!=AV_PIX_FMT_NONE; ++p)
-        if (*p==AV_PIX_FMT_NV12 || *p==AV_PIX_FMT_YUV420P) return *p;
-    return formats[0];
+    return AV_PIX_FMT_NONE;
 }
 static void free_queue(orbita_h264_decoder *d) {
     au_node *n=d->head;
@@ -79,9 +79,13 @@ static AVCodecContext *open_v4l2_codec(orbita_h264_decoder *d, AVBufferRef **dev
         ctx->thread_count=1;ctx->thread_type=FF_THREAD_SLICE;
         ctx->get_format=choose_hw_format;ctx->hw_device_ctx=av_buffer_ref(hw);
         if(avcodec_open2(ctx,codec,NULL)>=0){
-            *device=hw;d->status.hardware=0;
+            *device=hw;
+            pthread_mutex_lock(&d->lock);
+            d->status.hardware=0;
+            d->status.backend=ORBITA_H264_BACKEND_V4L2;
             snprintf(d->status.detail,sizeof(d->status.detail),
-                     "V4L2 Request API inicializado; aguardando primeiro quadro (%s)",path);
+                     "V4L2 Request API inicializado; aguardando quadro DRM PRIME real (%s)",path);
+            pthread_mutex_unlock(&d->lock);
             return ctx;
         }
         avcodec_free_context(&ctx);av_buffer_unref(&hw);
@@ -114,6 +118,7 @@ static AVCodecContext *open_software_codec(orbita_h264_decoder *d) {
     if(avcodec_open2(ctx,codec,NULL)<0){avcodec_free_context(&ctx);return NULL;}
     pthread_mutex_lock(&d->lock);
     d->status.hardware=0;
+    d->status.backend=ORBITA_H264_BACKEND_FFMPEG;
     snprintf(d->status.detail,sizeof(d->status.detail),"FFmpeg software H.264 fallback (2 threads)");
     pthread_mutex_unlock(&d->lock);
     return ctx;
@@ -133,18 +138,20 @@ static int mpp_prepare_info_change(mpp_h264_decoder *m,MppFrame frame) {
     if(m->mpi->control(m->ctx,MPP_DEC_SET_INFO_CHANGE_READY,NULL)!=MPP_OK)return -1;
     return 0;
 }
-static int publish_frame(orbita_h264_decoder *d, AVFrame *decoded, struct SwsContext **sws, AVFrame **out_frame);
+static int publish_frame(orbita_h264_decoder *d, AVFrame *decoded, struct SwsContext **sws, AVFrame **out_frame, int *hardware_frame);
 static int mpp_publish_frame(orbita_h264_decoder *d,MppFrame frame,
                              struct SwsContext **sws, AVFrame **out_frame) {
     if(mpp_frame_get_errinfo(frame)||mpp_frame_get_discard(frame))return 1;
     MppBuffer buffer=mpp_frame_get_buffer(frame);
-    uint8_t *base=buffer?(uint8_t*)mpp_buffer_get_ptr(buffer):NULL;
-    if(!base)return -1;
+    if(!buffer||mpp_buffer_sync_ro_begin(buffer)!=MPP_OK)return -1;
+    uint8_t *base=(uint8_t*)mpp_buffer_get_ptr(buffer);
+    int result=-1;
+    if(!base)goto done;
     int w=(int)mpp_frame_get_width(frame),h=(int)mpp_frame_get_height(frame);
     int hs=(int)mpp_frame_get_hor_stride(frame),vs=(int)mpp_frame_get_ver_stride(frame);
-    if(w<=0||h<=0||hs<w||vs<h)return -1;
+    if(w<=0||h<=0||hs<w||vs<h)goto done;
     size_t ysize=(size_t)hs*vs,need=ysize+ysize/2;
-    if(mpp_buffer_get_size(buffer)<need)return -1;
+    if(mpp_buffer_get_size(buffer)<need)goto done;
     AVFrame src;memset(&src,0,sizeof(src));src.width=w;src.height=h;
     MppFrameFormat fmt=mpp_frame_get_fmt(frame);
     if(fmt==MPP_FMT_YUV420SP){
@@ -155,11 +162,19 @@ static int mpp_publish_frame(orbita_h264_decoder *d,MppFrame frame,
         src.linesize[0]=hs;src.linesize[1]=hs;
     }else if(fmt==MPP_FMT_YUV420P){
         size_t csize=(size_t)(hs/2)*(vs/2);
-        if(mpp_buffer_get_size(buffer)<ysize+2*csize)return -1;
+        if(mpp_buffer_get_size(buffer)<ysize+2*csize)goto done;
         src.format=AV_PIX_FMT_YUV420P;src.data[0]=base;src.data[1]=base+ysize;src.data[2]=base+ysize+csize;
         src.linesize[0]=hs;src.linesize[1]=hs/2;src.linesize[2]=hs/2;
-    }else return -1;
-    return publish_frame(d,&src,sws,out_frame);
+    }else goto done;
+    result=publish_frame(d,&src,sws,out_frame,NULL);
+    if(result==0){
+        pthread_mutex_lock(&d->lock);
+        d->status.hardware_frames_out++;
+        pthread_mutex_unlock(&d->lock);
+    }
+done:
+    mpp_buffer_sync_ro_end(buffer);
+    return result;
 }
 static int mpp_decode_access_unit(orbita_h264_decoder *d,mpp_h264_decoder *m,
                                   const uint8_t *data,size_t size,struct SwsContext **sws,
@@ -171,45 +186,56 @@ static int mpp_decode_access_unit(orbita_h264_decoder *d,mpp_h264_decoder *m,
     if(copy_ret!=MPP_OK)return -1;
     mpp_packet_set_pts(packet,0);
     MPP_RET ret=MPP_NOK;
+    int produced=0;
     for(int attempt=0;attempt<4;attempt++){
         ret=m->mpi->decode_put_packet(m->ctx,packet);
         if(ret==MPP_OK)break;
-        MppFrame pending=NULL;
-        if(m->mpi->decode_get_frame(m->ctx,&pending)==MPP_OK&&pending){
-            if(mpp_frame_get_info_change(pending))mpp_prepare_info_change(m,pending);
-            else mpp_publish_frame(d,pending,sws,out_frame);
-            mpp_frame_deinit(&pending);
-        }
-        sleep_one_ms();
+        /* MPP input can be full while the asynchronous hardware worker still
+           has an output frame. Wait briefly on the output port, drain it, retry. */
+        if(m->mpi->poll && m->mpi->poll(m->ctx,MPP_PORT_OUTPUT,(MppPollType)3)==MPP_OK){
+            MppFrame pending=NULL;
+            if(m->mpi->decode_get_frame(m->ctx,&pending)==MPP_OK&&pending){
+                if(mpp_frame_get_info_change(pending)){
+                    if(mpp_prepare_info_change(m,pending)!=0){mpp_frame_deinit(&pending);mpp_packet_deinit(&packet);return -1;}
+                }else if(mpp_publish_frame(d,pending,sws,out_frame)==0)produced++;
+                else {pthread_mutex_lock(&d->lock);d->status.frames_dropped++;pthread_mutex_unlock(&d->lock);}
+                mpp_frame_deinit(&pending);
+            }
+        }else sleep_one_ms();
     }
     if(ret!=MPP_OK){mpp_packet_deinit(&packet);return -1;}
-    int produced=0;
-    /* MPP is asynchronous on RK3326. Drain only immediately available frames:
-       the old 30 x 1ms loop could block the decoder worker for a frame interval
-       on every AU and accumulate video latency. */
+    /* The API is asynchronous: a short output-port poll allows RK3326 MPP to
+       publish frames without the old fixed 30 ms wait on every access unit. */
     for(int i=0;i<8;i++){
-        MppFrame frame=NULL;ret=m->mpi->decode_get_frame(m->ctx,&frame);
-        if(ret==MPP_ERR_TIMEOUT)break;
-        if(ret!=MPP_OK||!frame)break;
-        if(mpp_frame_get_info_change(frame)){
-            if(mpp_prepare_info_change(m,frame)!=0){mpp_frame_deinit(&frame);mpp_packet_deinit(&packet);return -1;}
+        MPP_RET ready=m->mpi->poll
+            ? m->mpi->poll(m->ctx,MPP_PORT_OUTPUT,(MppPollType)(i==0?5:0))
+            : (i==0?MPP_OK:MPP_ERR_TIMEOUT);
+        if(ready!=MPP_OK)break;
+        MppFrame decoded=NULL;
+        ret=m->mpi->decode_get_frame(m->ctx,&decoded);
+        if(ret!=MPP_OK||!decoded)break;
+        if(mpp_frame_get_info_change(decoded)){
+            if(mpp_prepare_info_change(m,decoded)!=0){mpp_frame_deinit(&decoded);mpp_packet_deinit(&packet);return -1;}
         }else{
-            if(mpp_publish_frame(d,frame,sws,out_frame)==0)produced++;
+            if(mpp_publish_frame(d,decoded,sws,out_frame)==0)produced++;
             else {pthread_mutex_lock(&d->lock);d->status.frames_dropped++;pthread_mutex_unlock(&d->lock);}
         }
-        mpp_frame_deinit(&frame);
+        mpp_frame_deinit(&decoded);
     }
     mpp_packet_deinit(&packet);
     return produced;
 }
 static int publish_frame(orbita_h264_decoder *d, AVFrame *decoded,
-                         struct SwsContext **sws, AVFrame **out_frame) {
+                         struct SwsContext **sws, AVFrame **out_frame,
+                         int *hardware_frame) {
     AVFrame *source=decoded,*transfer=NULL;
+    if(hardware_frame)*hardware_frame=0;
     if(decoded->format==AV_PIX_FMT_DRM_PRIME){
         transfer=av_frame_alloc();
         if(!transfer)return -1;
         if(av_hwframe_transfer_data(transfer,decoded,0)<0){av_frame_free(&transfer);return -1;}
         source=transfer;
+        if(hardware_frame)*hardware_frame=1;
     }
     struct SwsContext *sc=sws_getCachedContext(*sws,source->width,source->height,
         (enum AVPixelFormat)source->format,ORBITA_VIDEO_WIDTH,ORBITA_VIDEO_HEIGHT,
@@ -256,7 +282,8 @@ static int decode_software_access_unit(orbita_h264_decoder *d,
                                        AVPacket *pkt, AVFrame *frame,
                                        const uint8_t *data, size_t size,
                                        struct SwsContext **sws,
-                                       AVFrame **out_frame) {
+                                       AVFrame **out_frame,
+                                       uint32_t *hardware_frames) {
     if (!ctx || !pkt || !frame || !data || size == 0 || size > INT_MAX)
         return -1;
     av_packet_unref(pkt);
@@ -265,9 +292,15 @@ static int decode_software_access_unit(orbita_h264_decoder *d,
     int rc = avcodec_send_packet(ctx, pkt);
     if (rc == AVERROR(EAGAIN)) {
         while (avcodec_receive_frame(ctx, frame) >= 0) {
-            if (publish_frame(d, frame, sws, out_frame) != 0) {
+            int hw_frame=0;
+            if (publish_frame(d, frame, sws, out_frame, &hw_frame) != 0) {
                 pthread_mutex_lock(&d->lock);
                 d->status.frames_dropped++;
+                pthread_mutex_unlock(&d->lock);
+            } else {
+                pthread_mutex_lock(&d->lock);
+                if(hw_frame){d->status.hardware_frames_out++;if(hardware_frames)(*hardware_frames)++;}
+                else d->status.software_frames_out++;
                 pthread_mutex_unlock(&d->lock);
             }
             av_frame_unref(frame);
@@ -283,8 +316,14 @@ static int decode_software_access_unit(orbita_h264_decoder *d,
     }
     int produced = 0;
     while (avcodec_receive_frame(ctx, frame) >= 0) {
-        if (publish_frame(d, frame, sws, out_frame) == 0) produced++;
-        else {
+        int hw_frame=0;
+        if (publish_frame(d, frame, sws, out_frame, &hw_frame) == 0) {
+            produced++;
+            pthread_mutex_lock(&d->lock);
+            if(hw_frame){d->status.hardware_frames_out++;if(hardware_frames)(*hardware_frames)++;}
+            else d->status.software_frames_out++;
+            pthread_mutex_unlock(&d->lock);
+        } else {
             pthread_mutex_lock(&d->lock);
             d->status.frames_dropped++;
             pthread_mutex_unlock(&d->lock);
@@ -297,32 +336,36 @@ static int decode_software_access_unit(orbita_h264_decoder *d,
 static void *decoder_thread(void *arg) {
     orbita_h264_decoder *d=arg;
     AVBufferRef *device=NULL;
-    AVCodecContext *ctx=open_v4l2_codec(d,&device);
+    AVCodecContext *ctx=NULL;
     mpp_h264_decoder mpp={0};
-    int backend=1; /* 1=V4L2 Request, 2=Rockchip MPP, 3=software, 4=unavailable */
+    int backend=ORBITA_H264_BACKEND_NONE; /* MPP -> V4L2 DRM PRIME -> FFmpeg */
     int mpp_no_output_aus=0;
     int v4l2_no_output_aus=0;
-    if(!ctx){
-        if(open_mpp_decoder(&mpp)==0){
-            backend=2;
-            d->status.hardware=0; /* MPP init is not proof of a decoded frame. */
-            snprintf(d->status.detail,sizeof(d->status.detail),
-                     "Rockchip MPP inicializado; aguardando primeiro quadro H.264");
-        }else{
-            backend=3;ctx=open_software_codec(d);
-        }
+    int slow_decode_streak=0;
+    /* RK3326: MPP is attempted first. A V4L2 context opening is not proof
+       that its frame path is hardware accelerated. */
+    if(open_mpp_decoder(&mpp)==0){
+        backend=ORBITA_H264_BACKEND_MPP;
+        d->status.backend=backend;
+        d->status.hardware=0;
+        snprintf(d->status.detail,sizeof(d->status.detail),
+                 "Rockchip MPP inicializado; aguardando primeiro quadro H.264 real");
+    }else{
+        ctx=open_v4l2_codec(d,&device);
+        if(ctx)backend=ORBITA_H264_BACKEND_V4L2;
+        else {backend=ORBITA_H264_BACKEND_FFMPEG;ctx=open_software_codec(d);}
     }
     pthread_mutex_lock(&d->lock);
-    d->init_result=(ctx||backend==2)?0:-1;d->initialized=1;
+    d->init_result=(ctx||backend==ORBITA_H264_BACKEND_MPP)?0:-1;d->initialized=1;
     if(d->init_result!=0)snprintf(d->status.detail,sizeof(d->status.detail),"Falha ao abrir decoder H.264");
     pthread_cond_broadcast(&d->wake);
     pthread_mutex_unlock(&d->lock);
-    if(!ctx&&backend!=2){av_buffer_unref(&device);return NULL;}
+    if(!ctx&&backend!=ORBITA_H264_BACKEND_MPP){av_buffer_unref(&device);return NULL;}
     AVPacket *pkt=ctx?av_packet_alloc():NULL;
     AVFrame *frame=ctx?av_frame_alloc():NULL;
     struct SwsContext *sws=NULL;
     AVFrame *out_frame=NULL;
-    while(backend==2||(pkt&&frame)){
+    while(backend==ORBITA_H264_BACKEND_MPP||(pkt&&frame)){
         pthread_mutex_lock(&d->lock);
         while(!d->stopping&&!d->head)pthread_cond_wait(&d->wake,&d->lock);
         if(d->stopping){pthread_mutex_unlock(&d->lock);break;}
@@ -333,14 +376,15 @@ static void *decoder_thread(void *arg) {
         pthread_mutex_unlock(&d->lock);
 
         uint64_t decode_started=monotonic_us();
-        if(backend==2){
+        if(backend==ORBITA_H264_BACKEND_MPP){
             int produced=mpp_decode_access_unit(d,&mpp,n->data,n->size,&sws,&out_frame);
             if(produced>0){
-                mpp_no_output_aus=0;
+                mpp_no_output_aus=mpp_no_output_aus>2?mpp_no_output_aus-2:0;
                 pthread_mutex_lock(&d->lock);
-                d->status.hardware=1; /* Only now has MPP produced a real frame. */
+                d->status.hardware=1;
+                d->status.backend=ORBITA_H264_BACKEND_MPP;
                 snprintf(d->status.detail,sizeof(d->status.detail),
-                         "Rockchip MPP H.264 validado: primeiro quadro decodificado");
+                         "Rockchip MPP H.264 validado por quadro decodificado");
                 pthread_mutex_unlock(&d->lock);
             }else if(produced==0){
                 mpp_no_output_aus++;
@@ -349,46 +393,87 @@ static void *decoder_thread(void *arg) {
             /* An initialized but non-producing MPP backend used to remain
                selected forever. Fall back after a hard error or 45 AUs with
                no frame; ask xCloud for an IDR so software restarts cleanly. */
-            if(produced<0 || mpp_no_output_aus>=45){
-                AVCodecContext *fallback=open_software_codec(d);
+            if(produced<0 || mpp_no_output_aus>=45 || slow_decode_streak>=3){
+                /* MPP failed its sustained-output gate. Try V4L2 only with a
+                   DRM PRIME-only pixel format, then use FFmpeg as fallback. */
+                AVBufferRef *fallback_device=NULL;
+                AVCodecContext *fallback=open_v4l2_codec(d,&fallback_device);
                 AVPacket *fallback_pkt=fallback?av_packet_alloc():NULL;
                 AVFrame *fallback_frame=fallback?av_frame_alloc():NULL;
                 if(fallback && fallback_pkt && fallback_frame){
-                    ctx=fallback;pkt=fallback_pkt;frame=fallback_frame;backend=3;
+                    ctx=fallback;device=fallback_device;pkt=fallback_pkt;frame=fallback_frame;
+                    backend=ORBITA_H264_BACKEND_V4L2;
                     close_mpp_decoder(&mpp);
                     pthread_mutex_lock(&d->lock);
                     d->status.hardware=0;
+                    d->status.backend=backend;
                     snprintf(d->status.detail,sizeof(d->status.detail),
-                             "MPP sem decodificacao sustentada; fallback FFmpeg ARM64 (2 threads)");
+                             "MPP sem saida sustentada; tentando V4L2 DRM PRIME");
                     d->status.request_keyframe=1;
-                    if(!n->idr){d->waiting_idr=1;free_queue(d);}
+                    if(!n->idr){d->status.stale_queued_dropped+=(uint64_t)d->queued;d->waiting_idr=1;free_queue(d);}
                     pthread_mutex_unlock(&d->lock);
-                    if(n->idr)
-                        (void)decode_software_access_unit(d,ctx,pkt,frame,n->data,n->size,&sws,&out_frame);
+                    if(n->idr){
+                        uint32_t hw_frames=0;
+                        int decoded=decode_software_access_unit(d,ctx,pkt,frame,n->data,n->size,&sws,&out_frame,&hw_frames);
+                        if(hw_frames>0){
+                            pthread_mutex_lock(&d->lock);d->status.hardware=1;pthread_mutex_unlock(&d->lock);
+                        }else if(decoded>0){
+                            /* V4L2 produced CPU frames, not hardware surfaces. */
+                            av_packet_free(&pkt);av_frame_free(&frame);avcodec_free_context(&ctx);av_buffer_unref(&device);
+                            ctx=open_software_codec(d);pkt=ctx?av_packet_alloc():NULL;frame=ctx?av_frame_alloc():NULL;
+                            if(ctx&&pkt&&frame){
+                                backend=ORBITA_H264_BACKEND_FFMPEG;
+                                pthread_mutex_lock(&d->lock);d->status.backend=backend;d->status.hardware=0;
+                                snprintf(d->status.detail,sizeof(d->status.detail),"V4L2 sem DRM PRIME; FFmpeg software fallback");
+                                pthread_mutex_unlock(&d->lock);
+                            }else backend=ORBITA_H264_BACKEND_NONE;
+                        }
+                    }
+                    v4l2_no_output_aus=0;slow_decode_streak=0;
                 }else{
                     if(fallback)avcodec_free_context(&fallback);
+                    av_buffer_unref(&fallback_device);
                     av_packet_free(&fallback_pkt);av_frame_free(&fallback_frame);
-                    pthread_mutex_lock(&d->lock);
-                    d->status.frames_dropped++;
-                    d->status.request_keyframe=1;
-                    d->status.hardware=0;
-                    snprintf(d->status.detail,sizeof(d->status.detail),
-                             "MPP nao produziu video e fallback FFmpeg indisponivel");
-                    pthread_mutex_unlock(&d->lock);
-                    backend=4;
+                    close_mpp_decoder(&mpp);
+                    ctx=open_software_codec(d);pkt=ctx?av_packet_alloc():NULL;frame=ctx?av_frame_alloc():NULL;
+                    if(ctx&&pkt&&frame){
+                        backend=ORBITA_H264_BACKEND_FFMPEG;
+                        pthread_mutex_lock(&d->lock);
+                        d->status.hardware=0;d->status.backend=backend;
+                        snprintf(d->status.detail,sizeof(d->status.detail),
+                                 "MPP/V4L2 sem hardware; fallback FFmpeg ARM64 (2 threads)");
+                        d->status.request_keyframe=1;
+                        if(!n->idr){d->status.stale_queued_dropped+=(uint64_t)d->queued;d->waiting_idr=1;free_queue(d);}
+                        pthread_mutex_unlock(&d->lock);
+                        if(n->idr)(void)decode_software_access_unit(d,ctx,pkt,frame,n->data,n->size,&sws,&out_frame,NULL);
+                    }else{
+                        av_packet_free(&pkt);av_frame_free(&frame);avcodec_free_context(&ctx);av_buffer_unref(&device);
+                        pthread_mutex_lock(&d->lock);
+                        d->status.frames_dropped++;d->status.request_keyframe=1;d->status.hardware=0;
+                        d->status.backend=ORBITA_H264_BACKEND_NONE;
+                        snprintf(d->status.detail,sizeof(d->status.detail),
+                                 "MPP/V4L2/FFmpeg indisponiveis; sessao xCloud/audio mantida");
+                        pthread_mutex_unlock(&d->lock);
+                        backend=ORBITA_H264_BACKEND_NONE;
+                    }
+                    slow_decode_streak=0;
                 }
             }
-        }else if(backend==1||backend==3){
-            int sw_frames=decode_software_access_unit(d,ctx,pkt,frame,n->data,n->size,&sws,&out_frame);
-            if(backend==1 && sw_frames>0){
+        }else if(backend==ORBITA_H264_BACKEND_V4L2||backend==ORBITA_H264_BACKEND_FFMPEG){
+            uint32_t hw_frames=0;
+            int sw_frames=decode_software_access_unit(d,ctx,pkt,frame,n->data,n->size,&sws,&out_frame,
+                                                       backend==ORBITA_H264_BACKEND_V4L2?&hw_frames:NULL);
+            if(backend==ORBITA_H264_BACKEND_V4L2 && hw_frames>0){
                 v4l2_no_output_aus=0;
                 pthread_mutex_lock(&d->lock);
                 d->status.hardware=1;
+                d->status.backend=ORBITA_H264_BACKEND_V4L2;
                 snprintf(d->status.detail,sizeof(d->status.detail),
-                         "V4L2 Request API H.264 validado: quadro decodificado");
+                         "V4L2 Request API H.264 validado por quadro DRM PRIME transferido");
                 pthread_mutex_unlock(&d->lock);
-            }else if(backend==1 && sw_frames==0){
+            }else if(backend==ORBITA_H264_BACKEND_V4L2){
                 v4l2_no_output_aus++;
+                if(sw_frames>0)v4l2_no_output_aus+=5;
             }
             if(sw_frames<0){
                 pthread_mutex_lock(&d->lock);
@@ -401,12 +486,12 @@ static void *decoder_thread(void *arg) {
                some ArkOS kernels. Do not leave the stream frozen forever:
                after 45 AUs without output (or a decode error), try RK MPP,
                then software FFmpeg as the final fallback. */
-            if(backend==1 && (sw_frames<0 || v4l2_no_output_aus>=45)){
+            if(backend==ORBITA_H264_BACKEND_V4L2 && (sw_frames<0 || v4l2_no_output_aus>=45 || slow_decode_streak>=3)){
                 avcodec_free_context(&ctx);
                 av_packet_free(&pkt);
                 av_frame_free(&frame);
                 av_buffer_unref(&device);
-                int mpp_ok=open_mpp_decoder(&mpp)==0;
+                int mpp_ok=0; /* MPP was already attempted first in this build. */
                 pthread_mutex_lock(&d->lock);
                 d->status.hardware=0;
                 d->status.request_keyframe=1;
@@ -434,14 +519,15 @@ static void *decoder_thread(void *arg) {
                     pkt=ctx?av_packet_alloc():NULL;
                     frame=ctx?av_frame_alloc():NULL;
                     if(ctx && pkt && frame){
-                        backend=3;
+                        backend=ORBITA_H264_BACKEND_FFMPEG;
                         pthread_mutex_lock(&d->lock);
+                        d->status.backend=backend;d->status.hardware=0;
                         snprintf(d->status.detail,sizeof(d->status.detail),
-                                 "V4L2/MPP sem saida; fallback FFmpeg ARM64 (2 threads)");
+                                 "V4L2 sem quadro DRM PRIME; fallback FFmpeg ARM64 (2 threads)");
                         if(!n->idr){d->waiting_idr=1;free_queue(d);}
                         pthread_mutex_unlock(&d->lock);
                         if(n->idr)
-                            (void)decode_software_access_unit(d,ctx,pkt,frame,n->data,n->size,&sws,&out_frame);
+                            (void)decode_software_access_unit(d,ctx,pkt,frame,n->data,n->size,&sws,&out_frame,NULL);
                     }else{
                         if(ctx)avcodec_free_context(&ctx);
                         av_packet_free(&pkt);av_frame_free(&frame);
@@ -456,6 +542,11 @@ static void *decoder_thread(void *arg) {
             }
         }
         uint64_t decode_ended=monotonic_us();
+        uint64_t decode_duration=decode_ended>=decode_started?decode_ended-decode_started:0;
+        if(backend==ORBITA_H264_BACKEND_MPP||backend==ORBITA_H264_BACKEND_V4L2){
+            if(decode_duration>45000u)slow_decode_streak++;
+            else slow_decode_streak=0;
+        }
         pthread_mutex_lock(&d->lock);
         if(decode_ended>=decode_started){
             d->status.decode_last_us=decode_ended-decode_started;
@@ -468,7 +559,7 @@ static void *decoder_thread(void *arg) {
     }
     sws_freeContext(sws);av_frame_free(&out_frame);av_frame_free(&frame);av_packet_free(&pkt);
     avcodec_free_context(&ctx);av_buffer_unref(&device);
-    if(backend==2||backend==4)close_mpp_decoder(&mpp);
+    close_mpp_decoder(&mpp);
     return NULL;
 }
 orbita_h264_decoder *orbita_h264_decoder_create(void) {
@@ -498,10 +589,17 @@ int orbita_h264_decoder_push(orbita_h264_decoder *d,const uint8_t *data,size_t s
     pthread_mutex_lock(&d->lock);
     d->status.frames_in++;
     if(d->waiting_idr&&!idr){d->status.frames_dropped++;pthread_mutex_unlock(&d->lock);free(n->data);free(n);return 0;}
-    if(idr)d->waiting_idr=0;
+    if(idr){
+        /* A new IDR invalidates every older queued P frame. Keep latency low. */
+        d->status.stale_queued_dropped+=(uint64_t)d->queued;
+        free_queue(d);
+        d->waiting_idr=0;
+    }
     if(d->queued>=AU_QUEUE_MAX || d->queue_bytes+size>AU_QUEUE_MAX_BYTES){
         free_queue(d);d->waiting_idr=1;d->status.frames_dropped++;
         d->status.queue_overflows++;
+        d->status.request_keyframe=1; /* ask xCloud for a fresh IDR immediately */
+        d->status.stale_queued_dropped+=(uint64_t)d->queued;
         if(!idr){pthread_mutex_unlock(&d->lock);free(n->data);free(n);return 0;}
         d->waiting_idr=0;
     }
