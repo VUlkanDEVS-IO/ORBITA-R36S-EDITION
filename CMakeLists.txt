@@ -47,6 +47,7 @@ target_compile_options(orbita-auth PRIVATE -Wall -Wextra -Wpedantic -O2)
 
 add_executable(orbita-r36s
   src/main.c
+  src/session/cloud_session.c
   src/webrtc/xc_webrtc.c
   src/webrtc/orbita_webrtc.c
   src/webrtc/xc_jitter.c
@@ -67,6 +68,9 @@ target_include_directories(orbita-r36s PRIVATE
   src/ui/original
   third_party/qrcodegen
   src/webrtc
+  src/auth
+  src/session
+  third_party/orbita/source/login/cjson
   "${ORBITA_WEBRTC_ROOT}/include")
 target_link_libraries(orbita-r36s PRIVATE
   PkgConfig::SDL2 orbita-portable orbita-linux-platform orbita-auth orbita-audio orbita-video m)
