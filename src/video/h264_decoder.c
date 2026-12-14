@@ -112,8 +112,10 @@ static AVCodecContext *open_software_codec(orbita_h264_decoder *d) {
     ctx->flags|=AV_CODEC_FLAG_LOW_DELAY;ctx->flags2|=AV_CODEC_FLAG2_FAST;
     ctx->thread_count=2;ctx->thread_type=FF_THREAD_SLICE;
     if(avcodec_open2(ctx,codec,NULL)<0){avcodec_free_context(&ctx);return NULL;}
+    pthread_mutex_lock(&d->lock);
     d->status.hardware=0;
-    snprintf(d->status.detail,sizeof(d->status.detail),"V4L2/MPP unavailable; FFmpeg software H.264 fallback");
+    snprintf(d->status.detail,sizeof(d->status.detail),"FFmpeg software H.264 fallback (2 threads)");
+    pthread_mutex_unlock(&d->lock);
     return ctx;
 }
 static void sleep_one_ms(void) {
@@ -299,6 +301,7 @@ static void *decoder_thread(void *arg) {
     mpp_h264_decoder mpp={0};
     int backend=1; /* 1=V4L2 Request, 2=Rockchip MPP, 3=software, 4=unavailable */
     int mpp_no_output_aus=0;
+    int v4l2_no_output_aus=0;
     if(!ctx){
         if(open_mpp_decoder(&mpp)==0){
             backend=2;
@@ -378,17 +381,78 @@ static void *decoder_thread(void *arg) {
         }else if(backend==1||backend==3){
             int sw_frames=decode_software_access_unit(d,ctx,pkt,frame,n->data,n->size,&sws,&out_frame);
             if(backend==1 && sw_frames>0){
+                v4l2_no_output_aus=0;
                 pthread_mutex_lock(&d->lock);
                 d->status.hardware=1;
                 snprintf(d->status.detail,sizeof(d->status.detail),
                          "V4L2 Request API H.264 validado: quadro decodificado");
                 pthread_mutex_unlock(&d->lock);
+            }else if(backend==1 && sw_frames==0){
+                v4l2_no_output_aus++;
             }
             if(sw_frames<0){
                 pthread_mutex_lock(&d->lock);
                 d->status.frames_dropped++;d->waiting_idr=1;
                 d->status.request_keyframe=1;
                 pthread_mutex_unlock(&d->lock);
+            }
+
+            /* V4L2 device creation can succeed without producing frames on
+               some ArkOS kernels. Do not leave the stream frozen forever:
+               after 45 AUs without output (or a decode error), try RK MPP,
+               then software FFmpeg as the final fallback. */
+            if(backend==1 && (sw_frames<0 || v4l2_no_output_aus>=45)){
+                avcodec_free_context(&ctx);
+                av_packet_free(&pkt);
+                av_frame_free(&frame);
+                av_buffer_unref(&device);
+                int mpp_ok=open_mpp_decoder(&mpp)==0;
+                pthread_mutex_lock(&d->lock);
+                d->status.hardware=0;
+                d->status.request_keyframe=1;
+                pthread_mutex_unlock(&d->lock);
+                if(mpp_ok){
+                    backend=2;
+                    mpp_no_output_aus=0;
+                    pthread_mutex_lock(&d->lock);
+                    snprintf(d->status.detail,sizeof(d->status.detail),
+                             "V4L2 sem quadros; alternando para Rockchip MPP H.264");
+                    if(!n->idr){d->waiting_idr=1;free_queue(d);}
+                    pthread_mutex_unlock(&d->lock);
+                    if(n->idr){
+                        int mpp_frames=mpp_decode_access_unit(d,&mpp,n->data,n->size,&sws,&out_frame);
+                        if(mpp_frames>0){
+                            pthread_mutex_lock(&d->lock);
+                            d->status.hardware=1;
+                            snprintf(d->status.detail,sizeof(d->status.detail),
+                                     "Rockchip MPP H.264 validado apos fallback V4L2");
+                            pthread_mutex_unlock(&d->lock);
+                        }else if(mpp_frames==0)mpp_no_output_aus=1;
+                    }
+                }else{
+                    ctx=open_software_codec(d);
+                    pkt=ctx?av_packet_alloc():NULL;
+                    frame=ctx?av_frame_alloc():NULL;
+                    if(ctx && pkt && frame){
+                        backend=3;
+                        pthread_mutex_lock(&d->lock);
+                        snprintf(d->status.detail,sizeof(d->status.detail),
+                                 "V4L2/MPP sem saida; fallback FFmpeg ARM64 (2 threads)");
+                        if(!n->idr){d->waiting_idr=1;free_queue(d);}
+                        pthread_mutex_unlock(&d->lock);
+                        if(n->idr)
+                            (void)decode_software_access_unit(d,ctx,pkt,frame,n->data,n->size,&sws,&out_frame);
+                    }else{
+                        if(ctx)avcodec_free_context(&ctx);
+                        av_packet_free(&pkt);av_frame_free(&frame);
+                        pthread_mutex_lock(&d->lock);
+                        d->status.frames_dropped++;
+                        snprintf(d->status.detail,sizeof(d->status.detail),
+                                 "V4L2/MPP sem saida e fallback FFmpeg indisponivel");
+                        pthread_mutex_unlock(&d->lock);
+                        backend=4;
+                    }
+                }
             }
         }
         uint64_t decode_ended=monotonic_us();
