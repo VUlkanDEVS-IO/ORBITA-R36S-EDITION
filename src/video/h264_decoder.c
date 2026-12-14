@@ -6,12 +6,17 @@
 #include <libavutil/imgutils.h>
 #include <libavutil/pixfmt.h>
 #include <libswscale/swscale.h>
+#include "rk_mpi.h"
+#include "mpp_frame.h"
+#include "mpp_packet.h"
+#include "mpp_buffer.h"
 #include <errno.h>
 #include <pthread.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define AU_QUEUE_MAX 2
 #define AU_MAX_BYTES (1024u * 1024u)
@@ -50,40 +55,136 @@ static void free_queue(orbita_h264_decoder *d) {
     while(n){au_node *next=n->next;free(n->data);free(n);n=next;}
     d->head=d->tail=NULL;d->queued=0;
 }
-static AVCodecContext *open_codec(orbita_h264_decoder *d, AVBufferRef **device) {
+typedef struct {
+    MppCtx ctx;
+    MppApi *mpi;
+    MppBufferGroup group;
+} mpp_h264_decoder;
+
+static AVCodecContext *open_v4l2_codec(orbita_h264_decoder *d, AVBufferRef **device) {
     const AVCodec *codec=avcodec_find_decoder(AV_CODEC_ID_H264);
-    if(!codec){snprintf(d->status.detail,sizeof(d->status.detail),"FFmpeg H.264 decoder unavailable");return NULL;}
+    if(!codec)return NULL;
     for(int i=0;i<8;i++){
         char path[32];snprintf(path,sizeof(path),"/dev/media%d",i);
         AVBufferRef *hw=NULL;
-        int rc=av_hwdevice_ctx_create(&hw,AV_HWDEVICE_TYPE_V4L2REQUEST,path,NULL,0);
-        if(rc<0)continue;
+        if(av_hwdevice_ctx_create(&hw,AV_HWDEVICE_TYPE_V4L2REQUEST,path,NULL,0)<0)continue;
         AVCodecContext *ctx=avcodec_alloc_context3(codec);
         if(!ctx){av_buffer_unref(&hw);return NULL;}
-        ctx->flags|=AV_CODEC_FLAG_LOW_DELAY;
-        ctx->flags2|=AV_CODEC_FLAG2_FAST;
-        ctx->thread_count=1;
-        ctx->thread_type=FF_THREAD_SLICE;
-        ctx->get_format=choose_hw_format;
-        ctx->hw_device_ctx=av_buffer_ref(hw);
-        rc=avcodec_open2(ctx,codec,NULL);
-        if(rc>=0){
+        ctx->flags|=AV_CODEC_FLAG_LOW_DELAY;ctx->flags2|=AV_CODEC_FLAG2_FAST;
+        ctx->thread_count=1;ctx->thread_type=FF_THREAD_SLICE;
+        ctx->get_format=choose_hw_format;ctx->hw_device_ctx=av_buffer_ref(hw);
+        if(avcodec_open2(ctx,codec,NULL)>=0){
             *device=hw;d->status.hardware=1;
             snprintf(d->status.detail,sizeof(d->status.detail),"V4L2 Request API H.264 (%s)",path);
             return ctx;
         }
         avcodec_free_context(&ctx);av_buffer_unref(&hw);
     }
+    return NULL;
+}
+static int open_mpp_decoder(mpp_h264_decoder *m) {
+    memset(m,0,sizeof(*m));
+    if(access("/dev/mpp_service",R_OK|W_OK)!=0)return -1;
+    if(mpp_check_support_format(MPP_CTX_DEC,MPP_VIDEO_CodingAVC)!=MPP_OK)return -1;
+    if(mpp_create(&m->ctx,&m->mpi)!=MPP_OK)return -1;
+    if(mpp_init(m->ctx,MPP_CTX_DEC,MPP_VIDEO_CodingAVC)!=MPP_OK){
+        mpp_destroy(m->ctx);memset(m,0,sizeof(*m));return -1;
+    }
+    return 0;
+}
+static void close_mpp_decoder(mpp_h264_decoder *m) {
+    if(!m)return;
+    if(m->ctx)mpp_destroy(m->ctx);
+    if(m->group)mpp_buffer_group_put(m->group);
+    memset(m,0,sizeof(*m));
+}
+static AVCodecContext *open_software_codec(orbita_h264_decoder *d) {
+    const AVCodec *codec=avcodec_find_decoder(AV_CODEC_ID_H264);
+    if(!codec)return NULL;
     AVCodecContext *ctx=avcodec_alloc_context3(codec);
     if(!ctx)return NULL;
-    ctx->flags|=AV_CODEC_FLAG_LOW_DELAY;
-    ctx->flags2|=AV_CODEC_FLAG2_FAST;
-    ctx->thread_count=2;
-    ctx->thread_type=FF_THREAD_SLICE;
+    ctx->flags|=AV_CODEC_FLAG_LOW_DELAY;ctx->flags2|=AV_CODEC_FLAG2_FAST;
+    ctx->thread_count=2;ctx->thread_type=FF_THREAD_SLICE;
     if(avcodec_open2(ctx,codec,NULL)<0){avcodec_free_context(&ctx);return NULL;}
     d->status.hardware=0;
-    snprintf(d->status.detail,sizeof(d->status.detail),"V4L2 Request API indisponivel; FFmpeg software fallback");
+    snprintf(d->status.detail,sizeof(d->status.detail),"V4L2/MPP unavailable; FFmpeg software H.264 fallback");
     return ctx;
+}
+static void sleep_one_ms(void) {
+    struct timespec ts={0,1000000};nanosleep(&ts,NULL);
+}
+static int mpp_prepare_info_change(mpp_h264_decoder *m,MppFrame frame) {
+    size_t buf_size=mpp_frame_get_buf_size(frame);
+    if(!m->group){
+        if(mpp_buffer_group_get_internal(&m->group,MPP_BUFFER_TYPE_ION)!=MPP_OK)return -1;
+    }else{
+        mpp_buffer_group_clear(m->group);
+    }
+    if(mpp_buffer_group_limit_config(m->group,buf_size,24)!=MPP_OK)return -1;
+    if(m->mpi->control(m->ctx,MPP_DEC_SET_EXT_BUF_GROUP,m->group)!=MPP_OK)return -1;
+    if(m->mpi->control(m->ctx,MPP_DEC_SET_INFO_CHANGE_READY,NULL)!=MPP_OK)return -1;
+    return 0;
+}
+static int mpp_publish_frame(orbita_h264_decoder *d,MppFrame frame,
+                             struct SwsContext **sws) {
+    if(mpp_frame_get_errinfo(frame)||mpp_frame_get_discard(frame))return 0;
+    MppBuffer buffer=mpp_frame_get_buffer(frame);
+    uint8_t *base=buffer?(uint8_t*)mpp_buffer_get_ptr(buffer):NULL;
+    if(!base)return -1;
+    int w=(int)mpp_frame_get_width(frame),h=(int)mpp_frame_get_height(frame);
+    int hs=(int)mpp_frame_get_hor_stride(frame),vs=(int)mpp_frame_get_ver_stride(frame);
+    if(w<=0||h<=0||hs<w||vs<h)return -1;
+    size_t ysize=(size_t)hs*vs,need=ysize+ysize/2;
+    if(mpp_buffer_get_size(buffer)<need)return -1;
+    AVFrame src;memset(&src,0,sizeof(src));src.width=w;src.height=h;
+    MppFrameFormat fmt=mpp_frame_get_fmt(frame);
+    if(fmt==MPP_FMT_YUV420SP){
+        src.format=AV_PIX_FMT_NV12;src.data[0]=base;src.data[1]=base+ysize;
+        src.linesize[0]=hs;src.linesize[1]=hs;
+    }else if(fmt==MPP_FMT_YUV420SP_VU){
+        src.format=AV_PIX_FMT_NV21;src.data[0]=base;src.data[1]=base+ysize;
+        src.linesize[0]=hs;src.linesize[1]=hs;
+    }else if(fmt==MPP_FMT_YUV420P){
+        size_t csize=(size_t)(hs/2)*(vs/2);
+        if(mpp_buffer_get_size(buffer)<ysize+2*csize)return -1;
+        src.format=AV_PIX_FMT_YUV420P;src.data[0]=base;src.data[1]=base+ysize;src.data[2]=base+ysize+csize;
+        src.linesize[0]=hs;src.linesize[1]=hs/2;src.linesize[2]=hs/2;
+    }else return -1;
+    return publish_frame(d,&src,sws);
+}
+static int mpp_decode_access_unit(orbita_h264_decoder *d,mpp_h264_decoder *m,
+                                  const uint8_t *data,size_t size,struct SwsContext **sws) {
+    MppPacket packet=NULL;
+    if(mpp_packet_init(&packet,(void*)data,size)!=MPP_OK)return -1;
+    mpp_packet_set_pts(packet,0);
+    MPP_RET ret=MPP_NOK;
+    for(int attempt=0;attempt<4;attempt++){
+        ret=m->mpi->decode_put_packet(m->ctx,packet);
+        if(ret==MPP_OK)break;
+        MppFrame pending=NULL;
+        if(m->mpi->decode_get_frame(m->ctx,&pending)==MPP_OK&&pending){
+            if(mpp_frame_get_info_change(pending))mpp_prepare_info_change(m,pending);
+            else mpp_publish_frame(d,pending,sws);
+            mpp_frame_deinit(&pending);
+        }
+        sleep_one_ms();
+    }
+    if(ret!=MPP_OK){mpp_packet_deinit(&packet);return -1;}
+    int produced=0;
+    for(int i=0;i<20;i++){
+        MppFrame frame=NULL;ret=m->mpi->decode_get_frame(m->ctx,&frame);
+        if(ret==MPP_ERR_TIMEOUT){if(i<4){sleep_one_ms();continue;}break;}
+        if(ret!=MPP_OK||!frame)break;
+        if(mpp_frame_get_info_change(frame)){
+            if(mpp_prepare_info_change(m,frame)!=0){mpp_frame_deinit(&frame);mpp_packet_deinit(&packet);return -1;}
+        }else{
+            if(mpp_publish_frame(d,frame,sws)==0)produced++;
+            else {pthread_mutex_lock(&d->lock);d->status.frames_dropped++;pthread_mutex_unlock(&d->lock);}
+        }
+        mpp_frame_deinit(&frame);
+    }
+    mpp_packet_deinit(&packet);
+    return produced;
 }
 static int publish_frame(orbita_h264_decoder *d, AVFrame *decoded,
                          struct SwsContext **sws) {
