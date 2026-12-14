@@ -212,6 +212,24 @@ static int xs_title_find_product(const xa_title_t *titles, int count,
     }
     return 0;
 }
+/* Paid/subscription entitlements belong to xgpuweb. A title carrying the
+ * F2P program or an ad grant must be resolved on xgpuwebf2p instead. */
+static int xs_title_find_standard_product(const xa_title_t *titles, int count,
+                                          const char *product_id, xa_title_t *out) {
+    if (!titles || !product_id || !product_id[0]) return 0;
+    for (int i = 0; i < count; ++i) {
+        unsigned flags = titles[i].flags;
+        if (titles[i].product[0] &&
+            strcasecmp(titles[i].product, product_id) == 0 &&
+            (flags & (XA_F_OWNED | XA_F_INSUB)) != 0 &&
+            (flags & (XA_F_ADSUP | XA_F_ADGRANT)) == 0) {
+            if (out) *out = titles[i];
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void xs_creds_adopt_endpoint(xs_creds_t *c, const char *offering, xa_endpoint_t *ep) {
     if (c->conn) { https_conn_free(c->conn); c->conn = NULL; }
     xa_secret_free(&c->gs_token);
@@ -241,8 +259,7 @@ int xs_resolve_title(xs_creds_t *c, const char *product_id, char *title_id,
         set_err(e, HTTPS_EHTTP, "nao foi possivel validar o catalogo xCloud da conta");
         return XS_ERR;
     }
-    if (xs_title_find_product(titles, count, product_id, XA_F_OWNED, &selected) ||
-        xs_title_find_product(titles, count, product_id, XA_F_INSUB, &selected)) {
+    if (xs_title_find_standard_product(titles, count, product_id, &selected)) {
         snprintf(title_id, title_capacity, "%s", selected.id);
         if (title_flags) *title_flags = selected.flags;
         free(titles);
