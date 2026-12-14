@@ -801,7 +801,7 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
                  "Esquerda/Direita ajusta; A salva; B volta. Perfil aplicado no proximo jogo.",0,740);
     }
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
-             g_hub_page==HUB_FRIENDS?"A: perfil   B: voltar   X: atualizar   Y: convites":"A: detalhes   B: voltar   START: menu",0,0);
+             g_hub_page==HUB_FRIENDS?"A: perfil   B: voltar   X: atualizar":"A: detalhes   B: voltar   START: menu",0,0);
 }
 static void hub_draw_support(void) {
     hub_draw_header("Suporte ORBITA","Canal de contato do projeto.");
