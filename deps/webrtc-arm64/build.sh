@@ -84,12 +84,13 @@ build_target() {
   rm -rf "$SRC" "$OUT/obj" "$OUT/lib" "$OUT/include"
   mkdir -p "$SRC" "$OUT"/obj/{mbedtls,srtp,usrsctp,peer} "$OUT/lib" "$OUT/include/srtp2" "$OUT/include/xcw"
   cp -r "$LIBPEER/src" "$SRC/libpeer"
-  rm -f "$SRC"/libpeer/{socket.c,ports.c,mdns.c,peer_signaling.c,ssl_transport.c,CMakeLists.txt}
+  rm -f "$SRC"/libpeer/{ports.c,mdns.c,peer_signaling.c,ssl_transport.c,CMakeLists.txt}
   patch -d "$SRC/libpeer" -p1 --batch --forward < "$HERE/patches/libpeer-green-nx-src.patch"
   cp -r "$LIBPEER/third_party/usrsctp/usrsctplib" "$SRC/usrsctp"
   mkdir -p "$SRC/libsrtp"
   cp -r "$LIBPEER/third_party/libsrtp/"{include,crypto,srtp} "$SRC/libsrtp/"
   python3 "$HERE/patches/patch_libpeer.py" "$SRC/libpeer"
+  rm -f "$SRC/libpeer/socket.c" # replaced by the Linux POSIX socket adapter below
   python3 "$HERE/patches/patch_usrsctp.py" "$SRC/usrsctp"
 
   # ---- mbedTLS (all modules; disabled ones compile to empty objects) -------
