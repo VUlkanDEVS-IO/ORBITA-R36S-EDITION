@@ -19,6 +19,11 @@ struct orbita_audio_output {
     _Atomic unsigned tail;
     _Atomic unsigned underruns;
     _Atomic unsigned dropped;
+    _Atomic int menu_sounds_enabled;
+    _Atomic unsigned sfx_remaining;
+    _Atomic uint32_t sfx_phase;
+    _Atomic uint32_t sfx_step;
+    _Atomic int sfx_amplitude;
 };
 
 static void audio_callback(void *userdata, Uint8 *stream, int len) {
@@ -29,11 +34,31 @@ static void audio_callback(void *userdata, Uint8 *stream, int len) {
     unsigned head = atomic_load_explicit(&a->head, memory_order_acquire);
     unsigned available = head - tail;
     unsigned take = available < requested ? available : requested;
+    unsigned sfx_left = atomic_load_explicit(&a->sfx_remaining, memory_order_relaxed);
+    uint32_t sfx_phase = atomic_load_explicit(&a->sfx_phase, memory_order_relaxed);
+    const uint32_t sfx_step = atomic_load_explicit(&a->sfx_step, memory_order_relaxed);
+    const int sfx_amp = atomic_load_explicit(&a->sfx_amplitude, memory_order_relaxed);
+    const int sfx_on = atomic_load_explicit(&a->menu_sounds_enabled, memory_order_relaxed);
     for (unsigned i = 0; i < take; ++i) {
         unsigned src = ((tail + i) & (ORBITA_AUDIO_RING_FRAMES - 1)) * 2;
-        dst[i * 2] = a->pcm[src];
-        dst[i * 2 + 1] = a->pcm[src + 1];
+        int left = a->pcm[src], right = a->pcm[src + 1];
+        if (sfx_on && sfx_left) {
+            /* Tiny triangle tone, ~35 ms. It is mixed at low amplitude into
+               the same output callback so the game audio device is untouched. */
+            int32_t tri = (int32_t)(sfx_phase >> 16) - 32768;
+            if (tri < 0) tri = -tri;
+            int tone = (int)(((tri * 2 - 32768) * sfx_amp) / 32768);
+            left += tone; right += tone;
+            sfx_phase += sfx_step;
+            --sfx_left;
+        }
+        if (left > 32767) left = 32767; if (left < -32768) left = -32768;
+        if (right > 32767) right = 32767; if (right < -32768) right = -32768;
+        dst[i * 2] = (int16_t)left;
+        dst[i * 2 + 1] = (int16_t)right;
     }
+    atomic_store_explicit(&a->sfx_phase, sfx_phase, memory_order_relaxed);
+    atomic_store_explicit(&a->sfx_remaining, sfx_left, memory_order_relaxed);
     if (take < requested) {
         memset(dst + take * 2, 0, (requested - take) * 2 * sizeof(int16_t));
         atomic_fetch_add_explicit(&a->underruns, 1, memory_order_relaxed);
@@ -94,6 +119,20 @@ int orbita_audio_push_opus(orbita_audio_output *a, const uint8_t *packet,
     return frames;
 }
 
+void orbita_audio_set_menu_sounds(orbita_audio_output *a, int enabled) {
+    if (!a) return;
+    atomic_store_explicit(&a->menu_sounds_enabled, enabled ? 1 : 0, memory_order_relaxed);
+    if (!enabled) atomic_store_explicit(&a->sfx_remaining, 0, memory_order_relaxed);
+}
+void orbita_audio_menu_sfx(orbita_audio_output *a, int event) {
+    if (!a || !atomic_load_explicit(&a->menu_sounds_enabled, memory_order_relaxed)) return;
+    static const unsigned frequencies[] = { 620, 880, 440, 740 };
+    unsigned hz = frequencies[event >= 0 && event < 4 ? event : 0];
+    atomic_store_explicit(&a->sfx_phase, 0, memory_order_relaxed);
+    atomic_store_explicit(&a->sfx_step, (uint32_t)(((uint64_t)hz << 32) / ORBITA_AUDIO_RATE), memory_order_relaxed);
+    atomic_store_explicit(&a->sfx_amplitude, 850, memory_order_relaxed);
+    atomic_store_explicit(&a->sfx_remaining, 1680, memory_order_release);
+}
 void orbita_audio_reset(orbita_audio_output *a) {
     if (!a) return;
     SDL_LockAudioDevice(a->device);
