@@ -1445,6 +1445,7 @@ void orbita_xui_video_frame(const uint8_t *y,const uint8_t *u,const uint8_t *v) 
     }
 }
 void orbita_xui_video_stop(void) { g_video_active=0; }
+/* Menu effects are mixed by the existing Opus output; no second SDL device. */
 void orbita_xui_set_audio_output(orbita_audio_output *audio) {
     g_ui_audio=audio;
     orbita_audio_set_menu_sounds(g_ui_audio,g_menu_sounds_enabled);
