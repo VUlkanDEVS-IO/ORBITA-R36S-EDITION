@@ -33,7 +33,7 @@ static void media_log(void *user, const char *line) {
 
 orbita_webrtc_runtime *orbita_webrtc_open(orbita_audio_output *audio,
                                           const orbita_webrtc_callbacks *callbacks,
-                                          int video_kbps) {
+                                          int video_width, int video_height,\n                                          int video_fps, int video_kbps,\n                                          const char *resolution_alias) {
     orbita_webrtc_runtime *r = calloc(1, sizeof(*r));
     if (!r) return NULL;
     r->audio = audio;
@@ -43,10 +43,12 @@ orbita_webrtc_runtime *orbita_webrtc_open(orbita_audio_output *audio,
 
     xcw_cfg_t cfg;
     xcw_default_cfg(&cfg);
-    cfg.video_kbps = video_kbps > 0 ? video_kbps : 2500;
-    cfg.video_w = 1280;
-    cfg.video_h = 720;
-    cfg.video_fps = 60;
+    cfg.video_kbps = video_kbps > 0 ? video_kbps : 2000;
+    cfg.video_w = video_width > 0 ? video_width : 1280;
+    cfg.video_h = video_height > 0 ? video_height : 720;
+    cfg.video_fps = video_fps > 0 ? video_fps : 60;
+    cfg.resolution_alias = (resolution_alias && resolution_alias[0])
+        ? resolution_alias : (cfg.video_h <= 360 ? "360" : cfg.video_h <= 540 ? "540" : "720");
     cfg.stun_url = "stun:stun.l.google.com:19302";
     cfg.on_video_au = media_video;
     cfg.on_audio = media_audio;
