@@ -6,6 +6,8 @@
 #include <string.h>
 #include "auth/msa_auth.h"
 #include "audio_output.h"
+#include "h264_decoder.h"
+#include "session/cloud_stream.h"
 #include "v4l2_h264.h"
 #include "catalog/catalog.h"
 #include "orbita_core.h"
@@ -17,6 +19,36 @@
 
 static SDL_GameController *controllers[MAX_CONTROLLERS];
 static int controller_count;
+static orbita_h264_decoder *video_decoder;
+static orbita_cloud_stream *cloud_stream;
+static uint8_t video_y[ORBITA_VIDEO_Y_SIZE];
+static uint8_t video_u[ORBITA_VIDEO_C_SIZE];
+static uint8_t video_v[ORBITA_VIDEO_C_SIZE];
+static uint64_t video_sequence;
+static void on_cloud_video(void *user,const uint8_t *au,size_t size,const xcw_au_info_t *info) {
+    (void)user;
+    if(video_decoder)orbita_h264_decoder_push(video_decoder,au,size,info?info->idr:0);
+}
+static void on_cloud_state(void *user,xcw_state_t state) {
+    (void)user;orbita_log("CLOUD","WebRTC state=%d",(int)state);
+}
+static void on_cloud_log(void *user,const char *line) {
+    (void)user;orbita_log("WEBRTC","%s",line?line:"");
+}
+static void play_selected(void *user,const char *title_id) {
+    (void)user;
+    if(!cloud_stream){orbita_log("CLOUD","stream coordinator unavailable");return;}
+    if(orbita_cloud_stream_start(cloud_stream,title_id)==0)
+        orbita_log("CLOUD","starting title=%s",title_id);
+    else {
+        orbita_stream_status st;orbita_cloud_stream_get_status(cloud_stream,&st);
+        orbita_log("CLOUD","start failed: %s",st.message);
+    }
+}
+static void stop_selected(void *user) {
+    (void)user;if(cloud_stream)orbita_cloud_stream_stop(cloud_stream);
+    orbita_xui_video_stop();orbita_log("CLOUD","stop requested");
+}
 
 static void open_controller(int device_index) {
     if (!SDL_IsGameController(device_index)) return;
@@ -167,6 +199,16 @@ int main(int argc,char **argv) {
     if(audio) orbita_log("AUDIO","SDL 48kHz stereo + Opus decoder ready");
     else orbita_log("AUDIO","SDL/Opus output unavailable: %s; UI continues",SDL_GetError());
 
+    video_decoder=orbita_h264_decoder_create();
+    if(video_decoder){
+        orbita_h264_status vs;orbita_h264_decoder_get_status(video_decoder,&vs);
+        orbita_log("VIDEO","H264 decoder ready hardware=%d: %s",vs.hardware,vs.detail);
+    }else orbita_log("VIDEO","H264 decoder initialization failed; stream video unavailable");
+    orbita_webrtc_callbacks stream_callbacks={on_cloud_video,on_cloud_state,on_cloud_log,NULL};
+    cloud_stream=orbita_cloud_stream_create(audio,&stream_callbacks);
+    orbita_xui_set_stream_callbacks(play_selected,stop_selected,NULL);
+    if(!cloud_stream)orbita_log("CLOUD","could not initialize cloud stream coordinator");
+
     /* A autenticação começa no boot. O XUI mostra o QR real assim que o
        endpoint de device-code da Microsoft devolver verification_uri/code. */
     if(msa_auth_start()!=0)
@@ -180,10 +222,21 @@ int main(int argc,char **argv) {
             while(running && SDL_PollEvent(&event)) handle_event(&event,&running);
         }
         oc_poll();
+        if(cloud_stream){
+            orbita_cloud_stream_step(cloud_stream);
+            orbita_stream_status ss;orbita_cloud_stream_get_status(cloud_stream,&ss);
+            if(ss.phase==ORBITA_STREAM_FAILED)orbita_xui_video_stop();
+        }
+        if(video_decoder && orbita_h264_decoder_copy_latest(video_decoder,
+            video_y,sizeof(video_y),video_u,sizeof(video_u),video_v,sizeof(video_v),&video_sequence)>0)
+            orbita_xui_video_frame(video_y,video_u,video_v);
         orbita_xui_draw(SDL_GetTicks());
     }
 
     orbita_log("SHUTDOWN","begin clean shutdown");
+    if(cloud_stream){orbita_cloud_stream_destroy(cloud_stream);cloud_stream=NULL;}
+    if(video_decoder){orbita_h264_decoder_destroy(video_decoder);video_decoder=NULL;}
+    orbita_xui_video_stop();
     orbita_xui_shutdown();
     orbita_audio_close(audio);
     msa_auth_shutdown();
