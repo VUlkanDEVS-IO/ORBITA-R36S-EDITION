@@ -126,13 +126,13 @@ static int request_device(char **device,char **user,char **uri,int *interval,int
     snprintf(body,n,"client_id=%s&scope=%s",id,scope);free(id);free(scope);
     char *resp=NULL;long code=0;
     int rc=https_post("https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode","application/x-www-form-urlencoded",body,&resp,&code);
-    secure_free(&body);if(rc||code<200||code>=300){free(resp);return -1;}
+    msa_auth_secure_free(&body);if(rc||code<200||code>=300){free(resp);return -1;}
     cJSON *j=cJSON_Parse(resp);free(resp);if(!j)return -1;
     const char *d=jstr(j,"device_code"),*u=jstr(j,"user_code"),*v=jstr(j,"verification_uri");
     if(d&&u&&v){*device=strdup(d);*user=strdup(u);*uri=strdup(v);}
     *interval=jint(j,"interval",5);*expires=jint(j,"expires_in",900);
     cJSON_Delete(j);
-    if(!*device||!*user||!*uri){secure_free(device);free(*user);*user=NULL;free(*uri);*uri=NULL;return -1;}
+    if(!*device||!*user||!*uri){msa_auth_secure_free(device);free(*user);*user=NULL;free(*uri);*uri=NULL;return -1;}
     if(*interval<1)*interval=5;if(*interval>30)*interval=30;
     return 0;
 }
@@ -143,10 +143,10 @@ static int poll_device(const char *device,char **access,char **refresh,int *slow
     size_t n=strlen(id)+strlen(dc)+128;char *body=malloc(n);
     if(!body){free(id);free(dc);return -1;}
     snprintf(body,n,"grant_type=urn:ietf:params:oauth:grant-type:device_code&client_id=%s&device_code=%s",id,dc);
-    secure_free(&id);secure_free(&dc);
+    msa_auth_secure_free(&id);msa_auth_secure_free(&dc);
     char *resp=NULL;long code=0;
     int rc=https_post("https://login.microsoftonline.com/consumers/oauth2/v2.0/token","application/x-www-form-urlencoded",body,&resp,&code);
-    secure_free(&body);if(rc){free(resp);return -1;}
+    msa_auth_secure_free(&body);if(rc){free(resp);return -1;}
     cJSON *j=cJSON_Parse(resp);free(resp);if(!j)return -1;
     if(code>=200&&code<300){
         const char *a=jstr(j,"access_token"),*r=jstr(j,"refresh_token");
@@ -167,10 +167,10 @@ static int refresh_access(const char *refresh,char **access,char **new_refresh) 
     size_t n=strlen(id)+strlen(rt)+strlen(scope)+100;char *body=malloc(n);
     if(!body){free(id);free(rt);free(scope);return -1;}
     snprintf(body,n,"client_id=%s&grant_type=refresh_token&refresh_token=%s&scope=%s",id,rt,scope);
-    secure_free(&id);secure_free(&rt);free(scope);
+    msa_auth_secure_free(&id);msa_auth_secure_free(&rt);free(scope);
     char *resp=NULL;long code=0;
     int rc=https_post("https://login.microsoftonline.com/consumers/oauth2/v2.0/token","application/x-www-form-urlencoded",body,&resp,&code);
-    secure_free(&body);if(rc||code<200||code>=300){free(resp);return -1;}
+    msa_auth_secure_free(&body);if(rc||code<200||code>=300){free(resp);return -1;}
     cJSON *j=cJSON_Parse(resp);free(resp);if(!j)return -1;
     const char *a=jstr(j,"access_token"),*r=jstr(j,"refresh_token");
     if(a)*access=strdup(a);if(r)*new_refresh=strdup(r);cJSON_Delete(j);
@@ -185,7 +185,7 @@ static int xbox_exchange(const char *access,char **xsts,char *uhs,size_t uhs_cap
     size_t ticket_len=strlen(access)+3;char *ticket=malloc(ticket_len);
     if(!ticket){cJSON_Delete(req);cJSON_Delete(props);return -1;}
     snprintf(ticket,ticket_len,"d=%s",access);
-    cJSON_AddStringToObject(props,"RpsTicket",ticket);secure_free(&ticket);
+    cJSON_AddStringToObject(props,"RpsTicket",ticket);msa_auth_secure_free(&ticket);
     cJSON_AddItemToObject(req,"Properties",props);
     cJSON_AddStringToObject(req,"RelyingParty","http://auth.xboxlive.com");
     cJSON_AddStringToObject(req,"TokenType","JWT");
@@ -193,7 +193,7 @@ static int xbox_exchange(const char *access,char **xsts,char *uhs,size_t uhs_cap
     if(!body)return -1;
     char *resp=NULL;long code=0;
     int rc=https_post("https://user.auth.xboxlive.com/user/authenticate","application/json",body,&resp,&code);
-    secure_free(&body);if(rc||code<200||code>=300){free(resp);return -1;}
+    msa_auth_secure_free(&body);if(rc||code<200||code>=300){free(resp);return -1;}
     cJSON *j=cJSON_Parse(resp);free(resp);if(!j)return -1;
     const char *user_token=jstr(j,"Token");cJSON *claims=cJSON_GetObjectItemCaseSensitive(j,"DisplayClaims");
     cJSON *xui=claims?cJSON_GetObjectItemCaseSensitive(claims,"xui"):NULL;
@@ -201,21 +201,21 @@ static int xbox_exchange(const char *access,char **xsts,char *uhs,size_t uhs_cap
     const char *hash=first?jstr(first,"uhs"):NULL;
     char *user=user_token?strdup(user_token):NULL;
     if(hash)snprintf(uhs,uhs_cap,"%s",hash);
-    cJSON_Delete(j);if(!user||!uhs[0]){secure_free(&user);return -1;}
+    cJSON_Delete(j);if(!user||!uhs[0]){msa_auth_secure_free(&user);return -1;}
     req=cJSON_CreateObject();props=cJSON_CreateObject();cJSON *users=cJSON_CreateArray();
-    if(!req||!props||!users){cJSON_Delete(req);cJSON_Delete(props);cJSON_Delete(users);secure_free(&user);return -1;}
+    if(!req||!props||!users){cJSON_Delete(req);cJSON_Delete(props);cJSON_Delete(users);msa_auth_secure_free(&user);return -1;}
     cJSON_AddStringToObject(props,"SandboxId","RETAIL");
     cJSON_AddItemToArray(users,cJSON_CreateString(user));
     cJSON_AddItemToObject(props,"UserTokens",users);
     cJSON_AddItemToObject(req,"Properties",props);
     cJSON_AddStringToObject(req,"RelyingParty","http://gssv.xboxlive.com/");
     cJSON_AddStringToObject(req,"TokenType","JWT");
-    body=cJSON_PrintUnformatted(req);cJSON_Delete(req);secure_free(&user);
+    body=cJSON_PrintUnformatted(req);cJSON_Delete(req);msa_auth_secure_free(&user);
     if(!body)return -1;
     set_status(MSA_XSTS,"Validando autorização XSTS...",NULL);
     resp=NULL;code=0;
     rc=https_post("https://xsts.auth.xboxlive.com/xsts/authorize","application/json",body,&resp,&code);
-    secure_free(&body);if(rc||code<200||code>=300){free(resp);return -1;}
+    msa_auth_secure_free(&body);if(rc||code<200||code>=300){free(resp);return -1;}
     j=cJSON_Parse(resp);free(resp);if(!j)return -1;
     const char *token=jstr(j,"Token");if(token)*xsts=strdup(token);
     cJSON_Delete(j);return *xsts?0:-1;
@@ -269,8 +269,8 @@ static void *auth_worker(void *unused) {
 
     if(refresh){
         if(refresh_access(refresh,&access,&new_refresh)==0){
-            if(new_refresh){xc_store_save(MSA_REFRESH_FILE,new_refresh,strlen(new_refresh));secure_free(&refresh);refresh=new_refresh;new_refresh=NULL;}
-        } else {xc_store_remove(MSA_REFRESH_FILE);secure_free(&refresh);}
+            if(new_refresh){xc_store_save(MSA_REFRESH_FILE,new_refresh,strlen(new_refresh));msa_auth_secure_free(&refresh);refresh=new_refresh;new_refresh=NULL;}
+        } else {xc_store_remove(MSA_REFRESH_FILE);msa_auth_secure_free(&refresh);}
     }
     if(!access){
         set_status(MSA_REQUESTING,"Solicitando código de dispositivo...",NULL);
@@ -323,8 +323,8 @@ static void *auth_worker(void *unused) {
     g_status.verification_uri[0]=0;g_status.user_code[0]=0;
     pthread_mutex_unlock(&g_lock);
 done:
-    secure_free(&device);secure_free(&user);secure_free(&uri);secure_free(&access);
-    secure_free(&refresh);secure_free(&new_refresh);secure_free(&xsts);
+    msa_auth_secure_free(&device);msa_auth_secure_free(&user);msa_auth_secure_free(&uri);msa_auth_secure_free(&access);
+    msa_auth_secure_free(&refresh);msa_auth_secure_free(&new_refresh);msa_auth_secure_free(&xsts);
     curl_global_cleanup();
     return NULL;
 }
