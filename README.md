@@ -1,7 +1,7 @@
 ## 1.3.2 — R36S controller correction
 
 - Fixes the vertical-axis sign path: SDL Y values are kept in their native convention and the Xbox input serializer applies the wire-format inversion exactly once. Both left and right sticks are covered by an input-packet smoke test.
-- During an active Cloud session, the R36S FN/Guide button is forwarded as Xbox Nexus instead of being consumed as a local stop command. This keeps the stream alive while opening the Xbox guide overlay.
+- During an active Cloud session, both the SDL Guide button and the R36S GO-Super raw joystick FN button 16 are forwarded as Xbox Nexus. The raw FN press/release events are handled without consuming them as local stop commands, so the Xbox guide overlay can open while the stream stays alive.
 - Keeps the 640×360@30 conservative video request until real R36S decoder, upload and render metrics justify a higher profile. The existing ten-second metrics remain the basis for the next video tuning pass.
 
 # ORBITA R36S Edition
