@@ -1,4 +1,5 @@
 #include "r36s_input.h"
+/* 1.3.2 validates native SDL axes and the GO-Super raw FN/Nexus key. */
 #include "xc_proto.h"
 
 #include <stdint.h>
