@@ -411,6 +411,10 @@ int orbita_xui_init(SDL_Renderer *renderer) {
     unsigned char saved_theme=0;
     if(xc_store_load("ui/theme.dat",&saved_theme,sizeof(saved_theme))==1 && saved_theme<4)
         g_theme_index=saved_theme;
+    (void)xc_store_load("ui/language.dat",&g_language_index,sizeof(g_language_index));
+    if(g_language_index>1)g_language_index=0;
+    (void)xc_store_load("ui/menu-sounds.dat",&g_menu_sounds_enabled,sizeof(g_menu_sounds_enabled));
+    if(g_menu_sounds_enabled>1)g_menu_sounds_enabled=1;
     (void)xc_store_load("stream/bitrate.dat",&g_stream_bitrate_index,sizeof(g_stream_bitrate_index));
     (void)xc_store_load("stream/fps.dat",&g_stream_fps_index,sizeof(g_stream_fps_index));
     /* bitrate.dat is retained as the profile index for backward compatibility. */
@@ -517,7 +521,7 @@ static void hub_set_page(int page) {
     if(page==HUB_XBOX_GAMES)g_xbox_catalog_index=0;
     if(page==HUB_FRIENDS){g_social_focus=0;g_social_detail=0;}
     if(page==HUB_DETAIL){g_detail_slide_at=SDL_GetTicks();}
-    if(page==HUB_SETTINGS)g_settings_focus=7;
+    if(page==HUB_SETTINGS)g_settings_focus=9;
     g_hub_dirty=1;
     if(page==HUB_HOME)xui_view_invalidate(g_view);
 }
@@ -888,15 +892,21 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
             xui_text(&g_canvas,XUI_F_LABEL,108,y,XUI_C_TEXT,rows[i],0,740);
         }
         static const char *const bitrate_names[]={"DESEMPENHO 480x270 / 600 kbps","EQUILIBRADO 640x360 / 900 kbps","NITIDEZ 854x480 / 1300 kbps"};
-        int by=516,fy=562;
+        int by=500,fy=542,ly=584,sy=626;
         xui_round_frame(&g_canvas,96,by-26,764,36,7,g_settings_focus==6?2:1,g_settings_focus==6?ui_accent():XUI_C_BUTTON);
         xui_text(&g_canvas,XUI_F_ROW,108,by,XUI_C_TEXT,"Perfil grafico",0,390);
         xui_text(&g_canvas,XUI_F_LABEL,590,by,ui_accent(),bitrate_names[g_stream_bitrate_index],0,250);
         xui_round_frame(&g_canvas,96,fy-26,764,36,7,g_settings_focus==7?2:1,g_settings_focus==7?ui_accent():XUI_C_BUTTON);
         xui_text(&g_canvas,XUI_F_ROW,108,fy,XUI_C_TEXT,"Tema do painel",0,390);
         xui_text(&g_canvas,XUI_F_LABEL,590,fy,ui_accent(),g_theme_names[g_theme_index],0,250);
-        xui_text(&g_canvas,XUI_F_LABEL,108,650,XUI_C_DIM,
-                 "Perfil: 480x270 / 640x360 / 854x480. 30 FPS. Aplicado no proximo jogo.",0,740);
+        xui_round_frame(&g_canvas,96,ly-26,764,36,7,g_settings_focus==8?2:1,g_settings_focus==8?ui_accent():XUI_C_BUTTON);
+        xui_text(&g_canvas,XUI_F_ROW,108,ly,XUI_C_TEXT,"Idioma / Language",0,390);
+        xui_text(&g_canvas,XUI_F_LABEL,590,ly,ui_accent(),g_language_index?"English":"Português (Brasil)",0,250);
+        xui_round_frame(&g_canvas,96,sy-26,764,36,7,g_settings_focus==9?2:1,g_settings_focus==9?ui_accent():XUI_C_BUTTON);
+        xui_text(&g_canvas,XUI_F_ROW,108,sy,XUI_C_TEXT,"Sons de navegacao",0,390);
+        xui_text(&g_canvas,XUI_F_LABEL,590,sy,ui_accent(),g_menu_sounds_enabled?"LIGADOS":"DESLIGADOS",0,250);
+        xui_text(&g_canvas,XUI_F_LABEL,108,674,XUI_C_DIM,
+                 "Perfil grafico: 30 FPS. Idioma e sons salvos automaticamente.",0,740);
     }
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
              g_hub_page==HUB_FRIENDS?"A: perfil   B: voltar   X: atualizar":"A: detalhes   B: voltar   START: menu",0,0);
@@ -1399,7 +1409,23 @@ void orbita_xui_video_frame(const uint8_t *y,const uint8_t *u,const uint8_t *v) 
     }
 }
 void orbita_xui_video_stop(void) { g_video_active=0; }
+void orbita_xui_set_audio_output(orbita_audio_output *audio) {
+    g_ui_audio=audio;
+    orbita_audio_set_menu_sounds(g_ui_audio,g_menu_sounds_enabled);
+}
 void orbita_xui_button(SDL_GameControllerButton button) {
+    if(!g_video_active && g_menu_sounds_enabled && g_ui_audio) {
+        if(button==SDL_CONTROLLER_BUTTON_DPAD_UP || button==SDL_CONTROLLER_BUTTON_DPAD_DOWN ||
+           button==SDL_CONTROLLER_BUTTON_DPAD_LEFT || button==SDL_CONTROLLER_BUTTON_DPAD_RIGHT)
+            orbita_audio_menu_sfx(g_ui_audio,0);
+        else if(button==SDL_CONTROLLER_BUTTON_A || button==SDL_CONTROLLER_BUTTON_START ||
+                button==SDL_CONTROLLER_BUTTON_GUIDE)
+            orbita_audio_menu_sfx(g_ui_audio,1);
+        else if(button==SDL_CONTROLLER_BUTTON_B || button==SDL_CONTROLLER_BUTTON_BACK)
+            orbita_audio_menu_sfx(g_ui_audio,2);
+        else if(button==SDL_CONTROLLER_BUTTON_LEFTSHOULDER || button==SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)
+            orbita_audio_menu_sfx(g_ui_audio,3);
+    }
     if(button==SDL_CONTROLLER_BUTTON_GUIDE){hub_set_page(HUB_MENU);return;}
     msa_status_t a;msa_auth_get_status(&a);
     if(a.state!=MSA_AUTHENTICATED) {
@@ -1456,9 +1482,11 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 } else if(g_hub_page==HUB_PREPARING) {
                     if(g_prepare_failed&&g_detail_valid)hub_play_game(&g_detail_game);
                 } else if(g_hub_page==HUB_SETTINGS) {
-                    if(g_settings_focus==6 || g_settings_focus==7) {
+                    if(g_settings_focus>=6 && g_settings_focus<=9) {
                         (void)xc_store_save("stream/bitrate.dat",&g_stream_bitrate_index,sizeof(g_stream_bitrate_index));
                         (void)xc_store_save("ui/theme.dat",&g_theme_index,sizeof(g_theme_index));
+                        (void)xc_store_save("ui/language.dat",&g_language_index,sizeof(g_language_index));
+                        (void)xc_store_save("ui/menu-sounds.dat",&g_menu_sounds_enabled,sizeof(g_menu_sounds_enabled));
                         show_notice("Configuracoes salvas. Aplicadas no proximo jogo.");
                     } else {oc_refresh_async();show_notice("Atualizando catalogo e capas...");}
                     g_hub_dirty=1;
@@ -1500,7 +1528,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 } else if(g_hub_page==HUB_XBOX_GAMES) {
                     if(g_xbox_catalog_index+4<oc_count())g_xbox_catalog_index+=4;
                 } else if(g_hub_page==HUB_SETTINGS) {
-                    if(g_settings_focus<7)g_settings_focus++;
+                    if(g_settings_focus<9)g_settings_focus++;
                 } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT||g_hub_page==HUB_MY_GAMES) {
                     int count=hub_library_count();
                     if(g_library_index+4<count)g_library_index+=4;
@@ -1525,6 +1553,13 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                     (void)xc_store_save("stream/bitrate.dat",&g_stream_bitrate_index,sizeof(g_stream_bitrate_index));g_hub_dirty=1;
                 } else if(g_hub_page==HUB_SETTINGS && g_settings_focus==7) {
                     ui_theme_step(-1);
+                } else if(g_hub_page==HUB_SETTINGS && g_settings_focus==8) {
+                    g_language_index=(unsigned char)(1-g_language_index);
+                    (void)xc_store_save("ui/language.dat",&g_language_index,sizeof(g_language_index));g_hub_dirty=1;
+                } else if(g_hub_page==HUB_SETTINGS && g_settings_focus==9) {
+                    g_menu_sounds_enabled=(unsigned char)(1-g_menu_sounds_enabled);
+                    (void)xc_store_save("ui/menu-sounds.dat",&g_menu_sounds_enabled,sizeof(g_menu_sounds_enabled));
+                    orbita_audio_set_menu_sounds(g_ui_audio,g_menu_sounds_enabled);g_hub_dirty=1;
                 } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT||g_hub_page==HUB_MY_GAMES) {
                     if(g_library_index>0)g_library_index--;
                     g_hub_dirty=1;
@@ -1552,6 +1587,13 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                     (void)xc_store_save("stream/bitrate.dat",&g_stream_bitrate_index,sizeof(g_stream_bitrate_index));g_hub_dirty=1;
                 } else if(g_hub_page==HUB_SETTINGS && g_settings_focus==7) {
                     ui_theme_step(1);
+                } else if(g_hub_page==HUB_SETTINGS && g_settings_focus==8) {
+                    g_language_index=(unsigned char)(1-g_language_index);
+                    (void)xc_store_save("ui/language.dat",&g_language_index,sizeof(g_language_index));g_hub_dirty=1;
+                } else if(g_hub_page==HUB_SETTINGS && g_settings_focus==9) {
+                    g_menu_sounds_enabled=(unsigned char)(1-g_menu_sounds_enabled);
+                    (void)xc_store_save("ui/menu-sounds.dat",&g_menu_sounds_enabled,sizeof(g_menu_sounds_enabled));
+                    orbita_audio_set_menu_sounds(g_ui_audio,g_menu_sounds_enabled);g_hub_dirty=1;
                 } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT||g_hub_page==HUB_MY_GAMES) {
                     if(g_library_index+1<hub_library_count())g_library_index++;
                     g_hub_dirty=1;
