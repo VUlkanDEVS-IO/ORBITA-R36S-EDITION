@@ -264,10 +264,10 @@ void orbita_xui_draw(unsigned now_ms) {
     if(authenticated) {
         g_home.row=g_focus_row;g_home.col=g_focus_col;
         g_home.notice=g_notice[0]?g_notice:(busy?oc_message():NULL);
-        dirty=xui_home_frame(g_view,&g_canvas,&g_home,NULL,now_ms,NULL);
+        int anim=0;dirty=xui_home_frame(g_view,&g_canvas,&g_home,NULL,now_ms,&anim);
     } else {
         auth_screen(&a);
-        dirty=xui_status_frame(g_view,&g_canvas,&g_status,&g_home,now_ms,NULL);
+        int anim=0;dirty=xui_status_frame(g_view,&g_canvas,&g_status,&g_home,now_ms,&anim);
     }
     if(dirty.w>0 && dirty.h>0) {
         SDL_Rect r={dirty.x,dirty.y,dirty.w,dirty.h};
