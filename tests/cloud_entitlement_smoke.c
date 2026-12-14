@@ -6,6 +6,8 @@
 int main(void) {
     const char *owned_json =
         "{\"results\":[{\"titleId\":\"CLOUD-OWNED-1\",\"details\":{\"productId\":\"OWNED123456\",\"hasEntitlement\":true,\"programs\":[\"GAMEPASS\"],\"userSubscriptions\":[\"GAMEPASS\"]}}]}";
+    const char *hybrid_json =
+        "{\"results\":[{\"titleId\":\"CLOUD-HYBRID-3\",\"details\":{\"productId\":\"HYBRID12345\",\"hasEntitlement\":true,\"programs\":[\"F2P\"]}}]}";
     const char *f2p_json =
         "{\"results\":[{\"titleId\":\"CLOUD-F2P-2\",\"details\":{\"productId\":\"FREE123456\",\"hasEntitlement\":true,\"programs\":[\"F2P\"],\"userPrograms\":[\"F2P\"]}}]}";
     xa_title_t *owned=NULL,*ads=NULL;int owned_n=0,ads_n=0;
@@ -13,6 +15,12 @@ int main(void) {
     CHECK(strcmp(owned[0].id,"CLOUD-OWNED-1")==0 && strcmp(owned[0].product,"OWNED123456")==0);
     CHECK((owned[0].flags&XA_F_OWNED)!=0 && (owned[0].flags&XA_F_INSUB)!=0);
     CHECK(xa_playable(&owned[0])==1);
+    xa_title_t *hybrid=NULL;int hybrid_n=0;
+    CHECK(xa_parse_titles(hybrid_json,&hybrid,&hybrid_n)==0 && hybrid_n==1);
+    CHECK((hybrid[0].flags&XA_F_ADSUP)!=0);
+    CHECK((hybrid[0].flags&XA_F_OWNED)!=0);
+    CHECK((hybrid[0].flags&XA_F_ADGRANT)==0);
+    free(hybrid);
     CHECK(xa_parse_titles(f2p_json,&ads,&ads_n)==0 && ads_n==1);
     CHECK((ads[0].flags&XA_F_ADGRANT)!=0);
     CHECK((ads[0].flags&XA_F_ADSUP)!=0);
