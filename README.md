@@ -1,8 +1,18 @@
 # ORBITA R36S Edition
 
+## Build 0.6 — SDL2 diagnostics + Microsoft sign-in
+- SDL2 initialization and renderer selection are logged; tries accelerated+vsync, accelerated without vsync, then software rendering.
+- Safe startup failure handling when SDL cannot create a window or renderer.
+- Runtime report at `ORBITA/orbita/logs/orbita-runtime.log`: kernel, memory, graphics nodes, SDL video driver, display mode, renderer capabilities, audio, controllers, first frames and shutdown.
+- Microsoft OAuth device-code flow, Xbox Live token exchange and XSTS validation are exposed in the Login screen. Refresh tokens are stored under the user data directory with file permissions `0600`; no passwords are collected.
+- Complete ArkOS package layout: `ORBITA.sh` at `/roms/ports/` plus `ORBITA/orbita.sh` and the runtime directory.
+
+**Limit:** successful Microsoft/Xbox authentication is not proof that xCloud streaming works. This build still does not establish a playable GSSV/WebRTC streaming session. A successful CI build also does not replace a real R36S hardware test.
+
+
 Port Linux/ARM64 do ORBITA para R36S e firmwares da família ArkOS.
 
-## Build 0.5 — Catálogo Game Pass / xCloud
+## Build 0.6 — Catálogo Game Pass / xCloud
 - Consulta as listas públicas de jogos em nuvem da Microsoft (SIGL v3, Brasil/pt-BR): populares e adicionados recentemente.
 - Hidrata os IDs em lotes com o Display Catalog e obtém título e arte oficial.
 - Interface SDL2 com até 120 entradas em destaque, busca pelo teclado virtual ou USB, favoritos e lista local dos 12 jogos recentemente selecionados.
