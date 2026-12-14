@@ -83,17 +83,38 @@ static const char *jstr(const cJSON *j,const char *key) {
 static int is_2xx(long status){return status>=200&&status<300;}
 static int gssv_request(orbita_cloud_session *s,const char *method,const char *path,
                         const char *body,char **response,long *status) {
-    char url[512],auth[512];
-    snprintf(url,sizeof(url),"https://%s%s",s->host,path);
-    snprintf(auth,sizeof(auth),"Authorization: Bearer %s",s->gs_token);
-    struct curl_slist *h=NULL;
-    h=curl_slist_append(h,"Accept: application/json");
-    h=curl_slist_append(h,"Content-Type: application/json");
-    h=curl_slist_append(h,"X-Gssv-Client: XboxComBrowser");
-    h=curl_slist_append(h,"X-MS-Device-Info: {\"appInfo\":{\"env\":{\"clientAppId\":\"www.xbox.com\",\"clientAppType\":\"browser\",\"clientAppVersion\":\"26.1.97\",\"clientSdkVersion\":\"10.3.7\",\"httpEnvironment\":\"prod\",\"sdkInstallId\":\"\"}},\"dev\":{\"browser\":{\"browserName\":\"chrome\",\"browserVersion\":\"140.0.3485.54\"},\"displayInfo\":{\"dimensions\":{\"heightInPixels\":720,\"widthInPixels\":1280},\"pixelDensity\":{\"dpiX\":1,\"dpiY\":1}},\"hw\":{\"make\":\"Microsoft\",\"model\":\"unknown\",\"sdktype\":\"web\"},\"os\":{\"name\":\"android\",\"platform\":\"desktop\",\"ver\":\"22631.2715\"}}}");
-    h=curl_slist_append(h,auth);
-    int rc=request(url,method,h,body,response,status);
-    curl_slist_free_all(h);return rc;
+    for(int attempt=0;attempt<2;attempt++) {
+        char url[512],auth[512];
+        snprintf(url,sizeof(url),"https://%s%s",s->host,path);
+        snprintf(auth,sizeof(auth),"Authorization: Bearer %s",s->gs_token);
+        struct curl_slist *h=NULL;
+        h=curl_slist_append(h,"Accept: application/json");
+        h=curl_slist_append(h,"Content-Type: application/json");
+        h=curl_slist_append(h,"X-Gssv-Client: XboxComBrowser");
+        h=curl_slist_append(h,"X-MS-Device-Info: {\"appInfo\":{\"env\":{\"clientAppId\":\"www.xbox.com\",\"clientAppType\":\"browser\",\"clientAppVersion\":\"26.1.97\",\"clientSdkVersion\":\"10.3.7\",\"httpEnvironment\":\"prod\",\"sdkInstallId\":\"\"}},\"dev\":{\"browser\":{\"browserName\":\"chrome\",\"browserVersion\":\"140.0.3485.54\"},\"displayInfo\":{\"dimensions\":{\"heightInPixels\":720,\"widthInPixels\":1280},\"pixelDensity\":{\"dpiX\":1,\"dpiY\":1}},\"hw\":{\"make\":\"Microsoft\",\"model\":\"unknown\",\"sdktype\":\"web\"},\"os\":{\"name\":\"android\",\"platform\":\"desktop\",\"ver\":\"22631.2715\"}}}");
+        h=curl_slist_append(h,auth);
+        int rc=request(url,method,h,body,response,status);
+        curl_slist_free_all(h);
+        if(rc!=0 || *status!=401 || attempt!=0) return rc;
+        free(*response); *response=NULL;
+        xc_log("[GSSV] HTTP 401; renewing OAuth/XSTS/GSSV credentials once");
+        if(msa_auth_refresh_cloud_credentials()!=0) {
+            xc_log("[GSSV] credential renewal failed; not retrying with stale token");
+            return -1;
+        }
+        char *fresh_gs=NULL,*fresh_refresh=NULL, fresh_host[128]={0};
+        if(msa_auth_copy_cloud_credentials(&fresh_gs,&fresh_refresh,fresh_host,sizeof(fresh_host))!=0) {
+            msa_auth_secure_free(&fresh_gs); msa_auth_secure_free(&fresh_refresh);
+            xc_log("[GSSV] renewed credentials unavailable");
+            return -1;
+        }
+        msa_auth_secure_free(&fresh_refresh);
+        msa_auth_secure_free(&s->gs_token);
+        s->gs_token=fresh_gs;
+        snprintf(s->host,sizeof(s->host),"%s",fresh_host);
+        xc_log("[GSSV] retrying request once with renewed credentials");
+    }
+    return -1;
 }
 static int get_passport(orbita_cloud_session *s) {
     char *rt=form_encode(s->refresh_token),*scope=form_encode(PASSPORT_SCOPE);
