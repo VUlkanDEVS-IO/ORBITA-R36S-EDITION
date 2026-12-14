@@ -352,11 +352,14 @@ enum {
     HUB_HOME=0, HUB_MENU, HUB_SEARCH, HUB_STORE,
     HUB_PROFILE, HUB_FRIENDS, HUB_ACHIEVEMENTS, HUB_SETTINGS,
     HUB_FAVORITES, HUB_RECENT, HUB_MY_GAMES,
-    HUB_XBOX_GAMES, HUB_DETAIL, HUB_PREPARING, HUB_OBTAIN
+    HUB_XBOX_GAMES, HUB_DETAIL, HUB_PREPARING, HUB_OBTAIN,
+    HUB_NEWS, HUB_REWARDS
 };
 static int g_hub_page=HUB_HOME;
 static int g_hub_dirty=1;
 static int g_menu_focus;
+static int g_social_focus;
+static int g_social_detail;
 static int g_search_focus; /* 0 = teclado; 1 = resultados */
 static void ui_theme_step(int delta) {
     int next=(int)g_theme_index+delta;
@@ -410,10 +413,11 @@ static unsigned g_prepare_anim_tick;
 static const char *const g_menu_labels[]={
     "Pesquisar jogos","Catalogo Cloud","Perfil Microsoft",
     "Amigos Xbox","XP e conquistas","Personalizacao",
-    "Favoritos","Recentes","Meus Jogos","Catálogo Xbox"
+    "Favoritos","Recentes","Meus Jogos","Catálogo Xbox",
+    "Novidades","Rewards"
 };
 static void hub_set_page(int page) {
-    if(page< HUB_HOME || page>HUB_OBTAIN)page=HUB_HOME;
+    if(page< HUB_HOME || page>HUB_REWARDS)page=HUB_HOME;
     if(g_hub_page==HUB_SEARCH && page!=HUB_SEARCH)SDL_StopTextInput();
     if(g_hub_page!=HUB_SEARCH && page==HUB_SEARCH)SDL_StartTextInput();
     g_hub_page=page;
@@ -422,6 +426,7 @@ static void hub_set_page(int page) {
     if(page==HUB_FAVORITES||page==HUB_RECENT||page==HUB_MY_GAMES)g_library_index=0;
     if(page==HUB_STORE){g_store_category=0;g_store_index=0;}
     if(page==HUB_XBOX_GAMES)g_xbox_catalog_index=0;
+    if(page==HUB_FRIENDS){g_social_focus=0;g_social_detail=0;}
     if(page==HUB_DETAIL){g_detail_slide_at=SDL_GetTicks();}
     if(page==HUB_SETTINGS)g_settings_focus=8;
     g_hub_dirty=1;
@@ -467,13 +472,13 @@ static void hub_draw_header(const char *title,const char *subtitle) {
 }
 static void hub_draw_menu(void) {
     hub_draw_header("Painel principal","Biblioteca, conta Xbox e catalogo Cloud.");
-    for(int i=0;i<10;i++) {
-        int y=207+i*44;
+    for(int i=0;i<12;i++) {
+        int y=207+i*36;
         uint32_t bg=i==g_menu_focus?ui_accent():XUI_C_PANEL;
         uint32_t fg=i==g_menu_focus?XUI_C_BG:XUI_C_TEXT;
-        xui_round_rect(&g_canvas,84,y,792,40,8,bg,245);
-        xui_text(&g_canvas,XUI_F_ROW,112,y+27,fg,g_menu_labels[i],0,660);
-        xui_text(&g_canvas,XUI_F_LABEL,820,y+27,i==g_menu_focus?XUI_C_BG:XUI_C_DIM,">",0,20);
+        xui_round_rect(&g_canvas,84,y,792,32,7,bg,245);
+        xui_text(&g_canvas,XUI_F_ROW,112,y+22,fg,g_menu_labels[i],0,660);
+        xui_text(&g_canvas,XUI_F_LABEL,820,y+22,i==g_menu_focus?XUI_C_BG:XUI_C_DIM,">",0,20);
     }
     xui_text(&g_canvas,XUI_F_LABEL,64,680,XUI_C_DIM,"A: Abrir   B: Voltar   Direcional: navegar",0,0);
 }
@@ -699,6 +704,7 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
             for(int i=0;i<xbox->friends_shown;i++) {
                 const xbs_friend_t *f=&xbox->friends[i];
                 int y=300+i*36;
+                if(i==g_social_focus)xui_round_frame(&g_canvas,98,y-28,758,34,7,2,ui_accent());
                 const char *name=f->gamertag[0]?f->gamertag:f->display_name;
                 const char *activity=f->current_game[0]?f->current_game:f->rich_presence;
                 const char *presence=xbox->presence_ok?(f->presence_state[0]?f->presence_state:"Indisponivel"):"Indisponivel";
@@ -716,10 +722,19 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
                 xui_text(&g_canvas,XUI_F_LABEL,790,y,presence_color,presence,0,100);
                 if(i+1<xbox->friends_shown)xui_fill(&g_canvas,108,y+13,740,1,XUI_C_BUTTON);
             }
+            if(g_social_detail && g_social_focus>=0 && g_social_focus<xbox->friends_shown) {
+                const xbs_friend_t *selected=&xbox->friends[g_social_focus];
+                const char *selected_name=selected->gamertag[0]?selected->gamertag:selected->display_name;
+                char detail[180];
+                snprintf(detail,sizeof(detail),"Selecionado: %s | Status: %s | Atividade: %s",selected_name,
+                    selected->presence_state[0]?selected->presence_state:"indisponivel",
+                    selected->current_game[0]?selected->current_game:(selected->rich_presence[0]?selected->rich_presence:"nenhuma atividade retornada"));
+                xui_text_wrap(&g_canvas,XUI_F_LABEL,108,590,740,18,2,0,ui_accent(),detail);
+            } else xui_text(&g_canvas,XUI_F_LABEL,108,590,XUI_C_DIM,"Convites: indisponiveis nesta integracao. X: atualizar | Y: suporte",0,740);
             if(!xbox->presence_ok)
-                xui_text(&g_canvas,XUI_F_LABEL,108,590,XUI_C_DIM,"Presenca indisponivel; a privacidade da conta pode ocultar o status.",0,740);
+                xui_text(&g_canvas,XUI_F_LABEL,108,632,XUI_C_DIM,"Presenca indisponivel; privacidade da conta pode ocultar o status.",0,740);
             else if(xbox->friends_count>xbox->friends_shown)
-                xui_text(&g_canvas,XUI_F_LABEL,108,590,XUI_C_DIM,"Lista resumida nesta tela; paginacao completa sera adicionada depois.",0,740);
+                xui_text(&g_canvas,XUI_F_LABEL,108,632,XUI_C_DIM,"Lista resumida: ate 8 amigos nesta tela.",0,740);
         }
     } else if(g_hub_page==HUB_ACHIEVEMENTS) {
         if(!xbox||xbox->state==XBS_IDLE||xbox->state==XBS_LOADING) {
@@ -780,6 +795,45 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
     }
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
              "A: detalhes   B: voltar   START: menu",0,0);
+}
+static void hub_draw_rewards(const xbs_status_t *xbox) {
+    hub_draw_header("Microsoft Rewards","Saldo real somente quando a integracao oficial estiver disponivel.");
+    xui_round_rect(&g_canvas,72,228,816,380,14,XUI_C_PANEL,245);
+    xui_text(&g_canvas,XUI_F_LABEL,112,276,XUI_C_DIM,"PONTOS MICROSOFT REWARDS",0,420);
+    xui_text(&g_canvas,XUI_F_H2,112,324,XUI_C_TEXT,"Nao disponivel nesta integracao",0,700);
+    xui_text_wrap(&g_canvas,XUI_F_BODY,112,372,720,27,3,0,XUI_C_DIM,
+        "O cliente consulta perfil, Gamerscore e conquistas Xbox, mas ainda nao possui um endpoint Rewards validado. Nenhum saldo ou premio sera inventado.");
+    xui_fill(&g_canvas,112,470,720,1,XUI_C_BUTTON);
+    xui_text(&g_canvas,XUI_F_LABEL,112,508,XUI_C_DIM,"GAMERSCORE XBOX (nao e saldo Rewards)",0,520);
+    xui_text(&g_canvas,XUI_F_H2,112,550,ui_accent(),
+        xbox&&xbox->profile_ok&&xbox->profile.gamerscore[0]?xbox->profile.gamerscore:"--",0,260);
+    xui_text(&g_canvas,XUI_F_LABEL,112,590,XUI_C_DIM,
+        "Resgates: consulte rewards.microsoft.com; sem resgate direto pelo ORBITA.",0,740);
+    xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,"B: voltar   |   START: menu",0,0);
+}
+static void hub_draw_news(void) {
+    hub_draw_header("Novidades","Destaques e lancamentos do Xbox Cloud Gaming.");
+    xui_round_rect(&g_canvas,72,228,816,380,14,XUI_C_PANEL,245);
+    oc_game_t gta; int found=oc_search_count("Grand Theft Auto VI")>0 && oc_search_get("Grand Theft Auto VI",0,&gta);
+    xui_round_rect(&g_canvas,104,254,218,294,12,XUI_C_BUTTON,255);
+    if(found) {
+        const xui_image_t *cover=get_cover(NULL,gta.product);
+        if(cover) {
+            xui_scale_cover(g_detail_scaled,190,270,cover);
+            xui_image_t scaled={g_detail_scaled,190,270,190,XUI_FMT_XRGB};
+            xui_blit(&g_canvas,&scaled,118,266,8);
+        } else xui_text_center(&g_canvas,XUI_F_TITLE,112,202,370,ui_accent(),"VI",0);
+    } else xui_text_center(&g_canvas,XUI_F_TITLE,112,202,370,ui_accent(),"VI",0);
+    xui_text(&g_canvas,XUI_F_LABEL,356,278,ui_accent(),"DESTAQUE",0,220);
+    xui_text(&g_canvas,XUI_F_H2,356,326,XUI_C_TEXT,"Grand Theft Auto VI",0,500);
+    xui_round_rect(&g_canvas,356,352,196,28,7,ui_accent(),245);
+    xui_text_center(&g_canvas,XUI_F_LABEL,356,196,371,XUI_C_BG,"JA DISPONIVEL NO CLOUD",0);
+    xui_text(&g_canvas,XUI_F_BODY,356,414,XUI_C_TEXT,"Lancamento no Xbox Cloud: 19 de novembro de 2026.",0,500);
+    xui_text_wrap(&g_canvas,XUI_F_LABEL,356,458,480,22,3,0,XUI_C_DIM,
+        "Requer compra do jogo e elegibilidade/tempo de nuvem conforme o mercado. Nao esta incluido no Game Pass.");
+    xui_text(&g_canvas,XUI_F_LABEL,356,548,XUI_C_DIM,
+        found?"A: abrir ficha do catalogo":"Ficha ainda nao retornada pelo catalogo local.",0,500);
+    xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,"B: voltar   |   START: menu",0,0);
 }
 static void hub_draw_store(void) {
     int count=store_count();
@@ -1047,6 +1101,8 @@ static void hub_draw_page(const msa_status_t *auth,const xbs_status_t *xbox,unsi
     else if(g_hub_page==HUB_DETAIL)hub_draw_detail();
     else if(g_hub_page==HUB_PREPARING)hub_draw_preparing(now_ms);
     else if(g_hub_page==HUB_OBTAIN)hub_draw_obtain();
+    else if(g_hub_page==HUB_NEWS)hub_draw_news();
+    else if(g_hub_page==HUB_REWARDS)hub_draw_rewards(xbox);
     else hub_draw_info(auth,xbox);
 }
 
@@ -1234,7 +1290,9 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                     else if(g_menu_focus==6)hub_set_page(HUB_FAVORITES);
                     else if(g_menu_focus==7)hub_set_page(HUB_RECENT);
                     else if(g_menu_focus==8)hub_set_page(HUB_MY_GAMES);
-                    else hub_set_page(HUB_XBOX_GAMES);
+                    else if(g_menu_focus==9)hub_set_page(HUB_XBOX_GAMES);
+                    else if(g_menu_focus==10)hub_set_page(HUB_NEWS);
+                    else hub_set_page(HUB_REWARDS);
                 } else if(g_hub_page==HUB_SEARCH) {
                     if(!g_search_focus)hub_search_activate_key();
                     else {
@@ -1247,6 +1305,12 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 } else if(g_hub_page==HUB_XBOX_GAMES) {
                     oc_game_t game;
                     if(oc_get(g_xbox_catalog_index,&game))hub_open_detail(&game);
+                } else if(g_hub_page==HUB_NEWS) {
+                    oc_game_t game;
+                    if(oc_search_get("Grand Theft Auto VI",0,&game))hub_open_detail(&game);
+                    else show_notice("Ficha do GTA VI ainda nao esta no catalogo local.");
+                } else if(g_hub_page==HUB_FRIENDS) {
+                    g_social_detail=1; g_hub_dirty=1;
                 } else if(g_hub_page==HUB_DETAIL) {
                     xbs_cloud_game_t account;
                     if(xbox_services_cloud_game_find(g_detail_game.product,&account) &&
@@ -1273,13 +1337,15 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 break;
             case SDL_CONTROLLER_BUTTON_B:
                 if(g_hub_page==HUB_MENU)hub_set_page(HUB_HOME);
+                else if(g_hub_page==HUB_FRIENDS && g_social_detail){g_social_detail=0;g_hub_dirty=1;}
                 else if(g_hub_page==HUB_DETAIL)hub_set_page(g_detail_return_page);
                 else if(g_hub_page==HUB_OBTAIN)hub_set_page(HUB_DETAIL);
                 else if(g_hub_page==HUB_PREPARING&&g_prepare_failed)hub_set_page(HUB_DETAIL);
                 else hub_set_page(HUB_MENU);
                 break;
             case SDL_CONTROLLER_BUTTON_DPAD_UP:
-                if(g_hub_page==HUB_MENU)g_menu_focus=(g_menu_focus+9)%10;
+                if(g_hub_page==HUB_MENU)g_menu_focus=(g_menu_focus+11)%12;
+                else if(g_hub_page==HUB_FRIENDS) { xbs_status_t social; xbox_services_get_status(&social); if(social.friends_shown>0)g_social_focus=(g_social_focus+social.friends_shown-1)%social.friends_shown; }
                 else if(g_hub_page==HUB_SEARCH) {
                     if(g_search_focus)g_search_focus=0;
                     else g_search_key=(g_search_key+20)%30;
@@ -1294,7 +1360,8 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 }
                 g_hub_dirty=1;break;
             case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
-                if(g_hub_page==HUB_MENU)g_menu_focus=(g_menu_focus+1)%10;
+                if(g_hub_page==HUB_MENU)g_menu_focus=(g_menu_focus+1)%12;
+                else if(g_hub_page==HUB_FRIENDS) { xbs_status_t social; xbox_services_get_status(&social); if(social.friends_shown>0)g_social_focus=(g_social_focus+1)%social.friends_shown; }
                 else if(g_hub_page==HUB_SEARCH && !g_search_focus)g_search_key=(g_search_key+10)%30;
                 else if(g_hub_page==HUB_STORE) {
                     g_store_category=1;g_store_index=0;
@@ -1377,8 +1444,10 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 }
                 break;
             case SDL_CONTROLLER_BUTTON_X:
+                if(g_hub_page==HUB_FRIENDS) { (void)xbox_services_refresh_async(); show_notice("Atualizando perfil, amigos e presenca Xbox..."); g_hub_dirty=1; }
+                break;
             case SDL_CONTROLLER_BUTTON_Y:
-                /* X e Y ficam sem acao conforme o mapeamento solicitado. */
+                if(g_hub_page==HUB_FRIENDS) show_notice("Convites pendentes/envio: API de convites ainda nao integrada; nenhuma acao foi simulada.");
                 break;
             default:break;
         }
