@@ -330,7 +330,8 @@ int main(int argc,char **argv) {
     uint64_t perf_prev_uploads=0;
     uint64_t draw_count=0;
     uint64_t perf_prev_draws=0;
-    uint64_t perf_prev_video_bytes=0;
+    uint64_t perf_prev_rtp_bytes=0;
+    uint64_t perf_prev_au_bytes=0;
     unsigned audio_underruns_prev=0, audio_dropped_prev=0;
     int running=1;
     while(running) {
@@ -376,11 +377,14 @@ int main(int argc,char **argv) {
             int battery_pct=read_sysfs_integer("/sys/class/power_supply/battery/capacity");
             unsigned audio_underruns=0, audio_dropped=0;
             if(audio)orbita_audio_get_stats(audio,&audio_underruns,&audio_dropped);
-            uint64_t rx_bytes_delta=ss.media.video_bytes>=perf_prev_video_bytes
-                ? ss.media.video_bytes-perf_prev_video_bytes : ss.media.video_bytes;
-            double rx_kbps=elapsed_ms?(double)rx_bytes_delta*8.0/(double)elapsed_ms:0.0;
-            orbita_log("PERF","phase=%d webrtc=%d hw_decode_validated=%d profile=640x360@30 rx_kbps=%.0f rtp_packets=%u video_aus=%u idr=%u lost=%u/%u jitter_drop=%u jitter_resync=%u jitter_late=%u pool_full=%u nacks=%u wait_idr=%u adaptive_kbps=%u au_fps=%.1f decoded_fps=%.1f upload_fps=%.1f draw_fps=%.1f queue=%u/%u queue_bytes=%llu queue_overflows=%u decode_last_ms=%.2f decode_max_ms=%.2f dropped_10s=%llu audio_underruns=%u audio_dropped=%u temp_mc=%d battery_pct=%d",
-                       (int)ss.phase,(int)ss.webrtc,vs.hardware,rx_kbps,
+            uint64_t rtp_bytes_delta=ss.media.rtp_bytes>=perf_prev_rtp_bytes
+                ? ss.media.rtp_bytes-perf_prev_rtp_bytes : ss.media.rtp_bytes;
+            uint64_t au_bytes_delta=ss.media.video_bytes>=perf_prev_au_bytes
+                ? ss.media.video_bytes-perf_prev_au_bytes : ss.media.video_bytes;
+            double rtp_kbps=elapsed_ms?(double)rtp_bytes_delta*8.0/(double)elapsed_ms:0.0;
+            double au_kbps=elapsed_ms?(double)au_bytes_delta*8.0/(double)elapsed_ms:0.0;
+            orbita_log("PERF","phase=%d webrtc=%d hw_decode_validated=%d profile=640x360@30 rtp_kbps=%.0f au_kbps=%.0f rtp_packets=%u video_aus=%u idr=%u lost=%u/%u jitter_drop=%u jitter_resync=%u jitter_late=%u pool_full=%u nacks=%u wait_idr=%u adaptive_kbps=%u au_fps=%.1f decoded_fps=%.1f upload_fps=%.1f draw_fps=%.1f queue=%u/%u queue_bytes=%llu queue_overflows=%u decode_last_ms=%.2f decode_max_ms=%.2f dropped_10s=%llu audio_underruns=%u audio_dropped=%u temp_mc=%d battery_pct=%d",
+                       (int)ss.phase,(int)ss.webrtc,vs.hardware,rtp_kbps,au_kbps,
                        ss.media.rtp_packets,ss.media.aus,ss.media.idrs,
                        ss.media.rtp_lost,ss.media.rtp_expected,
                        ss.media.jit_dropped,ss.media.jit_resyncs,ss.media.jit_late,
@@ -397,7 +401,8 @@ int main(int argc,char **argv) {
             perf_prev_frames_dropped=vs.frames_dropped;
             perf_prev_uploads=video_uploads;
             perf_prev_draws=draw_count;
-            perf_prev_video_bytes=ss.media.video_bytes;
+            perf_prev_rtp_bytes=ss.media.rtp_bytes;
+            perf_prev_au_bytes=ss.media.video_bytes;
             audio_underruns_prev=audio_underruns;
             audio_dropped_prev=audio_dropped;
             perf_last_log=now;
