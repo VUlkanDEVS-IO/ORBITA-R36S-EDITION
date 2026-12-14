@@ -1242,7 +1242,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 break;
             case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
                 if(g_hub_page==HUB_MENU) {
-                    g_menu_focus=(g_menu_focus+1)%9;
+                    g_menu_focus=(g_menu_focus+1)%10;
                     g_hub_dirty=1;
                 } else if(g_hub_page==HUB_SEARCH) {
                     if(g_search_focus){if(g_search_result+1<count)g_search_result++;}
