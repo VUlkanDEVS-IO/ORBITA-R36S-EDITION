@@ -29,6 +29,10 @@ int g_verbose = 0;
 
 static char g_token[4096];
 static int  g_token_len = -1;
+
+static int token_file_ok(const char *name) {
+    return name && (!strcmp(name, "TOKEN.TXT") || !strcmp(name, "auth/refresh-token.dat"));
+}
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 
 static char *dupn(const char *s, size_t n) {
@@ -99,14 +103,14 @@ void      xc_time_set(long long t, const char *s) { (void)t; (void)s; }
 long long xc_time_floor(void) { return 1790000000LL; }
 
 int xc_store_load(const char *name, void *buf, size_t cap) {
-    if (strcmp(name, "TOKEN.TXT") || g_token_len < 0) return -1;
+    if (!token_file_ok(name) || g_token_len < 0) return -1;
     size_t n = (size_t)g_token_len < cap ? (size_t)g_token_len : cap;
     memcpy(buf, g_token, n);
     return (int)n;
 }
 
 int xc_store_save(const char *name, const void *buf, size_t n) {
-    if (strcmp(name, "TOKEN.TXT") || n >= sizeof(g_token)) return -1;
+    if (!token_file_ok(name) || n >= sizeof(g_token)) return -1;
     memcpy(g_token, buf, n);
     g_token[n] = 0;
     g_token_len = (int)n;
@@ -114,7 +118,7 @@ int xc_store_save(const char *name, const void *buf, size_t n) {
 }
 
 int xc_store_remove(const char *name) {
-    if (strcmp(name, "TOKEN.TXT")) return -1;
+    if (!token_file_ok(name)) return -1;
     g_token_len = -1;
     return 0;
 }
