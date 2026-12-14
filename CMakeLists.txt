@@ -121,6 +121,22 @@ target_compile_options(DARKexec PRIVATE -Wall -Wextra -Wpedantic -O2)
 
 install(TARGETS orbita-r36s DARKexec RUNTIME DESTINATION orbita/bin)
 if(BUILD_TESTING)
+  add_executable(orbita-upstream-session-regression
+    third_party/orbita/hosttest/session/session_test.c
+    third_party/orbita/hosttest/session/mock_port.c
+    third_party/orbita/source/session/xc_session.c
+    third_party/orbita/source/session/xs_machine.c
+    third_party/orbita/source/login/xbox_auth.c
+    third_party/orbita/source/login/cjson/cJSON.c)
+  target_include_directories(orbita-upstream-session-regression PRIVATE
+    third_party/orbita/source/login
+    third_party/orbita/source/login/cjson
+    third_party/orbita/source/session
+    third_party/orbita/hosttest/session)
+  target_link_libraries(orbita-upstream-session-regression PRIVATE Threads::Threads)
+  target_compile_options(orbita-upstream-session-regression PRIVATE
+    -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -Wno-sign-compare)
+  add_test(NAME orbita-upstream-session-regression COMMAND orbita-upstream-session-regression)
   add_executable(orbita-upstream-session-smoke tests/orbita_upstream_session_smoke.c)
   target_link_libraries(orbita-upstream-session-smoke PRIVATE orbita-upstream-engine)
   add_test(NAME orbita-upstream-session-smoke COMMAND orbita-upstream-session-smoke)
