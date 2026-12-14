@@ -74,6 +74,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ORBITA-R36S-BUILD-0.7-INPUT-DIAGNOSTICS-ARM64
-          path: ORBITA-R36S-BUILD-0.6-ARM64.zip
+          path: ORBITA-R36S-BUILD-0.7-INPUT-DIAGNOSTICS-ARM64.zip
           if-no-files-found: error
           retention-days: 30
