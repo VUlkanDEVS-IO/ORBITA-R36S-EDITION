@@ -22,8 +22,11 @@ static pthread_t g_thread;
 static int g_thread_valid=0;
 static atomic_int g_cancel=0;
 static msa_status_t g_status={0};
+static char *g_gssv_token;
+static char *g_cloud_refresh;
+static char g_gssv_host[128];
 
-static void secure_free(char **p) {
+void msa_auth_msa_auth_secure_free(char **p) {
     if(!p||!*p)return;
     volatile char *v=*p; size_t n=strlen(*p);
     while(n--)*v++=0;
@@ -53,7 +56,7 @@ static size_t append_body(char *ptr,size_t size,size_t nmemb,void *userdata) {
     }
     memcpy(r->p+r->n,ptr,n);r->n+=n;r->p[r->n]=0;return n;
 }
-static int https_post(const char *url,const char *content_type,const char *body,char **out,long *http) {
+static int https_post_extra(const char *url,const char *content_type,const char *extra_header,const char *body,char **out,long *http) {
     *out=NULL;*http=0;
     CURL *c=curl_easy_init();if(!c)return -1;
     response_t r={0};
@@ -61,6 +64,7 @@ static int https_post(const char *url,const char *content_type,const char *body,
     char h1[128];snprintf(h1,sizeof(h1),"Content-Type: %s",content_type);
     headers=curl_slist_append(headers,h1);
     headers=curl_slist_append(headers,"Accept: application/json");
+    if(extra_header)headers=curl_slist_append(headers,extra_header);
     headers=curl_slist_append(headers,"Connection: close");
     curl_easy_setopt(c,CURLOPT_URL,url);
     curl_easy_setopt(c,CURLOPT_HTTPHEADER,headers);
@@ -83,6 +87,9 @@ static int https_post(const char *url,const char *content_type,const char *body,
     curl_slist_free_all(headers);curl_easy_cleanup(c);
     if(rc!=CURLE_OK||r.failed||!r.p){free(r.p);return -1;}
     *out=r.p;return 0;
+}
+static int https_post(const char *url,const char *content_type,const char *body,char **out,long *http) {
+    return https_post_extra(url,content_type,NULL,body,out,http);
 }
 static const char *jstr(cJSON *j,const char *key) {
     cJSON *v=cJSON_GetObjectItemCaseSensitive(j,key);
@@ -213,6 +220,42 @@ static int xbox_exchange(const char *access,char **xsts,char *uhs,size_t uhs_cap
     const char *token=jstr(j,"Token");if(token)*xsts=strdup(token);
     cJSON_Delete(j);return *xsts?0:-1;
 }
+static int xbox_gssv_login(const char *xsts,const char *offering,char **gs_token,char *host,size_t host_cap) {
+    *gs_token=NULL;
+    char url[256];
+    snprintf(url,sizeof(url),"https://%s.gssv-play-prod.xboxlive.com/v2/login/user",offering);
+    cJSON *req=cJSON_CreateObject();
+    if(!req)return -1;
+    cJSON_AddStringToObject(req,"token",xsts);
+    cJSON_AddStringToObject(req,"offeringId",offering);
+    char *body=cJSON_PrintUnformatted(req);cJSON_Delete(req);
+    if(!body)return -1;
+    char *resp=NULL;long code=0;
+    int rc=https_post_extra(url,"application/json","x-gssv-client: XboxComBrowser",body,&resp,&code);
+    msa_auth_secure_free(&body);
+    if(rc||code<200||code>=300){free(resp);return -1;}
+    cJSON *j=cJSON_Parse(resp);free(resp);if(!j)return -1;
+    const char *token=jstr(j,"gsToken");
+    cJSON *settings=cJSON_GetObjectItemCaseSensitive(j,"offeringSettings");
+    cJSON *regions=settings?cJSON_GetObjectItemCaseSensitive(settings,"regions"):NULL;
+    const char *base=NULL;
+    int n=cJSON_GetArraySize(regions);
+    for(int i=0;i<n;i++){
+        cJSON *region=cJSON_GetArrayItem(regions,i);
+        cJSON *is_default=cJSON_GetObjectItemCaseSensitive(region,"isDefault");
+        if(cJSON_IsTrue(is_default)){base=jstr(region,"baseUri");break;}
+    }
+    char *copy=token?strdup(token):NULL;
+    if(base&&copy){
+        const char *p=strstr(base,"://");p=p?p+3:base;
+        snprintf(host,host_cap,"%s",p);
+        char *slash=strchr(host,'/');if(slash)*slash=0;
+    }
+    cJSON_Delete(j);
+    if(!copy||!host[0]){msa_auth_secure_free(&copy);return -1;}
+    *gs_token=copy;
+    return 0;
+}
 static void *auth_worker(void *unused) {
     (void)unused;
     if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK){set_status(MSA_FAILED,NULL,"Falha ao iniciar HTTPS");return NULL;}
@@ -255,6 +298,24 @@ static void *auth_worker(void *unused) {
     if(cancelled())goto done;
     set_status(MSA_XBOX_USER,"Autorizando Xbox Live...",NULL);
     if(xbox_exchange(access,&xsts,hash,sizeof(hash))!=0){set_status(MSA_FAILED,NULL,"A Microsoft autenticou, mas Xbox Live recusou a troca de token");goto done;}
+    char *gs_token=NULL;
+    char region_host[128]={0};
+    if(xbox_gssv_login(xsts,"xgpuweb",&gs_token,region_host,sizeof(region_host))==0){
+        pthread_mutex_lock(&g_lock);
+        msa_auth_secure_free(&g_gssv_token);
+        msa_auth_secure_free(&g_cloud_refresh);
+        g_gssv_token=gs_token;gs_token=NULL;
+        g_cloud_refresh=refresh?strdup(refresh):NULL;
+        snprintf(g_gssv_host,sizeof(g_gssv_host),"%s",region_host);
+        pthread_mutex_unlock(&g_lock);
+    } else {
+        pthread_mutex_lock(&g_lock);
+        msa_auth_secure_free(&g_gssv_token);
+        msa_auth_secure_free(&g_cloud_refresh);
+        g_gssv_host[0]=0;
+        pthread_mutex_unlock(&g_lock);
+    }
+    msa_auth_secure_free(&gs_token);
     pthread_mutex_lock(&g_lock);
     g_status.state=MSA_AUTHENTICATED;
     snprintf(g_status.message,sizeof(g_status.message),"Conta Microsoft e Xbox Live autenticadas.");
@@ -274,11 +335,34 @@ int msa_auth_start(void) {
         pthread_mutex_unlock(&g_lock);pthread_join(previous,NULL);pthread_mutex_lock(&g_lock);
     }
     memset(&g_status,0,sizeof(g_status));g_status.state=MSA_REQUESTING;
+    msa_auth_secure_free(&g_gssv_token);
+    msa_auth_secure_free(&g_cloud_refresh);
+    g_gssv_host[0]=0;
     atomic_store(&g_cancel,0);
     if(pthread_create(&g_thread,NULL,auth_worker,NULL)!=0){g_status.state=MSA_FAILED;snprintf(g_status.error,sizeof(g_status.error),"Não foi possível iniciar a thread");pthread_mutex_unlock(&g_lock);return -1;}
     g_thread_valid=1;pthread_mutex_unlock(&g_lock);return 0;
 }
 void msa_auth_cancel(void){atomic_store(&g_cancel,1);}
+int msa_auth_copy_cloud_credentials(char **gssv_token,char **refresh_token,char *region_host,size_t host_capacity) {
+    if(!gssv_token||!refresh_token||!region_host||host_capacity==0)return -1;
+    *gssv_token=NULL;*refresh_token=NULL;region_host[0]=0;
+    pthread_mutex_lock(&g_lock);
+    if(g_gssv_token&&g_cloud_refresh&&g_gssv_host[0]){
+        *gssv_token=strdup(g_gssv_token);
+        *refresh_token=strdup(g_cloud_refresh);
+        snprintf(region_host,host_capacity,"%s",g_gssv_host);
+    }
+    pthread_mutex_unlock(&g_lock);
+    if(!*gssv_token||!*refresh_token||!region_host[0]){
+        msa_auth_secure_free(gssv_token);msa_auth_secure_free(refresh_token);region_host[0]=0;return -1;
+    }
+    return 0;
+}
 void msa_auth_shutdown(void) {
     if(g_thread_valid){atomic_store(&g_cancel,1);pthread_join(g_thread,NULL);g_thread_valid=0;}
+    pthread_mutex_lock(&g_lock);
+    msa_auth_secure_free(&g_gssv_token);
+    msa_auth_secure_free(&g_cloud_refresh);
+    g_gssv_host[0]=0;
+    pthread_mutex_unlock(&g_lock);
 }
