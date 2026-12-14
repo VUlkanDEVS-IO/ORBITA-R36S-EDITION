@@ -54,6 +54,21 @@ target_include_directories(orbita-auth PUBLIC src/auth PRIVATE third_party/orbit
 target_link_libraries(orbita-auth PUBLIC PkgConfig::CURL Threads::Threads orbita-json orbita-linux-platform)
 target_compile_options(orbita-auth PRIVATE -Wall -Wextra -Wpedantic -O2)
 
+add_library(orbita-upstream-engine STATIC
+  third_party/orbita/source/login/xbox_auth.c
+  third_party/orbita/source/session/xc_session.c
+  third_party/orbita/source/session/xs_machine.c
+  src/platform/linux/https_curl.c
+  src/platform/linux/xs_port_posix.c)
+target_include_directories(orbita-upstream-engine PUBLIC
+  third_party/orbita/source/login
+  third_party/orbita/source/login/cjson
+  third_party/orbita/source/session
+  src/platform/linux)
+target_link_libraries(orbita-upstream-engine PUBLIC
+  PkgConfig::CURL Threads::Threads orbita-json orbita-linux-platform)
+target_compile_options(orbita-upstream-engine PRIVATE -Wall -Wextra -Wpedantic -O2)
+
 add_executable(orbita-r36s
   src/main.c
   src/session/cloud_session.c
@@ -106,6 +121,9 @@ target_compile_options(DARKexec PRIVATE -Wall -Wextra -Wpedantic -O2)
 
 install(TARGETS orbita-r36s DARKexec RUNTIME DESTINATION orbita/bin)
 if(BUILD_TESTING)
+  add_executable(orbita-upstream-session-smoke tests/orbita_upstream_session_smoke.c)
+  target_link_libraries(orbita-upstream-session-smoke PRIVATE orbita-upstream-engine)
+  add_test(NAME orbita-upstream-session-smoke COMMAND orbita-upstream-session-smoke)
   add_executable(orbita-core-smoke tests/core_smoke.c)
   target_link_libraries(orbita-core-smoke PRIVATE orbita-portable orbita-linux-platform)
   add_test(NAME orbita-core-smoke COMMAND orbita-core-smoke)
