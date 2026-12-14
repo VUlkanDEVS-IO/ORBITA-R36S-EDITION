@@ -38,6 +38,8 @@ PKG_CONFIG_PATH="/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/lib/pkgconfig:/usr/sh
   --enable-pthreads \
   --extra-cflags="$UAPI -O2 -fPIC"
 
+grep -q "^#define CONFIG_V4L2_REQUEST 1" config.h
+grep -q "^#define CONFIG_H264_V4L2REQUEST_HWACCEL 1" config_components.h
 make -j2
 make install
 "$PREFIX/bin/ffmpeg" -version 2>/dev/null || true
