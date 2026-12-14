@@ -17,7 +17,9 @@ typedef struct {
  */
 orbita_webrtc_runtime *orbita_webrtc_open(orbita_audio_output *audio,
                                           const orbita_webrtc_callbacks *callbacks,
-                                          int video_kbps);
+                                          int video_width, int video_height,
+                                          int video_fps, int video_kbps,
+                                          const char *resolution_alias);
 const char *orbita_webrtc_create_offer(orbita_webrtc_runtime *runtime);
 const char *orbita_webrtc_local_ufrag(orbita_webrtc_runtime *runtime);
 int orbita_webrtc_local_candidate_count(orbita_webrtc_runtime *runtime);
