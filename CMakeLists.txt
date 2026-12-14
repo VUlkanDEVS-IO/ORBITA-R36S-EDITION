@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(orbita_r36s VERSION 0.11.0 LANGUAGES C)
+project(orbita_r36s VERSION 0.11.1 LANGUAGES C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 include(CTest)
@@ -67,6 +67,7 @@ add_executable(orbita-r36s
   src/orbita_core.c
   src/catalog/catalog.c
   src/catalog/stb_image_impl.c
+  src/xbox/xbox_services.c
   src/ui/orbita_xui.c
   src/ui/original/xui_gfx.c
   src/ui/original/xui_text.c
@@ -74,6 +75,7 @@ add_executable(orbita-r36s
   third_party/qrcodegen/qrcodegen.c)
 target_include_directories(orbita-r36s PRIVATE
   src/catalog
+  src/xbox
   src/video
   src/ui
   src/ui/original

@@ -1,8 +1,10 @@
-# ORBITA 0.11 — Xbox account and Cloud implementation status
+# ORBITA 0.11.1 — Xbox account and Cloud implementation status
 
 Branch: `build-0.10-account-xcloud`
 
 ## Added in 0.11
+
+- Build 0.11.1 fixes the main executable link by including the Xbox services module in the application target (the first 0.11 CI run compiled the module and test target but exposed missing service symbols at final link).
 
 - Xbox authentication now requests two distinct XSTS relying parties: the existing GSSV token for cloud-streaming signalling and `http://xboxlive.com` for Xbox Live REST calls.
 - The Xbox Live token, user hash and XUID are retained in memory and exposed through a copying API. Secrets are cleared on reauthentication and shutdown; the token is not persisted or logged.
@@ -25,6 +27,6 @@ Branch: `build-0.10-account-xcloud`
 
 ## Build validation
 
-Build 0.11 CI must pass all four smoke tests, the GLIBC 2.27 compatibility gate and ZIP packaging. This validates compilation and the covered no-session paths only; it does not verify a Microsoft account session or playable streaming.
+Build 0.11.1 CI must pass all four smoke tests, the GLIBC 2.27 compatibility gate and ZIP packaging. This validates compilation and the covered no-session paths only; it does not verify a Microsoft account session or playable streaming.
 
 Do not label this as a validated playable cloud-gaming release until a real eligible-game session, controller input, audio/video output and hardware decoding have been tested on the R36S.

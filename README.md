@@ -1,5 +1,9 @@
 # ORBITA R36S Edition
 
+## Build 0.11.1 — Xbox account services
+
+- Build 0.11.1 fixes the CMake source list for the Xbox services module after CI caught unresolved symbols in the application link.
+
 ## Build 0.11 — Xbox account services
 
 - Microsoft device-code login continues to use the refresh token saved outside the port directory. Passwords are never collected.

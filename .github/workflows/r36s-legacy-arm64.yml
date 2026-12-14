@@ -86,13 +86,13 @@ jobs:
               done
               ldd dist/ORBITA/orbita/bin/orbita-r36s
               printf "ORBITA R36S DEV 0.11 - XBOX ACCOUNT SERVICES\\nTarget: R36S RK3326 AArch64\\nBuild sysroot: Ubuntu 18.04 / GLIBC 2.27\\nSDL2: 960x720 logical interface adapted to 640x480\\nHome: Fortnite and Stumble Guys only when present in the official Cloud catalogue\\nSearch: fetched Cloud catalogue, controller keyboard and USB keyboard\\nArtwork: cached 256x384 covers for fetched catalogue entries (up to 120)\\nAuthentication: Microsoft device-code OAuth; separate GSSV and Xbox Live XSTS tokens\\nAccount: profile, Xbox People profiles and unlocked achievements requested asynchronously\\nPrivacy: no tokens are logged or persisted; service failures are shown explicitly\\nStore: informational only; no checkout or in-app purchases\\nStreaming: GSSV, WebRTC, Opus and H.264 pipeline compile in CI; real xCloud playback is unverified\\nValidation: no physical R36S session or hardware decoder has been verified; development build only\\nInstall: extract ORBITA.sh and ORBITA/ into /roms/ports/\\n" > dist/BUILD-INFO.txt
-              (cd dist && zip -9 -r ../ORBITA-R36S-DEV-0.11-XBOX-ACCOUNT-ARM64.zip ORBITA.sh ORBITA BUILD-INFO.txt)
+              (cd dist && zip -9 -r ../ORBITA-R36S-DEV-0.11.1-XBOX-ACCOUNT-ARM64.zip ORBITA.sh ORBITA BUILD-INFO.txt)
             '
 
       - name: Upload compatible binaries
         uses: actions/upload-artifact@v4
         with:
-          name: ORBITA-R36S-DEV-0.11-XBOX-ACCOUNT-ARM64
-          path: ORBITA-R36S-DEV-0.11-XBOX-ACCOUNT-ARM64.zip
+          name: ORBITA-R36S-DEV-0.11.1-XBOX-ACCOUNT-ARM64
+          path: ORBITA-R36S-DEV-0.11.1-XBOX-ACCOUNT-ARM64.zip
           if-no-files-found: error
           retention-days: 30
