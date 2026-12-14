@@ -11,7 +11,7 @@
 #define XW 960
 #define XH 720
 #define ROW_LIMIT 120
-#define ROW_COUNT 5
+#define ROW_COUNT 1
 #define COVER_CACHE 48
 
 typedef struct {
@@ -51,7 +51,8 @@ static int g_last_busy;
 static int g_catalog_generation;
 static char g_notice[160];
 
-enum { ROW_RECENT=0, ROW_POPULAR=1, ROW_NEW=2, ROW_ALL=3, ROW_FAVORITES=4 };
+enum { ROW_FEATURED=0 };
+static const char *const g_featured_terms[]={"Fortnite","Stumble Guys"};
 
 static void free_cover(cover_slot_t *s) {
     if (!s) return;
@@ -119,57 +120,44 @@ static const xui_image_t *get_hero(void *unused,const char *id) {
     return &g_hero_image;
 }
 static int row_fetch(int row,int index,oc_game_t *out) {
-    switch(row) {
-        case ROW_RECENT: return oc_get_recent(index,out);
-        case ROW_POPULAR: return oc_get_popular(index,out);
-        case ROW_NEW: return oc_get_new(index,out);
-        case ROW_FAVORITES: return oc_get_favorite(index,out);
-        default: return oc_get(index,out);
+    if(row!=ROW_FEATURED||index<0||index>=2||!out)return 0;
+    int slot=0;
+    for(size_t i=0;i<sizeof(g_featured_terms)/sizeof(g_featured_terms[0]);i++) {
+        if(oc_search_count(g_featured_terms[i])<=0)continue;
+        if(slot++==index)return oc_search_get(g_featured_terms[i],0,out);
     }
+    return 0;
 }
 static int row_items_count(int row) {
-    switch(row) {
-        case ROW_RECENT: return oc_count_recent();
-        case ROW_POPULAR: return oc_count_popular();
-        case ROW_NEW: return oc_count_new();
-        case ROW_FAVORITES: return oc_count_favorites();
-        default: return oc_count();
-    }
+    if(row!=ROW_FEATURED)return 0;
+    int n=0;
+    for(size_t i=0;i<sizeof(g_featured_terms)/sizeof(g_featured_terms[0]);i++)
+        if(oc_search_count(g_featured_terms[i])>0)n++;
+    return n;
 }
 static void rebuild_rows(void) {
-    static const char *titles[ROW_COUNT]={
-        "Voltar a jogar","Mais populares na nuvem",
-        "Adicionados recentemente","Todos os jogos","Favoritos"
-    };
-    int maps[ROW_COUNT]={ROW_RECENT,ROW_POPULAR,ROW_NEW,ROW_ALL,ROW_FAVORITES};
-    int used=0;
-    for(int k=0;k<ROW_COUNT;k++) {
-        int source=maps[k],n=row_items_count(source);
-        if(n>ROW_LIMIT)n=ROW_LIMIT;
-        if(n<=0 && source!=ROW_ALL) continue;
-        g_row_map[used]=source;g_row_count[used]=n;
-        for(int i=0;i<n;i++) {
-            oc_game_t *g=&g_games[used][i];
-            if(!row_fetch(source,i,g)) { n=i;break; }
-            g_items[used][i].id=g->product;
-            g_items[used][i].name=g->name;
-            g_items[used][i].flags=0;
-            g_items[used][i].game=i;
-        }
-        g_row_count[used]=n;
-        g_rows[used].title=titles[k];
-        g_rows[used].items=g_items[used];
-        g_rows[used].n=n;
-        used++;
+    int n=row_items_count(ROW_FEATURED);
+    if(n>2)n=2;
+    g_row_map[0]=ROW_FEATURED;
+    g_row_count[0]=n;
+    for(int i=0;i<n;i++) {
+        oc_game_t *g=&g_games[0][i];
+        if(!row_fetch(ROW_FEATURED,i,g)){n=i;break;}
+        g_items[0][i].id=g->product;
+        g_items[0][i].name=g->name;
+        g_items[0][i].flags=0;
+        g_items[0][i].game=i;
     }
+    g_row_count[0]=n;
+    g_rows[0].title="Destaques";
+    g_rows[0].items=g_items[0];
+    g_rows[0].n=n;
     g_home.rows=g_rows;
-    g_home.nrows=used;
-    if(g_home.nrows<1)g_home.nrows=1;
-    if(g_focus_row>=g_home.nrows)g_focus_row=g_home.nrows-1;
-    if(g_focus_row<0)g_focus_row=0;
-    if(g_focus_col>=g_rows[g_focus_row].n)g_focus_col=g_rows[g_focus_row].n>0?g_rows[g_focus_row].n-1:0;
+    g_home.nrows=1;
+    g_focus_row=0;
+    if(g_focus_col>=n)g_focus_col=n>0?n-1:0;
     if(g_focus_col<0)g_focus_col=0;
-    g_home.row=g_focus_row;g_home.col=g_focus_col;
+    g_home.row=0;g_home.col=g_focus_col;
     g_home.rows_gen++;
     g_home.img_gen++;
     g_catalog_generation++;
@@ -226,8 +214,8 @@ int orbita_xui_init(SDL_Renderer *renderer) {
     }
     SDL_SetTextureBlendMode(g_texture,SDL_BLENDMODE_NONE);
     memset(&g_home,0,sizeof(g_home));
-    g_home.version="v0.8";
-    g_home.hint="A:Detalhes|X:Favorito|Y:Atualizar";
+    g_home.version="v0.10";
+    g_home.hint="Start:Menu|A:Jogar|X:Favorito|Y:Atualizar";
     g_home.cover=get_cover;g_home.hero=get_hero;
     g_home.row=0;g_home.col=0;g_home.nrows=0;
     g_home.net_kind=0;
@@ -245,6 +233,187 @@ void orbita_xui_shutdown(void) {
     free(g_pixels);g_pixels=NULL;
     g_renderer=NULL;g_initialized=0;
 }
+
+enum {
+    HUB_HOME=0, HUB_MENU, HUB_SEARCH, HUB_STORE,
+    HUB_PROFILE, HUB_FRIENDS, HUB_ACHIEVEMENTS, HUB_SETTINGS
+};
+static int g_hub_page=HUB_HOME;
+static int g_hub_dirty=1;
+static int g_menu_focus;
+static int g_search_focus; /* 0 = teclado; 1 = resultados */
+static int g_search_key;
+static int g_search_result;
+static char g_search_query[64];
+static uint32_t g_search_scaled[84*126];
+
+static const char *const g_menu_labels[]={
+    "Pesquisar jogos","Loja e catalogo","Perfil Microsoft",
+    "Amigos Xbox","Conquistas","Configuracoes"
+};
+static void hub_set_page(int page) {
+    if(page< HUB_HOME || page>HUB_SETTINGS)page=HUB_HOME;
+    if(g_hub_page==HUB_SEARCH && page!=HUB_SEARCH)SDL_StopTextInput();
+    if(g_hub_page!=HUB_SEARCH && page==HUB_SEARCH)SDL_StartTextInput();
+    g_hub_page=page;
+    g_hub_dirty=1;
+    if(page==HUB_HOME)xui_view_invalidate(g_view);
+}
+static void hub_search_changed(void) {
+    g_search_result=0;
+    g_search_focus=0;
+    g_hub_dirty=1;
+}
+static void hub_search_backspace(void) {
+    size_t n=strlen(g_search_query);
+    if(n){g_search_query[n-1]=0;hub_search_changed();}
+}
+static void hub_search_add(const char *text) {
+    if(!text||!*text)return;
+    size_t n=strlen(g_search_query),cap=sizeof(g_search_query);
+    size_t add=strlen(text);
+    if(n+add>=cap)return;
+    for(size_t i=0;i<add;i++) {
+        unsigned char ch=(unsigned char)text[i];
+        if(ch>=32 && ch!=127)g_search_query[n++]=(char)ch;
+    }
+    g_search_query[n]=0;
+    hub_search_changed();
+}
+static void hub_search_activate_key(void) {
+    int k=g_search_key;
+    if(k>=0 && k<26) {
+        char c[2]={(char)('a'+k),0};hub_search_add(c);
+    } else if(k==26)hub_search_add(" ");
+    else if(k==27)hub_search_backspace();
+    else if(k==28){g_search_query[0]=0;hub_search_changed();}
+    else if(k==29){g_search_focus=1;g_search_result=0;g_hub_dirty=1;}
+}
+static void hub_draw_header(const char *title,const char *subtitle) {
+    xui_fill(&g_canvas,0,0,XW,XH,XUI_C_BG);
+    xui_vgrad(&g_canvas,0,0,XW,190,XUI_C_PANEL,110,0);
+    xui_text(&g_canvas,XUI_F_H2,64,74,XUI_C_ACCENT,"ORBITA  /  R36S",0,0);
+    xui_text(&g_canvas,XUI_F_TITLE,64,132,XUI_C_TEXT,title,0,780);
+    if(subtitle)xui_text(&g_canvas,XUI_F_BODY,66,174,XUI_C_DIM,subtitle,0,820);
+    xui_fill(&g_canvas,64,194,832,2,XUI_C_BUTTON);
+}
+static void hub_draw_menu(void) {
+    hub_draw_header("Painel principal","Escolha uma area. O catalogo completo fica em Pesquisar jogos.");
+    for(int i=0;i<6;i++) {
+        int y=230+i*66;
+        uint32_t bg=i==g_menu_focus?XUI_C_ACCENT:XUI_C_PANEL;
+        uint32_t fg=i==g_menu_focus?XUI_C_BG:XUI_C_TEXT;
+        xui_round_rect(&g_canvas,84,y,792,54,10,bg,245);
+        xui_text(&g_canvas,XUI_F_ROW,112,y+35,fg,g_menu_labels[i],0,660);
+        xui_text(&g_canvas,XUI_F_LABEL,820,y+35,i==g_menu_focus?XUI_C_BG:XUI_C_DIM,">",0,20);
+    }
+    xui_text(&g_canvas,XUI_F_LABEL,64,680,XUI_C_DIM,"A: Abrir    B: Voltar    Start: Inicio",0,0);
+}
+static const char *hub_key_label(int k) {
+    static const char *const special[]={"ESPACO","APAGAR","LIMPAR","BUSCAR"};
+    static char letters[26][2];
+    if(k>=0&&k<26){letters[k][0]=(char)('A'+k);letters[k][1]=0;return letters[k];}
+    if(k>=26&&k<=29)return special[k-26];
+    return "";
+}
+static void hub_draw_search(void) {
+    char subtitle[128];
+    snprintf(subtitle,sizeof(subtitle),"%d jogo(s) no catalogo cloud. Use o teclado na tela ou um teclado USB.",
+             oc_search_count(g_search_query));
+    hub_draw_header("Pesquisar jogos",subtitle);
+    xui_round_rect(&g_canvas,64,210,832,54,10,XUI_C_PANEL,255);
+    xui_text(&g_canvas,XUI_F_ROW,86,245,XUI_C_TEXT,
+             g_search_query[0]?g_search_query:"Digite o nome do jogo...",0,780);
+    for(int k=0;k<30;k++) {
+        int col=k%10,row=k/10,x=76+col*81,y=286+row*52;
+        uint32_t bg=(k==g_search_key&&g_search_focus==0)?XUI_C_ACCENT:XUI_C_PANEL;
+        uint32_t fg=(k==g_search_key&&g_search_focus==0)?XUI_C_BG:XUI_C_TEXT;
+        xui_round_rect(&g_canvas,x,y,73,42,7,bg,245);
+        xui_text_center(&g_canvas,XUI_F_LABEL,x,73,y+27,fg,hub_key_label(k),0);
+    }
+    xui_text(&g_canvas,XUI_F_LABEL,76,458,XUI_C_DIM,
+             g_search_focus?"Resultados selecionados":"Y: mostrar resultados  |  A: inserir tecla",0,820);
+    int count=oc_search_count(g_search_query);
+    int first=(g_search_result/4)*4;
+    for(int slot=0;slot<4;slot++) {
+        int idx=first+slot;oc_game_t game;
+        if(idx>=count||!oc_search_get(g_search_query,idx,&game))continue;
+        int x=76+slot*207;
+        xui_round_rect(&g_canvas,x,474,180,174,9,XUI_C_PANEL,255);
+        const xui_image_t *cover=get_cover(NULL,game.product);
+        if(cover) {
+            xui_scale_cover(g_search_scaled,84,126,cover);
+            xui_image_t scaled={g_search_scaled,84,126,84,XUI_FMT_XRGB};
+            xui_blit(&g_canvas,&scaled,x+48,482,5);
+        } else {
+            xui_round_rect(&g_canvas,x+48,482,84,126,5,XUI_C_PH,255);
+            xui_text_center(&g_canvas,XUI_F_LABEL,x+48,84,550,XUI_C_DIM,"CAPA",0);
+        }
+        if(g_search_focus&&idx==g_search_result)
+            xui_round_frame(&g_canvas,x+43,477,94,135,8,3,XUI_C_ACCENT);
+        xui_text_wrap(&g_canvas,XUI_F_LABEL,x+8,628,164,20,1,1,
+                      XUI_C_TEXT,game.name);
+    }
+    if(count==0)xui_text(&g_canvas,XUI_F_BODY,76,540,XUI_C_DIM,
+                         "Nenhum jogo encontrado. Limpe a busca ou atualize o catalogo.",0,800);
+    xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
+             g_search_focus?"Esq/Dir: selecionar  A: jogar  X: favorito  B: teclado":
+                            "D-pad: escolher  A: digitar  Y: resultados  B: menu",0,0);
+}
+static void hub_draw_info(const msa_status_t *auth) {
+    const char *title="",*subtitle="";
+    switch(g_hub_page) {
+        case HUB_STORE:title="Loja e catalogo";subtitle="Separacao entre jogos cloud e compras da Microsoft Store.";break;
+        case HUB_PROFILE:title="Perfil Microsoft";subtitle="Estado da conta autenticada neste aparelho.";break;
+        case HUB_FRIENDS:title="Amigos Xbox";subtitle="Area social da conta.";break;
+        case HUB_ACHIEVEMENTS:title="Conquistas";subtitle="Progresso e historico de conquistas Xbox.";break;
+        default:title="Configuracoes";subtitle="Video, capas, idioma e comportamento do ORBITA.";break;
+    }
+    hub_draw_header(title,subtitle);
+    xui_round_rect(&g_canvas,72,228,816,380,14,XUI_C_PANEL,245);
+    if(g_hub_page==HUB_STORE) {
+        xui_text(&g_canvas,XUI_F_H2,108,282,XUI_C_TEXT,"Explorar jogos disponiveis na nuvem",0,740);
+        xui_text(&g_canvas,XUI_F_BODY,108,340,XUI_C_DIM,"Catalogo carregado: ",0,0);
+        char n[32];snprintf(n,sizeof(n),"%d titulo(s)",oc_count());
+        xui_text(&g_canvas,XUI_F_BODY,280,340,XUI_C_ACCENT,n,0,0);
+        xui_text_wrap(&g_canvas,XUI_F_BODY,108,398,740,28,3,0,XUI_C_TEXT,
+          "A area Pesquisar jogos mostra os titulos que o catalogo Cloud disponibiliza. Este cliente nao faz compras nem checkout. Para comprar jogos, use a Microsoft Store oficial na sua conta; compras e biblioteca pessoal ainda nao sao sincronizadas aqui.");
+    } else if(g_hub_page==HUB_PROFILE) {
+        int connected=auth&&auth->state==MSA_AUTHENTICATED;
+        xui_text(&g_canvas,XUI_F_H2,108,282,XUI_C_TEXT,
+                 connected?"Conta Microsoft conectada":"Conta Microsoft desconectada",0,740);
+        xui_text_wrap(&g_canvas,XUI_F_BODY,108,346,740,28,3,0,XUI_C_DIM,
+          "A autenticacao Microsoft/Xbox esta ativa para esta sessao. Gamertag, avatar, pais, idioma da conta e dados da biblioteca precisam da integracao adicional do servico Xbox Profile; ainda nao sao exibidos nesta build.");
+    } else if(g_hub_page==HUB_FRIENDS) {
+        xui_text(&g_canvas,XUI_F_H2,108,282,XUI_C_TEXT,"Lista real de amigos Xbox",0,740);
+        xui_text_wrap(&g_canvas,XUI_F_BODY,108,346,740,28,3,0,XUI_C_DIM,
+          "A tela de Amigos ja esta no menu, mas a integracao Xbox Social/People ainda nao foi conectada. Nenhum nome ou estado online ficticio sera mostrado.");
+    } else if(g_hub_page==HUB_ACHIEVEMENTS) {
+        xui_text(&g_canvas,XUI_F_H2,108,282,XUI_C_TEXT,"Conquistas da sua conta",0,740);
+        xui_text_wrap(&g_canvas,XUI_F_BODY,108,346,740,28,3,0,XUI_C_DIM,
+          "A integracao do servico Xbox Achievements ainda esta pendente. Quando conectada, esta tela podera mostrar jogos, progresso, gamerscore e conquistas desbloqueadas da conta autenticada.");
+    } else {
+        static const char *const rows[]={
+          "Tela do R36S: 640 x 480 (resolucao nativa)",
+          "Video do Cloud: 640 x 360, com proporcao preservada",
+          "Capas: alta resolucao 256 x 384",
+          "Catalogo: baixar todas as capas em segundo plano",
+          "Idioma da interface: Portugues (Brasil)",
+          "Idioma dos jogos: depende do titulo e das opcoes Xbox"
+        };
+        for(int i=0;i<6;i++)
+            xui_text(&g_canvas,XUI_F_ROW,108,282+i*46,XUI_C_TEXT,rows[i],0,740);
+        xui_text(&g_canvas,XUI_F_LABEL,108,570,XUI_C_ACCENT,
+                 "A ou Y: atualizar catalogo e capas",0,700);
+    }
+    xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,"B: Voltar ao menu    Start: Inicio    Y: Atualizar catalogo",0,0);
+}
+static void hub_draw_page(const msa_status_t *auth) {
+    if(g_hub_page==HUB_MENU)hub_draw_menu();
+    else if(g_hub_page==HUB_SEARCH)hub_draw_search();
+    else hub_draw_info(auth);
+}
+
 void orbita_xui_draw(unsigned now_ms) {
     if(!g_initialized)return;
     if(g_video_active && g_video_texture) {
@@ -258,6 +427,7 @@ void orbita_xui_draw(unsigned now_ms) {
     msa_status_t a;msa_auth_get_status(&a);
     int authenticated=a.state==MSA_AUTHENTICATED;
     int busy=oc_busy();
+    if(!authenticated && g_hub_page!=HUB_HOME)hub_set_page(HUB_HOME);
     if(authenticated && !g_was_authenticated) {
         g_was_authenticated=1;
         rebuild_rows();
@@ -272,8 +442,21 @@ void orbita_xui_draw(unsigned now_ms) {
             free(g_hero_pixels);g_hero_pixels=NULL;g_hero_id[0]=0;
         }
         rebuild_rows();
+        g_hub_dirty=1;
     }
     g_last_busy=busy;
+    if(authenticated && g_hub_page!=HUB_HOME) {
+        if(g_hub_dirty) {
+            hub_draw_page(&a);
+            SDL_UpdateTexture(g_texture,NULL,g_pixels,XW*(int)sizeof(uint32_t));
+            g_hub_dirty=0;
+        }
+        SDL_RenderClear(g_renderer);
+        SDL_Rect hub_dst={0,0,640,480};
+        SDL_RenderCopy(g_renderer,g_texture,NULL,&hub_dst);
+        SDL_RenderPresent(g_renderer);
+        return;
+    }
     xui_rect_t dirty;
     if(authenticated) {
         g_home.row=g_focus_row;g_home.col=g_focus_col;
@@ -314,6 +497,81 @@ void orbita_xui_button(SDL_GameControllerButton button) {
         else if(button==SDL_CONTROLLER_BUTTON_Y) msa_auth_cancel();
         return;
     }
+    if(g_hub_page!=HUB_HOME) {
+        int count=oc_search_count(g_search_query);
+        switch(button) {
+            case SDL_CONTROLLER_BUTTON_START:
+                hub_set_page(HUB_HOME);break;
+            case SDL_CONTROLLER_BUTTON_B:
+                if(g_hub_page==HUB_SEARCH && g_search_focus) {
+                    g_search_focus=0;g_hub_dirty=1;
+                } else if(g_hub_page==HUB_MENU)hub_set_page(HUB_HOME);
+                else hub_set_page(HUB_MENU);
+                break;
+            case SDL_CONTROLLER_BUTTON_DPAD_UP:
+                if(g_hub_page==HUB_MENU)g_menu_focus=(g_menu_focus+5)%6;
+                else if(g_hub_page==HUB_SEARCH) {
+                    if(g_search_focus)g_search_focus=0;
+                    else g_search_key=(g_search_key+20)%30;
+                }
+                g_hub_dirty=1;break;
+            case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
+                if(g_hub_page==HUB_MENU)g_menu_focus=(g_menu_focus+1)%6;
+                else if(g_hub_page==HUB_SEARCH && !g_search_focus)g_search_key=(g_search_key+10)%30;
+                g_hub_dirty=1;break;
+            case SDL_CONTROLLER_BUTTON_DPAD_LEFT:
+                if(g_hub_page==HUB_SEARCH) {
+                    if(g_search_focus){if(g_search_result>0)g_search_result--;}
+                    else g_search_key=(g_search_key+29)%30;
+                    g_hub_dirty=1;
+                }
+                break;
+            case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
+                if(g_hub_page==HUB_MENU)g_menu_focus=(g_menu_focus+1)%6;
+                else if(g_hub_page==HUB_SEARCH) {
+                    if(g_search_focus){if(g_search_result+1<count)g_search_result++;}
+                    else g_search_key=(g_search_key+1)%30;
+                    g_hub_dirty=1;
+                }
+                break;
+            case SDL_CONTROLLER_BUTTON_A:
+                if(g_hub_page==HUB_MENU)hub_set_page(HUB_SEARCH+g_menu_focus);
+                else if(g_hub_page==HUB_SEARCH) {
+                    if(!g_search_focus)hub_search_activate_key();
+                    else {
+                        oc_game_t game;
+                        if(oc_search_get(g_search_query,g_search_result,&game)) {
+                            oc_touch_recent(game.product);
+                            hub_set_page(HUB_HOME);
+                            if(g_play_callback)g_play_callback(g_stream_user,game.product);
+                            else show_notice("Inicializacao de Cloud Gaming indisponivel.");
+                        }
+                    }
+                } else if(g_hub_page==HUB_SETTINGS) {
+                    oc_refresh_async();show_notice("Atualizando catalogo e capas...");
+                    g_hub_dirty=1;
+                }
+                break;
+            case SDL_CONTROLLER_BUTTON_X:
+                if(g_hub_page==HUB_SEARCH && g_search_focus) {
+                    oc_game_t game;
+                    if(oc_search_get(g_search_query,g_search_result,&game))oc_toggle_favorite(game.product);
+                    g_hub_dirty=1;
+                }
+                break;
+            case SDL_CONTROLLER_BUTTON_Y:
+                if(g_hub_page==HUB_SEARCH) {
+                    g_search_focus=!g_search_focus;g_hub_dirty=1;
+                } else {
+                    oc_refresh_async();show_notice("Atualizando catalogo e capas...");g_hub_dirty=1;
+                }
+                break;
+            default:break;
+        }
+        return;
+    }
+    if(button==SDL_CONTROLLER_BUTTON_START) {hub_set_page(HUB_MENU);return;}
+    if(button==SDL_CONTROLLER_BUTTON_BACK) {hub_set_page(HUB_SEARCH);return;}
     int changed=0;
     switch(button) {
         case SDL_CONTROLLER_BUTTON_DPAD_UP:
@@ -351,7 +609,17 @@ void orbita_xui_button(SDL_GameControllerButton button) {
     }
     if(changed){g_home.row=g_focus_row;g_home.col=g_focus_col;show_notice("");}
 }
+void orbita_xui_text(const char *utf8) {
+    if(g_hub_page==HUB_SEARCH && utf8) {
+        hub_search_add(utf8);
+        g_search_focus=1;
+        g_hub_dirty=1;
+    }
+}
 void orbita_xui_key(SDL_Keycode key) {
+    if(g_hub_page==HUB_SEARCH && key==SDLK_BACKSPACE) {
+        hub_search_backspace();return;
+    }
     switch(key) {
         case SDLK_UP:orbita_xui_button(SDL_CONTROLLER_BUTTON_DPAD_UP);break;
         case SDLK_DOWN:orbita_xui_button(SDL_CONTROLLER_BUTTON_DPAD_DOWN);break;
@@ -361,6 +629,7 @@ void orbita_xui_key(SDL_Keycode key) {
         case SDLK_x:orbita_xui_button(SDL_CONTROLLER_BUTTON_X);break;
         case SDLK_y:orbita_xui_button(SDL_CONTROLLER_BUTTON_Y);break;
         case SDLK_ESCAPE:orbita_xui_button(SDL_CONTROLLER_BUTTON_B);break;
+        case SDLK_BACKSPACE:if(g_hub_page==HUB_SEARCH)hub_search_backspace();break;
         default:break;
     }
 }

@@ -134,9 +134,9 @@ static int hydrate(char ids[][24],int n){
  return g_n;
 }
 static void download_covers(void){
- for(int i=0;i<g_n&&i<36&&!atomic_load(&g_shutdown);i++){
+ for(int i=0;i<g_n&&!atomic_load(&g_shutdown);i++){
   oc_game_t game;pthread_mutex_lock(&g_lock);if(i>=g_n){pthread_mutex_unlock(&g_lock);break;}game=g_games[i];pthread_mutex_unlock(&g_lock);
-  if(game.cover_url[0]){char file[64];snprintf(file,sizeof(file),"catalog/covers/%s.jpg",game.product);unsigned char test[1];if(xc_store_load(file,test,sizeof(test))<0){char url[700];snprintf(url,sizeof(url),"%s?w=176&h=264&q=75&mode=crop&format=jpg",game.cover_url);char*body=NULL;size_t n=0;if(get_url(url,&body,&n)==0){xc_store_save(file,body,n);free(body);}}}
+  if(game.cover_url[0]){char file[64];snprintf(file,sizeof(file),"catalog/covers-hq/%s.jpg",game.product);unsigned char test[1];if(xc_store_load(file,test,sizeof(test))<0){char url[700];snprintf(url,sizeof(url),"%s?w=256&h=384&q=85&mode=crop&format=jpg",game.cover_url);char*body=NULL;size_t n=0;if(get_url(url,&body,&n)==0){xc_store_save(file,body,n);free(body);}}}
   if(i<12&&game.hero_url[0]){char file[64];snprintf(file,sizeof(file),"catalog/heroes/%s.jpg",game.product);unsigned char test[1];if(xc_store_load(file,test,sizeof(test))<0){char url[700];snprintf(url,sizeof(url),"%s?w=1280&h=720&q=65&mode=crop&format=jpg",game.hero_url);char*body=NULL;size_t n=0;if(get_url(url,&body,&n)==0){xc_store_save(file,body,n);free(body);}}}
  }
 }
@@ -185,7 +185,7 @@ int oc_count_recent(void){pthread_mutex_lock(&g_lock);int n=0;for(int i=0;i<g_n;
 int oc_get_recent(int rank,oc_game_t*out){if(!out||rank<0||rank>=12)return 0;pthread_mutex_lock(&g_lock);int ok=0;for(int k=0;k<g_n;k++)if(g_games[k].recent&&g_games[k].recent_rank==rank){*out=g_games[k];ok=1;break;}pthread_mutex_unlock(&g_lock);return ok;}
 int oc_toggle_favorite(const char*p){pthread_mutex_lock(&g_lock);int i=find_game(p);if(i<0){pthread_mutex_unlock(&g_lock);return -1;}g_games[i].favorite=!g_games[i].favorite;save_flags(OC_FAV,0);pthread_mutex_unlock(&g_lock);return g_games[i].favorite;}
 int oc_touch_recent(const char*p){pthread_mutex_lock(&g_lock);int i=find_game(p);if(i<0){pthread_mutex_unlock(&g_lock);return -1;}for(int k=0;k<g_n;k++)if(g_games[k].recent)g_games[k].recent_rank++;g_games[i].recent=1;g_games[i].recent_rank=0;for(int k=0;k<g_n;k++)if(g_games[k].recent&&g_games[k].recent_rank>=12){g_games[k].recent=0;g_games[k].recent_rank=0;}save_flags(OC_RECENT,1);pthread_mutex_unlock(&g_lock);return 0;}
-int oc_cover_read(const char*p,unsigned char**data,size_t*size){if(!p||!data||!size)return -1;char path[64];snprintf(path,sizeof(path),"catalog/covers/%s.jpg",p);size_t cap=256*1024;unsigned char*b=malloc(cap);if(!b)return -1;int n=xc_store_load(path,b,cap);if(n<=0){free(b);return -1;}*data=b;*size=(size_t)n;return 0;}
+int oc_cover_read(const char*p,unsigned char**data,size_t*size){if(!p||!data||!size)return -1;char path[64];snprintf(path,sizeof(path),"catalog/covers-hq/%s.jpg",p);size_t cap=768*1024;unsigned char*b=malloc(cap);if(!b)return -1;int n=xc_store_load(path,b,cap);if(n<=0){free(b);return -1;}*data=b;*size=(size_t)n;return 0;}
 int oc_hero_read(const char*p,unsigned char**data,size_t*size){if(!p||!data||!size)return -1;char path[64];snprintf(path,sizeof(path),"catalog/heroes/%s.jpg",p);size_t cap=1024*1024;unsigned char*b=malloc(cap);if(!b)return -1;int n=xc_store_load(path,b,cap);if(n<=0){free(b);return -1;}*data=b;*size=(size_t)n;return 0;}
 const char*oc_message(void){static _Thread_local char copy[128];pthread_mutex_lock(&g_lock);snprintf(copy,sizeof(copy),"%s",g_message);pthread_mutex_unlock(&g_lock);return copy;}
 void oc_shutdown(void){atomic_store(&g_shutdown,1);if(g_thread_valid){pthread_join(g_thread,NULL);g_thread_valid=0;}}

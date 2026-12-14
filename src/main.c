@@ -89,6 +89,9 @@ static void handle_event(const SDL_Event *e,int *running) {
             if (e->key.keysym.sym==SDLK_q) *running=0;
             else orbita_xui_key(e->key.keysym.sym);
             break;
+        case SDL_TEXTINPUT:
+            orbita_xui_text(e->text.text);
+            break;
         case SDL_CONTROLLERBUTTONDOWN: {
             const char *name=SDL_GameControllerGetStringForButton(
                 (SDL_GameControllerButton)e->cbutton.button);
