@@ -15,6 +15,7 @@ typedef struct {
     char message[160];
     orbita_cloud_status cloud;
     xcw_state_t webrtc;
+    xcw_stats_t media;
 } orbita_stream_status;
 
 orbita_cloud_stream *orbita_cloud_stream_create(orbita_audio_output *audio,
@@ -26,6 +27,7 @@ int orbita_cloud_stream_set_video_profile(orbita_cloud_stream *stream,
 int orbita_cloud_stream_start(orbita_cloud_stream *stream,const char *title_id);
 void orbita_cloud_stream_step(orbita_cloud_stream *stream);
 void orbita_cloud_stream_set_gamepad(orbita_cloud_stream *stream,const xcp_gamepad_t *pad);
+void orbita_cloud_stream_request_keyframe(orbita_cloud_stream *stream);
 void orbita_cloud_stream_get_status(orbita_cloud_stream *stream,orbita_stream_status *out);
 void orbita_cloud_stream_stop(orbita_cloud_stream *stream);
 void orbita_cloud_stream_destroy(orbita_cloud_stream *stream);
