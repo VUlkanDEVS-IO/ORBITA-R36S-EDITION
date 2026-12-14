@@ -1040,34 +1040,6 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                     g_hub_dirty=1;
                 }
                 break;
-            case SDL_CONTROLLER_BUTTON_B:
-                if(g_hub_page==HUB_MENU) {
-                    if(g_menu_focus<6)hub_set_page(HUB_SEARCH+g_menu_focus);
-                    else if(g_menu_focus==6)hub_set_page(HUB_FAVORITES);
-                    else if(g_menu_focus==7)hub_set_page(HUB_RECENT);
-                    else hub_set_page(HUB_MY_GAMES);
-                }
-                else if(g_hub_page==HUB_SEARCH) {
-                    if(!g_search_focus)hub_search_activate_key();
-                    else {
-                        oc_game_t game;
-                        if(oc_search_get(g_search_query,g_search_result,&game))hub_play_game(&game);
-                    }
-                } else if(g_hub_page==HUB_STORE) {
-                    oc_game_t game;
-                    if(store_get(g_store_index,&game))hub_play_game(&game);
-                } else if(g_hub_page==HUB_SETTINGS) {
-                    if(g_settings_focus==6) {
-                        show_notice("Cor de destaque salva.");
-                    } else {
-                        oc_refresh_async();show_notice("Atualizando catalogo e capas...");
-                    }
-                    g_hub_dirty=1;
-                } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT||g_hub_page==HUB_MY_GAMES) {
-                    oc_game_t game;
-                    if(hub_library_get(g_library_index,&game))hub_play_game(&game);
-                }
-                break;
             case SDL_CONTROLLER_BUTTON_X:
             case SDL_CONTROLLER_BUTTON_Y:
                 /* X e Y ficam sem acao conforme o mapeamento solicitado. */
