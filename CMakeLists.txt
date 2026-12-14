@@ -8,6 +8,7 @@ pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
 pkg_check_modules(CURL REQUIRED IMPORTED_TARGET libcurl)
 pkg_check_modules(OPUS REQUIRED IMPORTED_TARGET opus)
 find_package(Threads REQUIRED)
+set(ORBITA_WEBRTC_ROOT "$ENV{HOME}/webrtc-arm64/host" CACHE PATH "ARM64 WebRTC static dependency prefix")
 
 add_library(orbita-json STATIC third_party/orbita/source/login/cjson/cJSON.c)
 target_include_directories(orbita-json PUBLIC third_party/orbita/source/login/cjson)
@@ -46,6 +47,10 @@ target_compile_options(orbita-auth PRIVATE -Wall -Wextra -Wpedantic -O2)
 
 add_executable(orbita-r36s
   src/main.c
+  src/webrtc/xc_webrtc.c
+  src/webrtc/xc_jitter.c
+  src/webrtc/xc_proto.c
+  src/webrtc/xc_udp_posix.c
   src/runtime_log.c
   src/orbita_core.c
   src/catalog/catalog.c
@@ -59,10 +64,24 @@ target_include_directories(orbita-r36s PRIVATE
   src/catalog
   src/ui
   src/ui/original
-  third_party/qrcodegen)
+  third_party/qrcodegen
+  src/webrtc
+  "${ORBITA_WEBRTC_ROOT}/include")
 target_link_libraries(orbita-r36s PRIVATE
   PkgConfig::SDL2 orbita-portable orbita-linux-platform orbita-auth orbita-audio orbita-video m)
 target_compile_options(orbita-r36s PRIVATE -Wall -Wextra -Wpedantic -O2)
+if(EXISTS "${ORBITA_WEBRTC_ROOT}/lib/libpeer-xc.a")
+  target_compile_definitions(orbita-r36s PRIVATE MBEDTLS_CONFIG_FILE="xc_webrtc_mbedtls_config.h")
+  target_link_libraries(orbita-r36s PRIVATE
+    -Wl,--start-group
+    "${ORBITA_WEBRTC_ROOT}/lib/libpeer-xc.a"
+    "${ORBITA_WEBRTC_ROOT}/lib/libusrsctp-xc.a"
+    "${ORBITA_WEBRTC_ROOT}/lib/libsrtp2-xc.a"
+    "${ORBITA_WEBRTC_ROOT}/lib/libmbedtls-xcwebrtc.a"
+    -Wl,--end-group)
+else()
+  message(FATAL_ERROR "Missing ARM64 WebRTC stack at ${ORBITA_WEBRTC_ROOT}; run deps/webrtc-arm64/build.sh host first")
+endif()
 
 add_executable(DARKexec src/darkexec.c)
 target_compile_options(DARKexec PRIVATE -Wall -Wextra -Wpedantic -O2)
