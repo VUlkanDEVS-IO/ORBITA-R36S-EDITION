@@ -105,7 +105,7 @@ int main(int argc,char **argv) {
     orbita_log("VIDEO","V4L2 H264 probe=%d device=%s mode=%d detail=%s",
                v4l2_result,v4l2.device[0]?v4l2.device:"none",(int)v4l2.mode,v4l2.detail);
 
-    if (SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_GAMECONTROLLER|SDL_INIT_EVENTS)!=0) {
+    if (SDL_Init(SDL_INIT_VIDEO|SDL_INIT_GAMECONTROLLER|SDL_INIT_EVENTS)!=0) {
         orbita_log("FATAL","SDL_Init failed: %s",SDL_GetError());
         orbita_log_close();
         return 2;
@@ -159,9 +159,10 @@ int main(int argc,char **argv) {
         return 5;
     }
 
-    orbita_audio_output *audio=orbita_audio_open();
+    int audio_subsystem_ok = SDL_InitSubSystem(SDL_INIT_AUDIO) == 0;
+    orbita_audio_output *audio = audio_subsystem_ok ? orbita_audio_open() : NULL;
     if(audio) orbita_log("AUDIO","SDL 48kHz stereo + Opus decoder ready");
-    else orbita_log("AUDIO","SDL/Opus output unavailable; UI continues without audio");
+    else orbita_log("AUDIO","SDL/Opus output unavailable: %s; UI continues",SDL_GetError());
 
     /* A autenticação começa no boot. O XUI mostra o QR real assim que o
        endpoint de device-code da Microsoft devolver verification_uri/code. */
