@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #define SMALL_BODY (256 * 1024)
 #define TOKEN_MAX  (16 * 1024)
@@ -240,8 +241,8 @@ int xs_resolve_title(xs_creds_t *c, const char *product_id, char *title_id,
         set_err(e, HTTPS_EHTTP, "nao foi possivel validar o catalogo xCloud da conta");
         return XS_ERR;
     }
-    if (xs_title_find_product(titles, count, product_id, 0, &selected) &&
-        (selected.flags & (XA_F_OWNED | XA_F_INSUB))) {
+    if (xs_title_find_product(titles, count, product_id, XA_F_OWNED, &selected) ||
+        xs_title_find_product(titles, count, product_id, XA_F_INSUB, &selected)) {
         snprintf(title_id, title_capacity, "%s", selected.id);
         if (title_flags) *title_flags = selected.flags;
         free(titles);
