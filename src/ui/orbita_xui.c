@@ -8,6 +8,7 @@
 #include "../session/cloud_stream.h"
 #include "xc_port.h"
 #include "stb_image.h"
+#include "qrcodegen.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -351,7 +352,7 @@ enum {
     HUB_HOME=0, HUB_MENU, HUB_SEARCH, HUB_STORE,
     HUB_PROFILE, HUB_FRIENDS, HUB_ACHIEVEMENTS, HUB_SETTINGS,
     HUB_FAVORITES, HUB_RECENT, HUB_MY_GAMES,
-    HUB_XBOX_GAMES, HUB_DETAIL, HUB_PREPARING
+    HUB_XBOX_GAMES, HUB_DETAIL, HUB_PREPARING, HUB_OBTAIN
 };
 static int g_hub_page=HUB_HOME;
 static int g_hub_dirty=1;
@@ -391,6 +392,7 @@ static char g_search_query[64];
 static uint32_t g_search_scaled[84*126];
 static oc_game_t g_detail_game;
 static int g_detail_valid;
+static char g_obtain_url[512];
 static int g_detail_return_page;
 static int g_detail_slide;
 static int g_detail_slide_count=1;
@@ -411,7 +413,7 @@ static const char *const g_menu_labels[]={
     "Favoritos","Recentes","Meus Jogos","Catálogo Xbox"
 };
 static void hub_set_page(int page) {
-    if(page< HUB_HOME || page>HUB_PREPARING)page=HUB_HOME;
+    if(page< HUB_HOME || page>HUB_OBTAIN)page=HUB_HOME;
     if(g_hub_page==HUB_SEARCH && page!=HUB_SEARCH)SDL_StopTextInput();
     if(g_hub_page!=HUB_SEARCH && page==HUB_SEARCH)SDL_StartTextInput();
     g_hub_page=page;
@@ -894,8 +896,12 @@ static void hub_draw_detail(void) {
     const char *synopsis=g_detail_game.description[0]?g_detail_game.description:
         "A Microsoft não forneceu uma sinopse para este título no catálogo regional.";
     xui_text_wrap(&g_canvas,XUI_F_BODY,78,592,800,24,3,0,XUI_C_TEXT,synopsis);
+    xbs_cloud_game_t account;
+    int entitled=xbox_services_cloud_game_find(g_detail_game.product,&account) &&
+        (account.flags&XBS_GAME_CLOUD) && account.title_id[0];
     xui_text(&g_canvas,XUI_F_LABEL,72,686,XUI_C_DIM,
-             "A: jogar agora   B: voltar   L/R: trocar imagens",0,0);
+             entitled?"A: jogar agora   B: voltar   L/R: trocar imagens":
+                      "A: obter na Store   B: voltar   L/R: trocar imagens",0,0);
 }
 static void hub_draw_preparing(unsigned now_ms) {
     hub_draw_header("Iniciando sessão","Conectando aos serviços Xbox Cloud Gaming.");
@@ -988,6 +994,50 @@ static void hub_open_detail(const oc_game_t *game) {
     g_detail_slide_at=SDL_GetTicks();
     hub_set_page(HUB_DETAIL);
 }
+static void hub_open_obtain(void) {
+    /* Xbox search URL is a safe, title-specific Store fallback. The current
+       account APIs expose cloud entitlements, not a purchase/redeem endpoint. */
+    static const char hex[]="0123456789ABCDEF";
+    char encoded[300];size_t out=0;
+    const unsigned char *p=(const unsigned char*)g_detail_game.name;
+    while(*p && out+3<sizeof(encoded)) {
+        unsigned char c=*p++;
+        if((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='-'||c=='_'||c=='.') {
+            encoded[out++]=(char)c;
+        } else if(c==' ') encoded[out++]='+';
+        else {encoded[out++]='%';encoded[out++]=hex[c>>4];encoded[out++]=hex[c&15];}
+    }
+    encoded[out]=0;
+    snprintf(g_obtain_url,sizeof(g_obtain_url),
+             "https://www.xbox.com/pt-BR/Search?q=%s",encoded);
+    hub_set_page(HUB_OBTAIN);
+}
+static void hub_draw_obtain(void) {
+    hub_draw_header("Obter jogo","Abra a pagina oficial da Xbox Store pelo QR Code.");
+    xui_round_rect(&g_canvas,76,232,808,390,14,XUI_C_PANEL,250);
+    uint8_t temp[qrcodegen_BUFFER_LEN_MAX],qr[qrcodegen_BUFFER_LEN_MAX];
+    int ok=qrcodegen_encodeText(g_obtain_url,temp,qr,qrcodegen_Ecc_MEDIUM,
+                                1,20,qrcodegen_Mask_AUTO,true);
+    if(ok) {
+        int size=qrcodegen_getSize(qr);
+        int scale=240/(size+8);if(scale<1)scale=1;
+        int side=(size+8)*scale;
+        int x=112,y=292;
+        xui_fill(&g_canvas,x,y,side,side,XUI_RGB(255,255,255));
+        for(int yy=0;yy<size;yy++)for(int xx=0;xx<size;xx++)
+            if(qrcodegen_getModule(qr,xx,yy))
+                xui_fill(&g_canvas,x+(xx+4)*scale,y+(yy+4)*scale,scale,scale,
+                         XUI_RGB(12,16,20));
+    } else {
+        xui_text(&g_canvas,XUI_F_H2,112,340,XUI_C_RED,"Nao foi possivel gerar o QR Code.",0,650);
+    }
+    xui_text(&g_canvas,XUI_F_H2,400,310,XUI_C_TEXT,"Microsoft Store",0,400);
+    xui_text_wrap(&g_canvas,XUI_F_BODY,400,360,420,27,5,0,XUI_C_DIM,
+        "Escaneie o codigo com o celular para localizar este jogo na loja oficial. Se for gratuito, conclua o resgate pela Microsoft Store.");
+    xui_text_wrap(&g_canvas,XUI_F_LABEL,400,510,420,22,3,0,XUI_C_DIM,
+        "O ORBITA ainda nao possui endpoint de compra/resgate autorizado. Nenhuma compra sera feita automaticamente.");
+    xui_text(&g_canvas,XUI_F_LABEL,72,686,XUI_C_DIM,"B: voltar aos detalhes do jogo",0,0);
+}
 static void hub_draw_page(const msa_status_t *auth,const xbs_status_t *xbox,unsigned now_ms) {
     if(g_hub_page==HUB_MENU)hub_draw_menu();
     else if(g_hub_page==HUB_SEARCH)hub_draw_search();
@@ -996,6 +1046,7 @@ static void hub_draw_page(const msa_status_t *auth,const xbs_status_t *xbox,unsi
     else if(g_hub_page==HUB_XBOX_GAMES)hub_draw_xbox_catalog();
     else if(g_hub_page==HUB_DETAIL)hub_draw_detail();
     else if(g_hub_page==HUB_PREPARING)hub_draw_preparing(now_ms);
+    else if(g_hub_page==HUB_OBTAIN)hub_draw_obtain();
     else hub_draw_info(auth,xbox);
 }
 
@@ -1197,7 +1248,14 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                     oc_game_t game;
                     if(oc_get(g_xbox_catalog_index,&game))hub_open_detail(&game);
                 } else if(g_hub_page==HUB_DETAIL) {
-                    hub_play_game(&g_detail_game);
+                    xbs_cloud_game_t account;
+                    if(xbox_services_cloud_game_find(g_detail_game.product,&account) &&
+                       (account.flags&XBS_GAME_CLOUD) && account.title_id[0])
+                        hub_play_game(&g_detail_game);
+                    else hub_open_obtain();
+                } else if(g_hub_page==HUB_OBTAIN) {
+                    /* QR handoff is intentionally read-only; purchases remain in Store. */
+                    show_notice("Conclua a obtencao na Microsoft Store.");
                 } else if(g_hub_page==HUB_PREPARING) {
                     if(g_prepare_failed&&g_detail_valid)hub_play_game(&g_detail_game);
                 } else if(g_hub_page==HUB_SETTINGS) {
@@ -1216,6 +1274,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
             case SDL_CONTROLLER_BUTTON_B:
                 if(g_hub_page==HUB_MENU)hub_set_page(HUB_HOME);
                 else if(g_hub_page==HUB_DETAIL)hub_set_page(g_detail_return_page);
+                else if(g_hub_page==HUB_OBTAIN)hub_set_page(HUB_DETAIL);
                 else if(g_hub_page==HUB_PREPARING&&g_prepare_failed)hub_set_page(HUB_DETAIL);
                 else hub_set_page(HUB_MENU);
                 break;
