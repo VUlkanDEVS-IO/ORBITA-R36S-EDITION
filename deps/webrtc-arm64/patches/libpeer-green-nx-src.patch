@@ -1008,21 +1008,3 @@ index b7661a4..194121c 100644
  }
  
  void sdp_append_datachannel(char* sdp) {
-diff --git a/socket.c b/socket.c
-index 6f7d8ef..d19e903 100644
---- a/socket.c
-+++ b/socket.c
-@@ -65,6 +65,13 @@ int udp_socket_open(UdpSocket* udp_socket, int family, int port) {
-       LOGW("reuse failed. ignore");
-     }
- 
-+    // Large receive buffer so a burst (e.g. a multi-hundred-KB keyframe) is not
-+    // dropped before the worker can drain it.
-+    int rcvbuf = 4 * 1024 * 1024;
-+    if (setsockopt(udp_socket->fd, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf)) < 0) {
-+      LOGW("SO_RCVBUF failed. ignore");
-+    }
-+
-     if ((ret = bind(udp_socket->fd, sa, sock_len)) < 0) {
-       LOGE("Failed to bind socket: %d", ret);
-       break;
