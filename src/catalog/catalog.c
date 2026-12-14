@@ -11,7 +11,7 @@
 #include <strings.h>
 #include <ctype.h>
 
-#define OC_MAX 120
+#define OC_MAX 768
 #define OC_SIGL_MAX 4000
 #define OC_BODY_MAX (4u*1024u*1024u)
 #define OC_CACHE "catalog/games.json"
@@ -19,6 +19,8 @@
 #define OC_RECENT "catalog/recent.txt"
 #define OC_POPULAR "6a589fa0-d493-472b-8e20-3813699d7056"
 #define OC_NEW "06323672-b8c8-43cc-b0de-32d5a9834749"
+#define OC_ALL_CLOUD "29a81209-df6f-41fd-a528-2ae6b91f719c"
+#define OC_ALL_CONSOLE "f6f1f99f-9b49-4ccd-b3bf-4d9767a77f5e"
 
 typedef struct { char *p; size_t n,cap; } buf_t;
 static oc_game_t g_games[OC_MAX];
@@ -53,6 +55,8 @@ static int get_url(const char *url,char **out,size_t *len){
 }
 static int valid_id(const char*s){size_t n=strlen(s);if(n<4||n>23)return 0;for(size_t i=0;i<n;i++)if(!isalnum((unsigned char)s[i]))return 0;return 1;}
 static int find_game(const char*p){for(int i=0;i<g_n;i++)if(!strcasecmp(g_games[i].product,p))return i;return -1;}
+static int id_in(char ids[][24],int count,const char *id){for(int i=0;i<count;i++)if(!strcasecmp(ids[i],id))return 1;return 0;}
+static int append_id(char ids[][24],int *count,int cap,const char *id){if(!id||!valid_id(id)||id_in(ids,*count,id)||*count>=cap)return 0;snprintf(ids[(*count)++],24,"%s",id);return 1;}
 static void set_message(const char*m){pthread_mutex_lock(&g_lock);snprintf(g_message,sizeof(g_message),"%s",m);pthread_mutex_unlock(&g_lock);}
 static int parse_sigl(const char*json,char ids[][24],int cap){
  cJSON*j=cJSON_Parse(json);if(!j)return 0;int n=0;const cJSON*v;
@@ -66,7 +70,7 @@ static void save_cache(void){
  cJSON*root=cJSON_CreateArray();if(!root){pthread_mutex_unlock(&g_lock);return;}
  for(int i=0;i<g_n;i++){cJSON*o=cJSON_CreateObject();if(!o)continue;
  cJSON_AddStringToObject(o,"product",g_games[i].product);cJSON_AddStringToObject(o,"name",g_games[i].name);
- cJSON_AddStringToObject(o,"cover",g_games[i].cover_url);cJSON_AddStringToObject(o,"hero",g_games[i].hero_url);cJSON_AddBoolToObject(o,"new",g_games[i].is_new);cJSON_AddBoolToObject(o,"popular",g_games[i].is_popular);cJSON_AddItemToArray(root,o);}
+ cJSON_AddStringToObject(o,"cover",g_games[i].cover_url);cJSON_AddStringToObject(o,"hero",g_games[i].hero_url);cJSON_AddBoolToObject(o,"new",g_games[i].is_new);cJSON_AddBoolToObject(o,"popular",g_games[i].is_popular);cJSON_AddBoolToObject(o,"cloud",g_games[i].is_cloud);cJSON_AddBoolToObject(o,"console",g_games[i].is_console);cJSON_AddItemToArray(root,o);}
  char*json=cJSON_PrintUnformatted(root);cJSON_Delete(root);
  if(json){xc_store_save(OC_CACHE,json,strlen(json));free(json);}
  pthread_mutex_unlock(&g_lock);
@@ -98,12 +102,16 @@ static int load_cache(void){
  const char*name=cJSON_GetObjectItemCaseSensitive(o,"name")&&cJSON_IsString(cJSON_GetObjectItemCaseSensitive(o,"name"))?cJSON_GetObjectItemCaseSensitive(o,"name")->valuestring:NULL;
  const char*cover=cJSON_GetObjectItemCaseSensitive(o,"cover")&&cJSON_IsString(cJSON_GetObjectItemCaseSensitive(o,"cover"))?cJSON_GetObjectItemCaseSensitive(o,"cover")->valuestring:NULL;
  const char*hero=cJSON_GetObjectItemCaseSensitive(o,"hero")&&cJSON_IsString(cJSON_GetObjectItemCaseSensitive(o,"hero"))?cJSON_GetObjectItemCaseSensitive(o,"hero")->valuestring:NULL;
- const cJSON*isnew=cJSON_GetObjectItemCaseSensitive(o,"new"),*popular=cJSON_GetObjectItemCaseSensitive(o,"popular");
- if(!p||!name||!valid_id(p)||g_n>=OC_MAX)continue;oc_game_t*g=&g_games[g_n++];snprintf(g->product,sizeof(g->product),"%s",p);snprintf(g->name,sizeof(g->name),"%s",name);if(cover)snprintf(g->cover_url,sizeof(g->cover_url),"%s",cover);if(hero)snprintf(g->hero_url,sizeof(g->hero_url),"%s",hero);g->is_new=cJSON_IsTrue(isnew);g->is_popular=cJSON_IsTrue(popular);}
+ const cJSON*isnew=cJSON_GetObjectItemCaseSensitive(o,"new"),*popular=cJSON_GetObjectItemCaseSensitive(o,"popular"),*cloud=cJSON_GetObjectItemCaseSensitive(o,"cloud"),*console=cJSON_GetObjectItemCaseSensitive(o,"console");
+ if(!p||!name||!valid_id(p)||g_n>=OC_MAX)continue;oc_game_t*g=&g_games[g_n++];snprintf(g->product,sizeof(g->product),"%s",p);snprintf(g->name,sizeof(g->name),"%s",name);if(cover)snprintf(g->cover_url,sizeof(g->cover_url),"%s",cover);if(hero)snprintf(g->hero_url,sizeof(g->hero_url),"%s",hero);g->is_new=cJSON_IsTrue(isnew);g->is_popular=cJSON_IsTrue(popular);g->is_cloud=cJSON_IsTrue(cloud)||!cloud;g->is_console=cJSON_IsTrue(console);}
  pthread_mutex_unlock(&g_lock);cJSON_Delete(j);load_flags();return g_n;
 }
 static int fetch_sigl(const char*id,char ids[][24],int cap){
  char url[512],*body=NULL;snprintf(url,sizeof(url),"https://catalog.gamepass.com/sigls/v3?id=%s&market=BR&language=pt-BR&subscriptionContext=none&platformContext=Cloud%%3AXGPUWEB",id);
+ if(get_url(url,&body,NULL))return 0;int n=parse_sigl(body,ids,cap);free(body);return n;
+}
+static int fetch_sigl_v2(const char*id,char ids[][24],int cap){
+ char url[512],*body=NULL;snprintf(url,sizeof(url),"https://catalog.gamepass.com/sigls/v2?id=%s&market=BR&language=pt-BR",id);
  if(get_url(url,&body,NULL))return 0;int n=parse_sigl(body,ids,cap);free(body);return n;
 }
 static int hydrate(char ids[][24],int n){
@@ -136,16 +144,21 @@ static int hydrate(char ids[][24],int n){
 static void download_covers(void){
  for(int i=0;i<g_n&&!atomic_load(&g_shutdown);i++){
   oc_game_t game;pthread_mutex_lock(&g_lock);if(i>=g_n){pthread_mutex_unlock(&g_lock);break;}game=g_games[i];pthread_mutex_unlock(&g_lock);
-  if(game.cover_url[0]){char file[64];snprintf(file,sizeof(file),"catalog/covers-hq/%s.jpg",game.product);unsigned char test[1];if(xc_store_load(file,test,sizeof(test))<0){char url[700];snprintf(url,sizeof(url),"%s?w=256&h=384&q=85&mode=crop&format=jpg",game.cover_url);char*body=NULL;size_t n=0;if(get_url(url,&body,&n)==0){xc_store_save(file,body,n);free(body);}}}
+  if(i<180&&game.cover_url[0]){char file[64];snprintf(file,sizeof(file),"catalog/covers-hq/%s.jpg",game.product);unsigned char test[1];if(xc_store_load(file,test,sizeof(test))<0){char url[700];snprintf(url,sizeof(url),"%s?w=256&h=384&q=85&mode=crop&format=jpg",game.cover_url);char*body=NULL;size_t n=0;if(get_url(url,&body,&n)==0){xc_store_save(file,body,n);free(body);}}}
   if(i<12&&game.hero_url[0]){char file[64];snprintf(file,sizeof(file),"catalog/heroes/%s.jpg",game.product);unsigned char test[1];if(xc_store_load(file,test,sizeof(test))<0){char url[700];snprintf(url,sizeof(url),"%s?w=1280&h=720&q=65&mode=crop&format=jpg",game.hero_url);char*body=NULL;size_t n=0;if(get_url(url,&body,&n)==0){xc_store_save(file,body,n);free(body);}}}
  }
 }
 static void*worker(void*unused){
- (void)unused;curl_global_init(CURL_GLOBAL_DEFAULT);set_message("BUSCANDO CATALOGO REAL...");
- char pop[OC_SIGL_MAX][24],fresh[256][24];int np=fetch_sigl(OC_POPULAR,pop,OC_SIGL_MAX),nn=fetch_sigl(OC_NEW,fresh,256);
+ (void)unused;curl_global_init(CURL_GLOBAL_DEFAULT);set_message("SINCRONIZANDO CATALOGOS CLOUD E CONSOLE...");
+ char pop[OC_SIGL_MAX][24],fresh[256][24],cloud[OC_SIGL_MAX][24],console[OC_SIGL_MAX][24];
+ int np=fetch_sigl(OC_POPULAR,pop,OC_SIGL_MAX),nn=fetch_sigl(OC_NEW,fresh,256);
+ int ncloud=fetch_sigl_v2(OC_ALL_CLOUD,cloud,OC_SIGL_MAX);
+ int nconsole=fetch_sigl_v2(OC_ALL_CONSOLE,console,OC_SIGL_MAX);
  char ids[OC_MAX][24];int n=0;
- for(int i=0;i<nn&&i<30&&n<OC_MAX;i++)snprintf(ids[n++],24,"%s",fresh[i]);
- for(int i=0;i<np&&n<OC_MAX;i++){int dup=0;for(int k=0;k<n;k++)if(!strcmp(ids[k],pop[i]))dup=1;if(!dup)snprintf(ids[n++],24,"%s",pop[i]);}
+ for(int i=0;i<nn&&i<30;i++)append_id(ids,&n,OC_MAX,fresh[i]);
+ for(int i=0;i<ncloud;i++)append_id(ids,&n,OC_MAX,cloud[i]);
+ for(int i=0;i<np;i++)append_id(ids,&n,OC_MAX,pop[i]);
+ for(int i=0;i<nconsole;i++)append_id(ids,&n,OC_MAX,console[i]);
  if(n){
   oc_game_t old[OC_MAX];int old_n;
   pthread_mutex_lock(&g_lock);old_n=g_n;memcpy(old,g_games,(size_t)old_n*sizeof(oc_game_t));g_n=0;pthread_mutex_unlock(&g_lock);
@@ -155,8 +168,17 @@ static void*worker(void*unused){
   else {
    for(int k=0;k<old_n&&g_n<OC_MAX;k++){int found=0;for(int i=0;i<g_n;i++)if(!strcasecmp(g_games[i].product,old[k].product)){found=1;break;}if(!found)g_games[g_n++]=old[k];}
   }
+  if(hydrated>0){
+   for(int i=0;i<g_n;i++){
+    g_games[i].is_new=id_in(fresh,nn,g_games[i].product);
+    g_games[i].is_popular=id_in(pop,np,g_games[i].product);
+    if(ncloud>0)g_games[i].is_cloud=id_in(cloud,ncloud,g_games[i].product)||id_in(pop,np,g_games[i].product)||id_in(fresh,nn,g_games[i].product);
+    else if(np>0||nn>0)g_games[i].is_cloud=id_in(pop,np,g_games[i].product)||id_in(fresh,nn,g_games[i].product);
+    g_games[i].is_console=id_in(console,nconsole,g_games[i].product);
+   }
+  }
   pthread_mutex_unlock(&g_lock);
-  if(hydrated>0){pthread_mutex_lock(&g_lock);for(int i=0;i<g_n;i++){g_games[i].is_new=0;g_games[i].is_popular=0;for(int k=0;k<nn;k++)if(!strcasecmp(g_games[i].product,fresh[k])){g_games[i].is_new=1;break;}for(int k=0;k<np;k++)if(!strcasecmp(g_games[i].product,pop[k])){g_games[i].is_popular=1;break;}}pthread_mutex_unlock(&g_lock);load_flags();save_cache();set_message("CATALOGO ATUALIZADO");download_covers();}
+  if(hydrated>0){load_flags();save_cache();set_message("CATALOGO CLOUD E CONSOLE ATUALIZADO");download_covers();}
   else set_message("FALHA NOS DETALHES - CACHE MANTIDO");
  }else set_message("SEM REDE - USANDO CACHE");
  curl_global_cleanup();atomic_store(&g_busy,0);return NULL;
