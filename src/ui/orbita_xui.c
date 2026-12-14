@@ -36,7 +36,7 @@ static int orbita_detect_net_kind(void) {
 #define XH 720
 #define ROW_LIMIT 120
 #define ROW_COUNT 3
-#define COVER_CACHE 48
+#define COVER_CACHE 16
 
 typedef struct {
     char id[24];
@@ -87,8 +87,9 @@ static int g_focus_row;
 static int g_focus_col;
 static int g_initialized;
 static int g_was_authenticated;
-static int g_last_busy;
+
 static int g_catalog_generation;
+static unsigned g_seen_catalog_generation;
 static unsigned g_xbox_generation;
 static char g_notice[160];
 static int g_bottom_nav_active;
@@ -124,21 +125,21 @@ static const ui_translation_t ui_translations[] = {
  {"Sinopse, arte oficial e capturas do jogo.","Synopsis, official artwork and game screenshots."},
  {"ARTE OFICIAL","OFFICIAL ARTWORK"},{"Imagens do jogo ainda indisponíveis","Game images are not available yet"},
  {"SINOPSE","SYNOPSIS"},{"A Microsoft não forneceu uma sinopse para este título no catálogo regional.","Microsoft did not provide a synopsis for this title in the regional catalog."},
- {"A: jogar agora   B: voltar   L/R: trocar imagens","A: Play now   B: Back   L/R: Change images"},
- {"A: obter na Store   B: voltar   L/R: trocar imagens","A: Get from Store   B: Back   L/R: Change images"},
- {"A: jogar/obter   B: voltar   L/R: trocar imagens","A: Play/Get   B: Back   L/R: Change images"},
- {"A: perfil   B: voltar   X: atualizar","A: Profile   B: Back   X: Refresh"},
- {"A: salvar   B: voltar   Direcional: ajustar","A: Save   B: Back   D-pad: Adjust"},
- {"A: atualizar catalogo   B: voltar   Direcional: navegar","A: Refresh catalog   B: Back   D-pad: Navigate"},
- {"B: voltar   |   START: menu","B: Back   |   START: Menu"},
- {"B: voltar aos detalhes do jogo","B: Back to game details"},
- {"A: abrir ficha do catalogo","A: Open catalog page"},
+ {"B: jogar agora   A: voltar   L/R: trocar imagens","A: Play now   B: Back   L/R: Change images"},
+ {"B: obter na Store   A: voltar   L/R: trocar imagens","A: Get from Store   B: Back   L/R: Change images"},
+ {"B: jogar/obter   A: voltar   L/R: trocar imagens","A: Play/Get   B: Back   L/R: Change images"},
+ {"B: perfil   A: voltar   X: atualizar","A: Profile   B: Back   X: Refresh"},
+ {"B: salvar   A: voltar   Direcional: ajustar","A: Save   B: Back   D-pad: Adjust"},
+ {"B: atualizar catalogo   A: voltar   Direcional: navegar","A: Refresh catalog   B: Back   D-pad: Navigate"},
+ {"A: voltar   |   START: menu","B: Back   |   START: Menu"},
+ {"A: voltar aos detalhes do jogo","B: Back to game details"},
+ {"B: abrir ficha do catalogo","A: Open catalog page"},
  {"Ficha ainda nao retornada pelo catalogo local.","The local catalog has not returned this game yet."},
  {"Nenhum jogo nesta secao","No games in this section"},
  {"Atualizando catalogo...","Refreshing catalog..."},
- {"A: tentar novamente   B: detalhes","A: Retry   B: Details"},
+ {"B: tentar novamente   A: detalhes","A: Retry   B: Details"},
  {"A sessão será exibida aqui quando o vídeo chegar.","The session will appear here when video arrives."},
- {"B: voltar   |   START: menu","B: Back   |   START: Menu"},
+ {"A: voltar   |   START: menu","B: Back   |   START: Menu"},
  {"Idioma / Language","Language"},{"Sons de navegacao","Menu sounds"},{"LIGADOS","ON"},{"DESLIGADOS","OFF"},
  {"Português (Brasil)","Portuguese (Brazil)"},{"DESEMPENHO 480x270 / 600 kbps","PERFORMANCE 480x270 / 600 kbps"},
  {"EQUILIBRADO 640x360 / 900 kbps","BALANCED 640x360 / 900 kbps"},{"NITIDEZ 854x480 / 1300 kbps","SHARP 854x480 / 1300 kbps"},
@@ -154,11 +155,11 @@ static const ui_translation_t ui_translations[] = {
  {"XP e conquistas","XP & achievements"},{"Personalizacao","Personalization"},{"Favoritos","Favorites"},{"Recentes","Recent"},
  {"Meus Jogos","My Games"},{"Catálogo Xbox","Xbox catalog"},{"Novidades","What's New"},{"Rewards","Rewards"},{"Suporte","Support"},
  {"Painel principal","Dashboard"},{"Biblioteca, conta Xbox e catalogo Cloud.","Library, Xbox account and Cloud catalog."},
- {"A: Abrir   B: Voltar   Direcional: navegar","A: Open   B: Back   D-pad: Navigate"},
+ {"B: Abrir   A: Voltar   Direcional: navegar","A: Open   B: Back   D-pad: Navigate"},
  {"ESPACO","SPACE"},{"APAGAR","DELETE"},{"LIMPAR","CLEAR"},{"BUSCAR","SEARCH"},
  {"Digite o nome do jogo...","Enter a game name..."},{"Resultados selecionados","Selected results"},
  {"Nenhum jogo encontrado. Limpe a busca ou atualize o catalogo.","No games found. Clear the search or refresh the catalog."},
- {"Esq/Dir: selecionar  A: detalhes  B: menu","Left/Right: Select  A: Details  B: Menu"},
+ {"Esq/Dir: selecionar  B: detalhes  A: menu","Left/Right: Select  A: Details  B: Menu"},
  {"Direcional: escolher  B: digitar  Y: resultados","D-pad: Choose  B: Type  Y: Results"},
  {"Dados reais da conta Xbox autenticada.","Real data from the signed-in Xbox account."},
  {"Conta Microsoft desconectada","Microsoft account disconnected"},{"Consultando perfil Xbox...","Loading Xbox profile..."},
@@ -191,11 +192,11 @@ static const ui_translation_t ui_translations[] = {
  {"Destaques e lancamentos do Xbox Cloud Gaming.","Xbox Cloud Gaming highlights and releases."},{"DESTAQUE","FEATURED"},
  {"Em Breve no Cloud Gaming","Coming soon to Cloud Gaming"},{"EM BREVE","COMING SOON"},
  {"Disponibilidade no Xbox Cloud depende do catalogo e da regiao. A ficha so abre se o catalogo local retornar o titulo.","Xbox Cloud availability depends on the catalog and region. The game page opens only if the local catalog returns the title."},
- {"A: abrir ficha do catalogo","A: Open catalog page"},{"Ficha ainda nao retornada pelo catalogo local.","The local catalog has not returned this game yet."},
+ {"B: abrir ficha do catalogo","A: Open catalog page"},{"Ficha ainda nao retornada pelo catalogo local.","The local catalog has not returned this game yet."},
  {"POPULARES","POPULAR"},{"ADICIONADOS RECENTEMENTE","RECENTLY ADDED"},
  {"Atualizando catalogo...","Refreshing catalog..."},{"Nenhum jogo nesta secao","No games in this section"},
  {"Obter jogo","Get game"},{"Abra a pagina oficial da Xbox Store pelo QR Code.","Open the official Xbox Store page using the QR code."},
- {"Microsoft Store","Microsoft Store"},{"B: voltar aos detalhes do jogo","B: Back to game details"},
+ {"Microsoft Store","Microsoft Store"},{"A: voltar aos detalhes do jogo","B: Back to game details"},
  {"Configuracoes salvas. Aplicadas no proximo jogo.","Settings saved. Applied to the next game."},
  {"Atualizando catalogo e capas...","Refreshing catalog and covers..."},{"Atualizando perfil, amigos e presenca Xbox...","Refreshing Xbox profile, friends and presence..."},
  {"Voltando ao ORBITA","Returning to ORBITA"}
@@ -439,7 +440,7 @@ int orbita_xui_init(SDL_Renderer *renderer) {
     if(g_language_index>1)g_language_index=0;
     (void)xc_store_load("ui/menu-sounds.dat",&g_menu_sounds_enabled,sizeof(g_menu_sounds_enabled));
     if(g_menu_sounds_enabled>1)g_menu_sounds_enabled=1;
-    g_home.hint=g_language_index?"A:Details|B:Back":"A:Detalhes|B:Voltar";
+    g_home.hint=g_language_index?"B:Details|A:Back":"B:Detalhes|A:Voltar";
     (void)xc_store_load("stream/bitrate.dat",&g_stream_bitrate_index,sizeof(g_stream_bitrate_index));
     (void)xc_store_load("stream/fps.dat",&g_stream_fps_index,sizeof(g_stream_fps_index));
     /* bitrate.dat is retained as the profile index for backward compatibility. */
@@ -450,7 +451,7 @@ int orbita_xui_init(SDL_Renderer *renderer) {
     g_home.net_kind=orbita_detect_net_kind();
     g_initialized=1;
     rebuild_rows();
-    g_last_busy=oc_busy();
+    g_seen_catalog_generation=oc_catalog_generation();
     return 0;
 }
 void orbita_xui_shutdown(void) {
@@ -605,7 +606,7 @@ static void hub_draw_menu(void) {
         xui_text(&g_canvas,XUI_F_ROW,112,y+22,fg,g_menu_labels[i],0,660);
         xui_text(&g_canvas,XUI_F_LABEL,820,y+22,i==g_menu_focus?XUI_C_BG:XUI_C_DIM,">",0,20);
     }
-    xui_text(&g_canvas,XUI_F_LABEL,64,680,XUI_C_DIM,"A: Abrir   B: Voltar   Direcional: navegar",0,0);
+    xui_text(&g_canvas,XUI_F_LABEL,64,680,XUI_C_DIM,"B: Abrir   A: Voltar   Direcional: navegar",0,0);
 }
 static const char *hub_key_label(int k) {
     static const char *const special[]={"ESPACO","APAGAR","LIMPAR","BUSCAR"};
@@ -630,7 +631,7 @@ static void hub_draw_search(void) {
         xui_text_center(&g_canvas,XUI_F_LABEL,x,73,y+27,fg,hub_key_label(k),0);
     }
     xui_text(&g_canvas,XUI_F_LABEL,76,458,XUI_C_DIM,
-             g_search_focus?"Resultados selecionados":"A: digitar tecla  |  BUSCAR: abrir resultados",0,820);
+             g_search_focus?"Resultados selecionados":"B: digitar tecla  |  BUSCAR: abrir resultados",0,820);
     int count=oc_search_count(g_search_query);
     int first=(g_search_result/4)*4;
     for(int slot=0;slot<4;slot++) {
@@ -656,7 +657,7 @@ static void hub_draw_search(void) {
     if(count==0)xui_text(&g_canvas,XUI_F_BODY,76,540,XUI_C_DIM,
                          "Nenhum jogo encontrado. Limpe a busca ou atualize o catalogo.",0,800);
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
-             g_search_focus?"Esq/Dir: selecionar  A: detalhes  B: menu":
+             g_search_focus?"Esq/Dir: selecionar  B: detalhes  A: menu":
                             "Direcional: escolher  B: digitar  Y: resultados",0,0);
 }
 static int hub_library_count(void) {
@@ -715,7 +716,7 @@ static void hub_draw_library(void) {
     xbs_status_t xbox; xbox_services_get_status(&xbox);
     char subtitle[160];
     if(my_games)snprintf(subtitle,sizeof(subtitle),"%d jogo(s) liberados na sua conta Xbox para jogar na nuvem.",count);
-    else snprintf(subtitle,sizeof(subtitle),"%d jogo(s) salvos neste aparelho. A abre detalhes.",count);
+    else snprintf(subtitle,sizeof(subtitle),"%d jogo(s) salvos neste aparelho. B abre detalhes.",count);
     hub_draw_header(my_games?"Meus Jogos":favorites?"Favoritos":"Jogados recentemente",subtitle);
     if(count<=0) {
         xui_round_rect(&g_canvas,72,238,816,352,14,XUI_C_PANEL,245);
@@ -761,7 +762,7 @@ static void hub_draw_library(void) {
     if(my_games)xui_text(&g_canvas,XUI_F_LABEL,64,660,XUI_C_DIM,
              "Nuvem   OWN Comprado   GP Game Pass   F2P   CONSOLE",0,820);
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
-             "Esq/Dir: escolher  Cima/Baixo: pagina  A: detalhes  B: voltar",0,0);
+             "Esq/Dir: escolher  Cima/Baixo: pagina  B: detalhes  A: voltar",0,0);
 }
 static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
     const char *title="",*subtitle="";
@@ -941,10 +942,10 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
                  "Perfil grafico: 30 FPS. Idioma e sons salvos automaticamente.",0,740);
     }
     const char *footer = g_hub_page==HUB_FRIENDS ?
-        "A: perfil   B: voltar   X: atualizar" :
+        "B: perfil   A: voltar   X: atualizar" :
         (g_hub_page==HUB_SETTINGS ?
-            (g_settings_focus<6?"A: atualizar catalogo   B: voltar   Direcional: navegar":"A: salvar   B: voltar   Direcional: ajustar") :
-            "B: voltar   |   START: menu");
+            (g_settings_focus<6?"B: atualizar catalogo   A: voltar   Direcional: navegar":"B: salvar   A: voltar   Direcional: ajustar") :
+            "A: voltar   |   START: menu");
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,footer,0,0);
 }
 static void hub_draw_support(void) {
@@ -956,7 +957,7 @@ static void hub_draw_support(void) {
     xui_text(&g_canvas,XUI_F_H2,112,466,ui_accent(),"enzolas140@gmail.com",0,650);
     xui_text_wrap(&g_canvas,XUI_F_BODY,112,520,700,25,3,0,XUI_C_DIM,
         "Ao entrar em contato, informe o modelo do aparelho, a versao do ArkOS e descreva o problema. Nunca envie sua senha ou tokens da conta Microsoft.");
-    xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,"B: voltar   |   START: menu",0,0);
+    xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,"A: voltar   |   START: menu",0,0);
 }
 static void hub_draw_rewards(const xbs_status_t *xbox) {
     (void)xbox;
@@ -986,7 +987,7 @@ static void hub_draw_rewards(const xbs_status_t *xbox) {
     xui_text_wrap(&g_canvas,XUI_F_LABEL,380,500,430,22,3,0,XUI_C_DIM,
         "O ORBITA nao consulta saldo nem realiza resgates. As informacoes e transacoes ficam no site oficial.");
     xui_text(&g_canvas,XUI_F_LABEL,108,590,ui_accent(),"rewards.bing.com",0,360);
-    xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,"B: voltar   |   START: menu",0,0);
+    xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,"A: voltar   |   START: menu",0,0);
 }
 static void hub_draw_news(void) {
     hub_draw_header("Novidades","Destaques e lancamentos do Xbox Cloud Gaming.");
@@ -1009,8 +1010,8 @@ static void hub_draw_news(void) {
     xui_text_wrap(&g_canvas,XUI_F_LABEL,356,458,480,22,3,0,XUI_C_DIM,
         "Disponibilidade no Xbox Cloud depende do catalogo e da regiao. A ficha so abre se o catalogo local retornar o titulo.");
     xui_text(&g_canvas,XUI_F_LABEL,356,548,XUI_C_DIM,
-        found?"A: abrir ficha do catalogo":"Ficha ainda nao retornada pelo catalogo local.",0,500);
-    xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,"B: voltar   |   START: menu",0,0);
+        found?"B: abrir ficha do catalogo":"Ficha ainda nao retornada pelo catalogo local.",0,500);
+    xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,"A: voltar   |   START: menu",0,0);
 }
 static void hub_draw_store(void) {
     int count=store_count();
@@ -1092,6 +1093,15 @@ static const xui_image_t *hub_detail_art(void) {
     const xui_image_t *hero=get_hero(NULL,g_detail_game.product);
     return hero?hero:get_cover(NULL,g_detail_game.product);
 }
+static int hub_game_can_attempt_cloud(const oc_game_t *game) {
+    if(!game)return 0;
+    /* Catalog Cloud membership permits a live attempt. The account library is
+       only a cached hint: F2P/owned entries can be absent or temporarily stale. */
+    if(game->is_cloud)return 1;
+    xbs_cloud_game_t account;
+    return xbox_services_cloud_game_find(game->product,&account) &&
+           (account.flags&XBS_GAME_CLOUD) && account.title_id[0];
+}
 static void hub_draw_detail(void) {
     if(!g_detail_valid) {
         hub_draw_header("Detalhes do jogo","Nenhum título selecionado.");
@@ -1127,12 +1137,10 @@ static void hub_draw_detail(void) {
     const char *synopsis=g_detail_game.description[0]?g_detail_game.description:
         "A Microsoft não forneceu uma sinopse para este título no catálogo regional.";
     xui_text_wrap(&g_canvas,XUI_F_BODY,78,592,800,24,3,0,XUI_C_TEXT,synopsis);
-    xbs_cloud_game_t account;
-    int entitled=xbox_services_cloud_game_find(g_detail_game.product,&account) &&
-        (account.flags&XBS_GAME_CLOUD) && account.title_id[0];
+    int can_launch=hub_game_can_attempt_cloud(&g_detail_game);
     xui_text(&g_canvas,XUI_F_LABEL,72,686,XUI_C_DIM,
-             entitled?"A: jogar agora   B: voltar   L/R: trocar imagens":
-                      "A: obter na Store   B: voltar   L/R: trocar imagens",0,0);
+             can_launch?"B: jogar agora   A: voltar   L/R: trocar imagens":
+                        "B: obter na Store   A: voltar   L/R: trocar imagens",0,0);
 }
 static void hub_draw_preparing(unsigned now_ms) {
     hub_draw_header("Iniciando sessão","Conectando aos serviços Xbox Cloud Gaming.");
@@ -1153,7 +1161,7 @@ static void hub_draw_preparing(unsigned now_ms) {
     } else {
         xui_round_rect(&g_canvas,x,y,w,12,6,XUI_C_RED,255);
     }
-    const char *hint=g_prepare_failed?"A: tentar novamente   B: detalhes":"A sessão será exibida aqui quando o vídeo chegar.";
+    const char *hint=g_prepare_failed?"B: tentar novamente   A: detalhes":"A sessão será exibida aqui quando o vídeo chegar.";
     xui_text(&g_canvas,XUI_F_LABEL,132,548,XUI_C_DIM,hint,0,700);
 }
 static void hub_draw_xbox_catalog(void) {
@@ -1192,7 +1200,7 @@ static void hub_draw_xbox_catalog(void) {
         }
     }
     xui_text(&g_canvas,XUI_F_LABEL,64,680,XUI_C_DIM,
-             "Esq/Dir: escolher jogo   A: detalhes   B: voltar",0,0);
+             "Esq/Dir: escolher jogo   B: detalhes   A: voltar",0,0);
 }
 static void hub_open_detail(const oc_game_t *game) {
     if(!game)return;
@@ -1267,7 +1275,7 @@ static void hub_draw_obtain(void) {
         "Escaneie o codigo com o celular para localizar este jogo na loja oficial. Se for gratuito, conclua o resgate pela Microsoft Store.");
     xui_text_wrap(&g_canvas,XUI_F_LABEL,400,510,420,22,3,0,XUI_C_DIM,
         "O ORBITA ainda nao possui endpoint de compra/resgate autorizado. Nenhuma compra sera feita automaticamente.");
-    xui_text(&g_canvas,XUI_F_LABEL,72,686,XUI_C_DIM,"B: voltar aos detalhes do jogo",0,0);
+    xui_text(&g_canvas,XUI_F_LABEL,72,686,XUI_C_DIM,"A: voltar aos detalhes do jogo",0,0);
 }
 static void hub_draw_page(const msa_status_t *auth,const xbs_status_t *xbox,unsigned now_ms) {
     if(g_hub_page==HUB_MENU)hub_draw_menu();
@@ -1303,7 +1311,6 @@ void orbita_xui_draw(unsigned now_ms) {
     }
     int authenticated=a.state==MSA_AUTHENTICATED;
     g_home.net_kind=orbita_detect_net_kind();
-    int busy=oc_busy();
     if(!authenticated && g_hub_page!=HUB_HOME)hub_set_page(HUB_HOME);
     if(authenticated && !g_was_authenticated) {
         g_was_authenticated=1;
@@ -1314,15 +1321,14 @@ void orbita_xui_draw(unsigned now_ms) {
         g_was_authenticated=0;
         xui_view_invalidate(g_view);
     }
-    if(authenticated && (busy!=g_last_busy || g_catalog_generation==0)) {
-        if(g_last_busy && !busy) {
-            for(int i=0;i<COVER_CACHE;i++)free_cover(&g_covers[i]);
-            free(g_hero_pixels);g_hero_pixels=NULL;g_hero_id[0]=0;
-        }
+    unsigned catalog_generation=oc_catalog_generation();
+    if(catalog_generation!=g_seen_catalog_generation) {
+        g_seen_catalog_generation=catalog_generation;
+        for(int i=0;i<COVER_CACHE;i++)free_cover(&g_covers[i]);
+        free(g_hero_pixels);g_hero_pixels=NULL;g_hero_id[0]=0;
         rebuild_rows();
         g_hub_dirty=1;
     }
-    g_last_busy=busy;
     if(authenticated && g_hub_page!=HUB_HOME) {
         if(g_hub_page==HUB_DETAIL&&g_detail_slide_count>1&&
            (Uint32)(now_ms-g_detail_slide_at)>=5200u) {
@@ -1466,7 +1472,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
     if(button==SDL_CONTROLLER_BUTTON_GUIDE){hub_set_page(HUB_MENU);return;}
     msa_status_t a;msa_auth_get_status(&a);
     if(a.state!=MSA_AUTHENTICATED) {
-        if(button==SDL_CONTROLLER_BUTTON_B &&
+        if(button==SDL_CONTROLLER_BUTTON_A &&
            (a.state==MSA_FAILED || a.state==MSA_CANCELLED)) msa_auth_start();
         else if(button==SDL_CONTROLLER_BUTTON_Y) msa_auth_cancel();
         return;
@@ -1508,9 +1514,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 } else if(g_hub_page==HUB_FRIENDS) {
                     g_social_detail=1; g_hub_dirty=1;
                 } else if(g_hub_page==HUB_DETAIL) {
-                    xbs_cloud_game_t account;
-                    if(xbox_services_cloud_game_find(g_detail_game.product,&account) &&
-                       (account.flags&XBS_GAME_CLOUD) && account.title_id[0])
+                    if(hub_game_can_attempt_cloud(&g_detail_game))
                         hub_play_game(&g_detail_game);
                     else hub_open_obtain();
                 } else if(g_hub_page==HUB_OBTAIN) {
