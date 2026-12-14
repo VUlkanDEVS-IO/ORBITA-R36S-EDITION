@@ -3,7 +3,7 @@ name: ORBITA R36S - Legacy GLIBC ARM64
 on:
   workflow_dispatch:
   push:
-    branches: [main, build-0.6-sdl-diagnostics-ms-login, build-0.7-original-orbita-ui-b06, build-0.8-faithful-orbita-xui, build-0.10-account-xcloud, release-1.0-rc1]
+    branches: [main, build-0.6-sdl-diagnostics-ms-login, build-0.7-original-orbita-ui-b06, build-0.8-faithful-orbita-xui, build-0.10-account-xcloud, release-1.0-rc1, diagnostics/gssv-401]
     paths:
       - '.github/workflows/r36s-legacy-arm64.yml'
       - 'CMakeLists.txt'
