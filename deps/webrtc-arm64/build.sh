@@ -85,6 +85,7 @@ build_target() {
   mkdir -p "$SRC" "$OUT"/obj/{mbedtls,srtp,usrsctp,peer} "$OUT/lib" "$OUT/include/srtp2" "$OUT/include/xcw"
   cp -r "$LIBPEER/src" "$SRC/libpeer"
   rm -f "$SRC"/libpeer/{socket.c,ports.c,mdns.c,peer_signaling.c,ssl_transport.c,CMakeLists.txt}
+  patch -d "$SRC/libpeer" -p1 --batch --forward < "$HERE/patches/libpeer-green-nx-src.patch"
   cp -r "$LIBPEER/third_party/usrsctp/usrsctplib" "$SRC/usrsctp"
   mkdir -p "$SRC/libsrtp"
   cp -r "$LIBPEER/third_party/libsrtp/"{include,crypto,srtp} "$SRC/libsrtp/"
