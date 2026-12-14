@@ -610,7 +610,9 @@ xcw_t *xcw_create(const xcw_cfg_t *cfg) {
     if (x->cfg.max_drain <= 0) x->cfg.max_drain = 32;
     if (x->cfg.video_kbps <= 0) x->cfg.video_kbps = 3000;
     snprintf(x->alias, sizeof(x->alias), "%s", cfg->resolution_alias ? cfg->resolution_alias : "720");
-    x->video_kbps = x->cfg.video_kbps;\n    x->video_kbps_max = x->cfg.video_kbps;\n    x->video_kbps_min = x->cfg.video_kbps >= 1500 ? 650 : 400;
+    x->video_kbps = x->cfg.video_kbps;
+    x->video_kbps_max = x->cfg.video_kbps;
+    x->video_kbps_min = x->cfg.video_kbps >= 1500 ? 650 : 400;
     x->wait_idr = 1;
     x->log_sps_pending = x->log_pps_pending = 1;
     x->pad_present = 1;     /* player 1 always (zero frames until a pad talks) */
@@ -957,7 +959,9 @@ void xcw_get_stats(xcw_t *x, xcw_stats_t *out) {
     x->s.jit_late = js.late;
     x->s.jit_dup = js.duplicates;
     x->s.jit_pool_full = js.pool_full;
-    x->s.waiting_keyframe = (uint8_t)(xcj_waiting_keyframe(&x->jit) || x->wait_idr);\n    x->s.adaptive_video_kbps = (uint32_t)x->video_kbps;\n    x->s.last_loss_fraction = x->last_loss_fraction;
+    x->s.waiting_keyframe = (uint8_t)(xcj_waiting_keyframe(&x->jit) || x->wait_idr);
+    x->s.adaptive_video_kbps = (uint32_t)x->video_kbps;
+    x->s.last_loss_fraction = x->last_loss_fraction;
     x->s.srtp_errors = x->pc ? peer_connection_get_srtp_errors(x->pc) : 0;
     if (x->jit.have_seq) {   /* RFC 3550 cumulative loss, read-only (the RR keeps its intervals) */
         uint32_t expected = x->jit.cycles + x->jit.max_seq - x->jit.base_seq + 1;
