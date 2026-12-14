@@ -16,6 +16,13 @@ typedef struct {
     uint64_t frames_in;
     uint64_t frames_out;
     uint64_t frames_dropped;
+    uint32_t queue_depth;
+    uint32_t queue_high_water;
+    uint32_t queue_overflows;
+    uint64_t queue_bytes;
+    uint64_t decode_last_us;
+    uint64_t decode_max_us;
+    int request_keyframe;
     char detail[160];
 } orbita_h264_status;
 
@@ -34,5 +41,7 @@ int orbita_h264_decoder_copy_latest(orbita_h264_decoder *decoder,
                                     uint64_t *sequence);
 void orbita_h264_decoder_get_status(orbita_h264_decoder *decoder,
                                     orbita_h264_status *out);
+/* Consumes a one-shot keyframe request raised by a decoder recovery event. */
+int orbita_h264_decoder_take_keyframe_request(orbita_h264_decoder *decoder);
 void orbita_h264_decoder_destroy(orbita_h264_decoder *decoder);
 #endif
