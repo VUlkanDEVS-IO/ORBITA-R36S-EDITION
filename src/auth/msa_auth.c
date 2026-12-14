@@ -331,8 +331,10 @@ static void *auth_worker(void *unused) {
             }
         } else {
             if(refresh_invalid) {
-                xc_store_remove(MSA_REFRESH_FILE);
-                xc_log("[auth] Microsoft explicitly rejected the refresh token (invalid_grant); requesting device login");
+                /* Preserve the on-disk credential: only a successful interactive
+                   replacement may overwrite it. A failed refresh is not permission
+                   to erase the user's saved account. */
+                xc_log("[auth] Microsoft rejected the refresh token (invalid_grant); preserving stored credential");
             } else {
                 xc_log("[auth] OAuth refresh failed without invalid_grant; preserving stored refresh token");
             }
@@ -435,6 +437,58 @@ int msa_auth_copy_cloud_credentials(char **gssv_token,char **refresh_token,char 
         msa_auth_secure_free(gssv_token);msa_auth_secure_free(refresh_token);region_host[0]=0;return -1;
     }
     return 0;
+}
+int msa_auth_refresh_cloud_credentials(void) {
+    char *refresh=NULL,*access=NULL,*rotated=NULL,*xsts=NULL,*xsts_xbox=NULL,*gs=NULL;
+    char host[128]={0},hash[64]={0},xuid[32]={0};
+    int invalid=0,rc=-1;
+    pthread_mutex_lock(&g_lock);
+    if(g_cloud_refresh) refresh=strdup(g_cloud_refresh);
+    pthread_mutex_unlock(&g_lock);
+    if(!refresh) { xc_log("[auth][refresh] no stored cloud refresh credential"); return -1; }
+
+    if(refresh_access(refresh,&access,&rotated,&invalid)!=0) {
+        xc_log("[auth][refresh] OAuth refresh failed invalid_grant=%d; saved credential preserved",invalid);
+        goto done;
+    }
+    if(rotated && strcmp(rotated,refresh)!=0) {
+        if(xc_store_save(MSA_REFRESH_FILE,rotated,strlen(rotated))!=0) {
+            xc_log("[auth][refresh] rotated refresh credential could not be persisted; aborting safely");
+            goto done;
+        }
+        msa_auth_secure_free(&refresh);
+        refresh=strdup(rotated);
+        if(!refresh) goto done;
+    }
+    if(xbox_exchange(access,&xsts,&xsts_xbox,hash,sizeof(hash),xuid,sizeof(xuid))!=0) {
+        xc_log("[auth][refresh] Xbox user/XSTS exchange failed");
+        goto done;
+    }
+    if(xbox_gssv_login(xsts,"xgpuweb",&gs,host,sizeof(host))!=0) {
+        xc_log("[auth][refresh] GSSV login failed");
+        goto done;
+    }
+
+    pthread_mutex_lock(&g_lock);
+    msa_auth_secure_free(&g_gssv_token);
+    msa_auth_secure_free(&g_cloud_refresh);
+    g_gssv_token=gs; gs=NULL;
+    g_cloud_refresh=strdup(refresh);
+    snprintf(g_gssv_host,sizeof(g_gssv_host),"%s",host);
+    if(xsts_xbox && hash[0] && xuid[0]) {
+        msa_auth_secure_free(&g_xbl_token);
+        g_xbl_token=strdup(xsts_xbox);
+        snprintf(g_xbl_uhs,sizeof(g_xbl_uhs),"%s",hash);
+        snprintf(g_xbl_xuid,sizeof(g_xbl_xuid),"%s",xuid);
+    }
+    pthread_mutex_unlock(&g_lock);
+    rc=0;
+    xc_log("[auth][refresh] cloud credentials renewed successfully");
+done:
+    msa_auth_secure_free(&refresh); msa_auth_secure_free(&access);
+    msa_auth_secure_free(&rotated); msa_auth_secure_free(&xsts);
+    msa_auth_secure_free(&xsts_xbox); msa_auth_secure_free(&gs);
+    return rc;
 }
 int msa_auth_copy_xbox_credentials(char **xsts_token,char *user_hash,size_t hash_capacity,
                                    char *xuid,size_t xuid_capacity) {
