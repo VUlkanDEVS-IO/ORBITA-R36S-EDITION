@@ -55,6 +55,7 @@ int orbita_cloud_stream_start(orbita_cloud_stream *s,const char *title_id) {
     s->session=orbita_cloud_session_open();
     if(!s->session){set_message(s,ORBITA_STREAM_FAILED,"No signed-in xCloud account credentials");return -1;}
     if(orbita_cloud_session_play(s->session,title_id)!=0){
+        orbita_cloud_session_close(s->session);s->session=NULL;
         set_message(s,ORBITA_STREAM_FAILED,"xCloud rejected session start");return -1;
     }
     set_message(s,ORBITA_STREAM_STARTING,"Starting cloud session...");
@@ -64,7 +65,7 @@ int orbita_cloud_stream_start(orbita_cloud_stream *s,const char *title_id) {
     return 0;
 }
 void orbita_cloud_stream_step(orbita_cloud_stream *s) {
-    if(!s||!s->session)return;
+    if(!s||!s->session||s->status.phase==ORBITA_STREAM_FAILED||s->status.phase==ORBITA_STREAM_STOPPED)return;
     uint64_t now=now_ms();
     if(s->status.phase==ORBITA_STREAM_STARTING||s->status.phase==ORBITA_STREAM_QUEUE){
         if(now<s->next_state_poll_ms)return;
@@ -97,7 +98,7 @@ void orbita_cloud_stream_step(orbita_cloud_stream *s) {
         }
         return;
     }
-    if(s->status.phase==ORBITA_STREAM_SIGNALING||s->status.phase==ORBITA_STREAM_CONNECTING){
+    if(s->status.phase==ORBITA_STREAM_SIGNALING||s->status.phase==ORBITA_STREAM_CONNECTING||s->status.phase==ORBITA_STREAMING){
         if(now>=s->next_ice_poll_ms){
             char candidates[16][256];int n=orbita_cloud_session_poll_ice(s->session,candidates,16);
             if(n<0){set_message(s,ORBITA_STREAM_FAILED,"Remote ICE exchange failed");return;}
