@@ -39,9 +39,12 @@ static void audio_callback(void *userdata, Uint8 *stream, int len) {
     const uint32_t sfx_step = atomic_load_explicit(&a->sfx_step, memory_order_relaxed);
     const int sfx_amp = atomic_load_explicit(&a->sfx_amplitude, memory_order_relaxed);
     const int sfx_on = atomic_load_explicit(&a->menu_sounds_enabled, memory_order_relaxed);
-    for (unsigned i = 0; i < take; ++i) {
-        unsigned src = ((tail + i) & (ORBITA_AUDIO_RING_FRAMES - 1)) * 2;
-        int left = a->pcm[src], right = a->pcm[src + 1];
+    for (unsigned i = 0; i < requested; ++i) {
+        int left = 0, right = 0;
+        if (i < take) {
+            unsigned src = ((tail + i) & (ORBITA_AUDIO_RING_FRAMES - 1)) * 2;
+            left = a->pcm[src]; right = a->pcm[src + 1];
+        }
         if (sfx_on && sfx_left) {
             /* Tiny triangle tone, ~35 ms. It is mixed at low amplitude into
                the same output callback so the game audio device is untouched. */
