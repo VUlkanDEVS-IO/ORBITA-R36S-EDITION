@@ -66,14 +66,14 @@ jobs:
                 fi
               done
               ldd dist/ORBITA/orbita/bin/orbita-r36s
-              printf "ORBITA R36S Build 0.7 INPUT DIAGNOSTICS\\nTarget: R36S RK3326 AArch64\\nBuild sysroot: Ubuntu 18.04 / GLIBC 2.27\\nSDL2: accelerated+vsync, accelerated, then software renderer fallback\\nInput: logical SDL button/axis events and raw joystick button/hat events logged to logs/orbita-runtime.log\\nPurpose: identify the internal R36S A-button mapping before changing the control map\\nMicrosoft: OAuth device-code sign-in and Xbox Live/XSTS exchange; tokens stored outside the port with mode 0600\\nStreaming: not included in this build; catalog/login do not imply playable xCloud sessions\\nInstall: extract ORBITA.sh and ORBITA/ into /roms/ports/\\n" > dist/BUILD-INFO.txt
-              (cd dist && zip -9 -r ../ORBITA-R36S-BUILD-0.7-INPUT-DIAGNOSTICS-ARM64.zip ORBITA.sh ORBITA BUILD-INFO.txt)
+              printf "ORBITA R36S Build 0.8 ORIGINAL XUI\\nTarget: R36S RK3326 AArch64\\nBuild sysroot: Ubuntu 18.04 / GLIBC 2.27\\nSDL2: accelerated+vsync, accelerated, then software renderer fallback\\nInput: logical SDL button/axis events and raw joystick button/hat events logged to logs/orbita-runtime.log\\nUI: original ORBITA XUI ported to SDL2; logical canvas 960x720 adapted to 640x480 R36S display\\nLogin: Microsoft device-code OAuth starts on boot; a local QR is generated from the live verification_uri with the real user code\\nCatalog: official vertical covers and horizontal hero artwork from Microsoft Display Catalog\\nMicrosoft: OAuth device-code sign-in and Xbox Live/XSTS exchange; tokens stored outside the port with mode 0600\\nStreaming: not included in this build; catalog/login do not imply playable xCloud sessions\\nInstall: extract ORBITA.sh and ORBITA/ into /roms/ports/\\n" > dist/BUILD-INFO.txt
+              (cd dist && zip -9 -r ../ORBITA-R36S-BUILD-0.8-ORIGINAL-XUI-ARM64.zip ORBITA.sh ORBITA BUILD-INFO.txt)
             '
 
       - name: Upload compatible binaries
         uses: actions/upload-artifact@v4
         with:
-          name: ORBITA-R36S-BUILD-0.7-INPUT-DIAGNOSTICS-ARM64
-          path: ORBITA-R36S-BUILD-0.7-INPUT-DIAGNOSTICS-ARM64.zip
+          name: ORBITA-R36S-BUILD-0.8-ORIGINAL-XUI-ARM64
+          path: ORBITA-R36S-BUILD-0.8-ORIGINAL-XUI-ARM64.zip
           if-no-files-found: error
           retention-days: 30
