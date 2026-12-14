@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "h264_decoder.h"
+#include "yuv420_fast.h"
 #include <libavcodec/avcodec.h>
 #include <libavutil/error.h>
 #include <libavutil/frame.h>
@@ -237,6 +238,33 @@ static int publish_frame(orbita_h264_decoder *d, AVFrame *decoded,
         source=transfer;
         if(hardware_frame)*hardware_frame=1;
     }
+
+    /* Fast path for the R36S native stream size. MPP commonly yields NV12;
+       copying/de-interleaving its planes avoids a full swscale conversion.
+       Pixel values and 640x360 resolution are preserved exactly. */
+    if(source->width==ORBITA_VIDEO_WIDTH && source->height==ORBITA_VIDEO_HEIGHT){
+        orbita_yuv420_layout layout;
+        int supported=1;
+        if(source->format==AV_PIX_FMT_YUV420P)layout=ORBITA_YUV420_PLANAR;
+        else if(source->format==AV_PIX_FMT_NV12)layout=ORBITA_YUV420_NV12;
+        else if(source->format==AV_PIX_FMT_NV21)layout=ORBITA_YUV420_NV21;
+        else supported=0;
+        if(supported){
+            pthread_mutex_lock(&d->lock);
+            int copied=orbita_yuv420_copy_640x360(
+                d->latest,ORBITA_VIDEO_Y_SIZE+2u*ORBITA_VIDEO_C_SIZE,
+                source->data[0],source->linesize[0],
+                source->data[1],source->linesize[1],
+                source->format==AV_PIX_FMT_YUV420P?source->data[2]:NULL,
+                source->format==AV_PIX_FMT_YUV420P?source->linesize[2]:0,
+                layout);
+            if(copied==0){d->sequence++;d->status.frames_out++;}
+            pthread_mutex_unlock(&d->lock);
+            if(copied==0){av_frame_free(&transfer);return 0;}
+            if(copied<0){av_frame_free(&transfer);return -1;}
+        }
+    }
+
     struct SwsContext *sc=sws_getCachedContext(*sws,source->width,source->height,
         (enum AVPixelFormat)source->format,ORBITA_VIDEO_WIDTH,ORBITA_VIDEO_HEIGHT,
         AV_PIX_FMT_YUV420P,SWS_FAST_BILINEAR,NULL,NULL,NULL);
