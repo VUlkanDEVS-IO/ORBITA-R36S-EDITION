@@ -11,6 +11,7 @@
 #include "auth/msa_auth.h"
 #include "catalog/catalog.h"
 #include "stb_image.h"
+#include "runtime_log.h"
 
 #define W 640
 #define H 480
@@ -35,6 +36,8 @@ static int selected=0, page=0, audio_ready=0, controller_count=0, core_status=-1
 static Sint16 axes[SDL_CONTROLLER_AXIS_MAX]={0};
 static SDL_AudioDeviceID audio_device=0;
 static int catalog_cursor=0;
+static unsigned long long render_frames=0;
+static int last_auth_log_state=-1;
 static char catalog_query[64]={0};
 static int search_mode=0,search_key_cursor=0;
 static SDL_Texture *catalog_texture=NULL;
@@ -97,7 +100,7 @@ static void draw_catalog_page(int page){
 static void draw(void){
  SDL_SetRenderDrawColor(ren,10,15,25,255);SDL_RenderClear(ren);
  rect(0,0,W,58,(SDL_Color){17,26,42,255});rect(0,56,W,2,cyan);
- txt(22,17,"ORBITA",4,white);txt(195,23,"R36S EDITION  BETA 0.5",1,muted);
+ txt(22,17,"ORBITA",4,white);txt(195,23,"R36S EDITION  BUILD 0.6",1,muted);
  rect(18,78,150,382,(SDL_Color){17,25,40,255});
  const char*nav[]={"HOME","CATALOGO","FAVORITOS","REDE","CONTROLES","ENGINE","LOGIN","RECENTES"};
  for(int i=0;i<8;i++){int y=104+i*57;if(selected==i){rect(27,y-8,132,38,(SDL_Color){28,67,82,255});rect(27,y-8,3,38,cyan);}txt(42,y,nav[i],1,selected==i?cyan:white);}
@@ -119,8 +122,8 @@ static void draw(void){
   txt(214,205,core_status==0?"GAMEPAD PROTOCOL: OK":"GAMEPAD PROTOCOL: FALHOU",1,core_status==0?cyan:white);
   txt(214,230,core_status==0?"H264 RTP JITTER: OK":"H264 RTP JITTER: FALHOU",1,core_status==0?cyan:white);
   txt(214,275,"TRANSPORTE LINUX POSIX INTEGRADO",1,white);
-  txt(214,310,"LOGIN / CATALOGO / WEBRTC: PROXIMAS ETAPAS",1,muted);
- } else if(page==6){msa_status_t st;msa_auth_get_status(&st);rect(194,125,425,300,(SDL_Color){20,31,49,255});
+  txt(214,310,"LOGIN MICROSOFT / CATALOGO INTEGRADOS",1,muted);
+ } else if(page==6){msa_status_t st;msa_auth_get_status(&st);if((int)st.state!=last_auth_log_state){orbita_log("AUTH","state=%d status=%s",(int)st.state,st.error[0]?st.error:st.message);last_auth_log_state=(int)st.state;}rect(194,125,425,300,(SDL_Color){20,31,49,255});
   txt(214,145,"CONTA MICROSOFT / XBOX",2,cyan);
   const char *state=st.state==MSA_IDLE?"NAO CONECTADO":st.state==MSA_REQUESTING?"CONECTANDO...":st.state==MSA_WAITING?"AGUARDANDO AUTORIZACAO":st.state==MSA_XBOX_USER?"AUTORIZANDO XBOX LIVE":st.state==MSA_XSTS?"VALIDANDO XSTS":st.state==MSA_AUTHENTICATED?"AUTENTICADO":st.state==MSA_CANCELLED?"CANCELADO":"FALHA NO LOGIN";
   txt(214,180,state,1,white);
@@ -132,17 +135,32 @@ static void draw(void){
  } else {rect(194,125,425,230,(SDL_Color){20,31,49,255});txt(214,155,"MODULO EM PREPARACAO",2,cyan);txt(214,198,"ESTA BUILD VALIDA A INTERFACE",1,white);txt(214,224,"E O AMBIENTE ARM64.",1,white);txt(214,278,"NAO INCLUI JOGOS OU BIOS.",1,muted);}
  txt(20,466,"A: SELECIONAR    DIRECIONAL: NAVEGAR    START: HOME",1,muted);
  SDL_RenderPresent(ren);
+ if(render_frames<3)orbita_log("FRAME","SDL_RenderPresent called frame=%llu page=%d",(unsigned long long)render_frames,page);
+ render_frames++;
 }
-int main(int argc,char**argv){(void)argc;(void)argv;if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_GAMECONTROLLER|SDL_INIT_EVENTS)!=0){fprintf(stderr,"SDL_Init: %s\n",SDL_GetError());return 2;}
+int main(int argc,char**argv){(void)argc;(void)argv;orbita_log_init();SDL_LogSetAllPriority(SDL_LOG_PRIORITY_INFO);orbita_log("SDL","SDL_Init starting");
+ if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_GAMECONTROLLER|SDL_INIT_EVENTS)!=0){orbita_log("FATAL","SDL_Init failed: %s",SDL_GetError());orbita_log_close();return 2;}
+ orbita_log("SDL","SDL_Init OK video_driver=%s",SDL_GetCurrentVideoDriver()?SDL_GetCurrentVideoDriver():"(none)");
  if(SDL_InitSubSystem(SDL_INIT_AUDIO)==0){
   SDL_AudioSpec want={0}, have={0};want.freq=48000;want.format=AUDIO_S16SYS;want.channels=2;want.samples=1024;
   audio_device=SDL_OpenAudioDevice(NULL,0,&want,&have,0);
-  if(audio_device){audio_ready=1;SDL_PauseAudioDevice(audio_device,1);}
- }
- SDL_StartTextInput();SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"1");SDL_Window*w=SDL_CreateWindow("ORBITA R36S - BETA 0.5",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_FULLSCREEN);if(!w)w=SDL_CreateWindow("ORBITA R36S - BETA 0.5",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,0);
- ren=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);if(!ren)ren=SDL_CreateRenderer(w,-1,SDL_RENDERER_SOFTWARE);if(!ren){fprintf(stderr,"SDL renderer: %s\n",SDL_GetError());SDL_Quit();return 3;}
+  if(audio_device){audio_ready=1;SDL_PauseAudioDevice(audio_device,1);orbita_log("AUDIO","opened freq=%d channels=%d format=0x%x",have.freq,have.channels,have.format);}
+  else orbita_log("WARN","SDL audio device unavailable: %s",SDL_GetError());
+ }else orbita_log("WARN","SDL audio subsystem unavailable: %s",SDL_GetError());
+ SDL_StartTextInput();SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"1");
+ SDL_Window*w=SDL_CreateWindow("ORBITA R36S - BUILD 0.6",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_FULLSCREEN);
+ if(!w){orbita_log("WARN","fullscreen window failed: %s",SDL_GetError());w=SDL_CreateWindow("ORBITA R36S - BUILD 0.6",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,0);}
+ if(!w){orbita_log("FATAL","window creation failed: %s",SDL_GetError());SDL_Quit();orbita_log_close();return 3;}
+ orbita_log("SDL","window created");
+ ren=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);
+ if(ren)orbita_log("RENDER","accelerated+vsync renderer selected");
+ if(!ren){orbita_log("WARN","accelerated+vsync renderer failed: %s",SDL_GetError());ren=SDL_CreateRenderer(w,-1,SDL_RENDERER_ACCELERATED);if(ren)orbita_log("RENDER","accelerated renderer selected without vsync");}
+ if(!ren){orbita_log("WARN","accelerated renderer failed: %s",SDL_GetError());ren=SDL_CreateRenderer(w,-1,SDL_RENDERER_SOFTWARE);if(ren)orbita_log("RENDER","software renderer fallback selected");}
+ if(!ren){orbita_log("FATAL","all SDL renderers failed: %s",SDL_GetError());SDL_DestroyWindow(w);SDL_Quit();orbita_log_close();return 4;}
+ orbita_log_sdl_renderer(w,ren);
+ int joys=SDL_NumJoysticks();orbita_log("INPUT","SDL_NumJoysticks=%d",joys);
  for(int i=0;i<SDL_NumJoysticks();i++)if(SDL_IsGameController(i)&&SDL_GameControllerOpen(i))controller_count++;
- core_status=orbita_core_probe();oc_init();oc_refresh_async();int running=1;SDL_Event e;draw();while(running){if(SDL_WaitEventTimeout(&e,250)){if(e.type==SDL_QUIT){running=0;break;}if(e.type==SDL_KEYDOWN){switch(e.key.keysym.sym){case SDLK_ESCAPE:page=0;selected=0;catalog_cursor=0;break;case SDLK_BACKSPACE:if(page==1&&catalog_query[0])catalog_query[strlen(catalog_query)-1]=0;else {page=0;selected=0;}catalog_cursor=0;break;case SDLK_UP:if(page==1||page==2||page==7){if(catalog_cursor>0)catalog_cursor--;}else selected=(selected+7)%8;break;case SDLK_DOWN:if(page==1||page==2||page==7){if(catalog_cursor+1<catalog_items(page))catalog_cursor++;}else selected=(selected+1)%8;break;case SDLK_RETURN:case SDLK_SPACE:if(page==1||page==2||page==7){oc_game_t g;if(catalog_item(page,catalog_cursor,&g))oc_touch_recent(g.product);}else{page=selected;catalog_cursor=0;}if(page==6){msa_status_t st;msa_auth_get_status(&st);if(st.state==MSA_IDLE||st.state==MSA_FAILED||st.state==MSA_CANCELLED)msa_auth_start();}break;case SDLK_HOME:page=0;selected=0;break;case SDLK_x:if(page==1||page==2||page==7){oc_game_t g;if(catalog_item(page,catalog_cursor,&g))oc_toggle_favorite(g.product);}break;case SDLK_y:if(page==1||page==2||page==7)oc_refresh_async();break;default:break;}draw();}
+ core_status=orbita_core_probe();orbita_log("CORE","orbita_core_probe=%s",core_status==0?"PASS":"FAIL");int cat=oc_init();orbita_log("CATALOG","oc_init=%d",cat);oc_refresh_async();int running=1;SDL_Event e;draw();orbita_log("FRAME","initial draw completed");while(running){if(SDL_WaitEventTimeout(&e,250)){if(e.type==SDL_QUIT){running=0;break;}if(e.type==SDL_KEYDOWN){switch(e.key.keysym.sym){case SDLK_ESCAPE:page=0;selected=0;catalog_cursor=0;break;case SDLK_BACKSPACE:if(page==1&&catalog_query[0])catalog_query[strlen(catalog_query)-1]=0;else {page=0;selected=0;}catalog_cursor=0;break;case SDLK_UP:if(page==1||page==2||page==7){if(catalog_cursor>0)catalog_cursor--;}else selected=(selected+7)%8;break;case SDLK_DOWN:if(page==1||page==2||page==7){if(catalog_cursor+1<catalog_items(page))catalog_cursor++;}else selected=(selected+1)%8;break;case SDLK_RETURN:case SDLK_SPACE:if(page==1||page==2||page==7){oc_game_t g;if(catalog_item(page,catalog_cursor,&g))oc_touch_recent(g.product);}else{page=selected;catalog_cursor=0;}if(page==6){msa_status_t st;msa_auth_get_status(&st);if(st.state==MSA_IDLE||st.state==MSA_FAILED||st.state==MSA_CANCELLED)msa_auth_start();}break;case SDLK_HOME:page=0;selected=0;break;case SDLK_x:if(page==1||page==2||page==7){oc_game_t g;if(catalog_item(page,catalog_cursor,&g))oc_toggle_favorite(g.product);}break;case SDLK_y:if(page==1||page==2||page==7)oc_refresh_async();break;default:break;}draw();}
  if(e.type==SDL_TEXTINPUT&&page==1){size_t qn=strlen(catalog_query),add=strlen(e.text.text);if(qn+add<sizeof(catalog_query)-1)strncat(catalog_query,e.text.text,sizeof(catalog_query)-qn-1);catalog_cursor=0;draw();}
  if(e.type==SDL_CONTROLLERBUTTONDOWN){
  if(page==1&&search_mode){
@@ -181,4 +199,4 @@ int main(int argc,char**argv){(void)argc;(void)argv;if(SDL_Init(SDL_INIT_VIDEO|S
  if(e.type==SDL_WINDOWEVENT&&e.window.event==SDL_WINDOWEVENT_EXPOSED)draw();
  if(e.type==SDL_QUIT){running=0;break;}
  } oc_poll();if(page==6||page==1||page==2||page==7)draw(); }
- oc_shutdown();if(catalog_texture)SDL_DestroyTexture(catalog_texture);msa_auth_shutdown();if(audio_device)SDL_CloseAudioDevice(audio_device);SDL_QuitSubSystem(SDL_INIT_AUDIO);SDL_StopTextInput();SDL_DestroyRenderer(ren);SDL_DestroyWindow(w);SDL_Quit();return 0;}
+ orbita_log("SHUTDOWN","begin cleanup");oc_shutdown();if(catalog_texture)SDL_DestroyTexture(catalog_texture);msa_auth_shutdown();if(audio_device)SDL_CloseAudioDevice(audio_device);SDL_QuitSubSystem(SDL_INIT_AUDIO);SDL_StopTextInput();SDL_DestroyRenderer(ren);SDL_DestroyWindow(w);SDL_Quit();orbita_log("SHUTDOWN","clean exit frames=%llu",(unsigned long long)render_frames);orbita_log_close();return 0;}
