@@ -191,8 +191,9 @@ static void handle_event(const SDL_Event *e,int *running) {
             sync_cloud_gamepad();
             break;
         case SDL_CONTROLLERAXISMOTION:
-            orbita_log("INPUT","logical axis=%u value=%d device=%d",
-                       (unsigned)e->caxis.axis,(int)e->caxis.value,e->caxis.which);
+            /* Axis motion is high-frequency (often hundreds of events/s).
+               Never synchronously fflush the SD-card runtime log here:
+               that stalls the same thread that pumps WebRTC and presents video. */
             sync_cloud_gamepad();
             break;
         case SDL_JOYBUTTONDOWN:
@@ -231,7 +232,7 @@ int main(int argc,char **argv) {
     if (https_init(&https_error) != HTTPS_OK)
         orbita_log("FATAL","libcurl initialization failed: %s", https_error.msg);
     SDL_LogSetAllPriority(SDL_LOG_PRIORITY_INFO);
-    orbita_log("BOOT","ORBITA R36S 1.4.0 - zero-copy YUV420 and new game UI");
+    orbita_log("BOOT","ORBITA R36S 1.4.1 - RK3326 video/input performance");
 
     orbita_r36s_hw_info hw;
     orbita_r36s_hw_probe(&hw);
@@ -426,7 +427,9 @@ int main(int argc,char **argv) {
             audio_dropped_prev=audio_dropped;
             perf_last_log=now;
         }
-        Uint32 draw_interval=cloud_input_active()?16u:33u;
+        /* Cloud profile is 30 fps. Present at 30 Hz to avoid spending RK3326 CPU/GPU
+           time on duplicate frames; input/WebRTC are still pumped every 1 ms. */
+        Uint32 draw_interval=33u;
         if((Uint32)(now-next_draw)>=draw_interval) {
             orbita_xui_draw(now);
             draw_count++;
