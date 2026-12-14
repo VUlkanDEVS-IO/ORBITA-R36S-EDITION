@@ -41,15 +41,17 @@ static void on_cloud_log(void *user,const char *line) {
 static void play_selected(void *user,const char *title_id) {
     (void)user;
     if(!cloud_stream){orbita_log("CLOUD","stream coordinator unavailable");return;}
-    unsigned char bitrate_index=1,fps_index=1;
-    (void)xc_store_load("stream/bitrate.dat",&bitrate_index,sizeof(bitrate_index));
-    (void)xc_store_load("stream/fps.dat",&fps_index,sizeof(fps_index));
-    if(bitrate_index>2)bitrate_index=1;
-    if(fps_index>1)fps_index=1;
-    static const int bitrates[]={600,900,1200};
-    int fps=fps_index?30:24;
-    (void)orbita_cloud_stream_set_video_profile(cloud_stream,640,360,fps,bitrates[bitrate_index],"360");
-    orbita_log("PROFILE","selected R36S 640x360@%d bitrate=%dkbps",fps,bitrates[bitrate_index]);
+    unsigned char profile=1;
+    (void)xc_store_load("stream/bitrate.dat",&profile,sizeof(profile));
+    if(profile>2)profile=1;
+    static const int widths[]={480,640,854};
+    static const int heights[]={270,360,480};
+    static const int bitrates[]={600,900,1300};
+    static const char *aliases[]={"270","360","480"};
+    (void)orbita_cloud_stream_set_video_profile(cloud_stream,widths[profile],
+        heights[profile],30,bitrates[profile],aliases[profile]);
+    orbita_log("PROFILE","selected R36S profile=%dx%d@30 bitrate=%dkbps",
+        widths[profile],heights[profile],bitrates[profile]);
     if(orbita_cloud_stream_start(cloud_stream,title_id)==0)
         orbita_log("CLOUD","starting title=%s",title_id);
     else {
