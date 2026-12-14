@@ -556,7 +556,8 @@ static void hub_draw_game_badges(int x,int y,const oc_game_t *game) {
         xui_round_rect(&g_canvas,dx,y,26,22,6,ui_accent(),245);
         hub_draw_cloud_icon(dx,y);
         dx+=30;
-    } else if(game->is_console) {
+    }
+    if(game->is_console && !game->is_cloud) {
         hub_draw_badge(dx,y,76,"CONSOLE",XUI_C_BUTTON);
         dx+=80;
     }
@@ -935,7 +936,7 @@ static void hub_draw_xbox_catalog(void) {
             if(index==g_xbox_catalog_index)xui_round_frame(&g_canvas,x+46,258,104,142,8,3,ui_accent());
             xui_text_wrap(&g_canvas,XUI_F_BODY,x+10,420,176,23,3,0,XUI_C_TEXT,game.name);
             xui_text(&g_canvas,XUI_F_LABEL,x+10,552,ui_accent(),
-                     game.is_cloud?"DISPONÍVEL NA NUVEM":game.is_console?"SOMENTE CONSOLE":"CATÁLOGO",0,178);
+                     game.is_cloud&&game.is_console?"CLOUD + CONSOLE":game.is_cloud?"DISPONÍVEL NA NUVEM":game.is_console?"SOMENTE CONSOLE":"CATÁLOGO",0,178);
         }
     }
     xui_text(&g_canvas,XUI_F_LABEL,64,680,XUI_C_DIM,
