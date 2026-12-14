@@ -120,6 +120,25 @@ static uint32_t ui_accent(void) {
 typedef struct { const char *pt; const char *en; } ui_translation_t;
 static const ui_translation_t ui_translations[] = {
  {"Destaques","Featured"},{"Populares na nuvem","Popular on Cloud"},{"Adicionados recentemente","Recently added"},
+ {"Detalhes do jogo","Game details"},{"Nenhum título selecionado.","No game selected."},
+ {"Sinopse, arte oficial e capturas do jogo.","Synopsis, official artwork and game screenshots."},
+ {"ARTE OFICIAL","OFFICIAL ARTWORK"},{"Imagens do jogo ainda indisponíveis","Game images are not available yet"},
+ {"SINOPSE","SYNOPSIS"},{"A Microsoft não forneceu uma sinopse para este título no catálogo regional.","Microsoft did not provide a synopsis for this title in the regional catalog."},
+ {"A: jogar agora   B: voltar   L/R: trocar imagens","A: Play now   B: Back   L/R: Change images"},
+ {"A: obter na Store   B: voltar   L/R: trocar imagens","A: Get from Store   B: Back   L/R: Change images"},
+ {"A: jogar/obter   B: voltar   L/R: trocar imagens","A: Play/Get   B: Back   L/R: Change images"},
+ {"A: perfil   B: voltar   X: atualizar","A: Profile   B: Back   X: Refresh"},
+ {"A: salvar   B: voltar   Direcional: ajustar","A: Save   B: Back   D-pad: Adjust"},
+ {"A: atualizar catalogo   B: voltar   Direcional: navegar","A: Refresh catalog   B: Back   D-pad: Navigate"},
+ {"B: voltar   |   START: menu","B: Back   |   START: Menu"},
+ {"B: voltar aos detalhes do jogo","B: Back to game details"},
+ {"A: abrir ficha do catalogo","A: Open catalog page"},
+ {"Ficha ainda nao retornada pelo catalogo local.","The local catalog has not returned this game yet."},
+ {"Nenhum jogo nesta secao","No games in this section"},
+ {"Atualizando catalogo...","Refreshing catalog..."},
+ {"A: tentar novamente   B: detalhes","A: Retry   B: Details"},
+ {"A sessão será exibida aqui quando o vídeo chegar.","The session will appear here when video arrives."},
+ {"B: voltar   |   START: menu","B: Back   |   START: Menu"},
  {"Idioma / Language","Language"},{"Sons de navegacao","Menu sounds"},{"LIGADOS","ON"},{"DESLIGADOS","OFF"},
  {"Português (Brasil)","Portuguese (Brazil)"},{"DESEMPENHO 480x270 / 600 kbps","PERFORMANCE 480x270 / 600 kbps"},
  {"EQUILIBRADO 640x360 / 900 kbps","BALANCED 640x360 / 900 kbps"},{"NITIDEZ 854x480 / 1300 kbps","SHARP 854x480 / 1300 kbps"},
@@ -921,8 +940,12 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
         xui_text(&g_canvas,XUI_F_LABEL,108,674,XUI_C_DIM,
                  "Perfil grafico: 30 FPS. Idioma e sons salvos automaticamente.",0,740);
     }
-    xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
-             g_hub_page==HUB_FRIENDS?"A: perfil   B: voltar   X: atualizar":"A: detalhes   B: voltar   START: menu",0,0);
+    const char *footer = g_hub_page==HUB_FRIENDS ?
+        "A: perfil   B: voltar   X: atualizar" :
+        (g_hub_page==HUB_SETTINGS ?
+            (g_settings_focus<6?"A: atualizar catalogo   B: voltar   Direcional: navegar":"A: salvar   B: voltar   Direcional: ajustar") :
+            "B: voltar   |   START: menu");
+    xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,footer,0,0);
 }
 static void hub_draw_support(void) {
     hub_draw_header("Suporte ORBITA","Canal de contato do projeto.");
