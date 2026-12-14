@@ -113,7 +113,9 @@ static int start_peer_for_generation(orbita_cloud_stream *s, unsigned generation
         stream_video, stream_state, stream_log, s
     };
     close_peer(s);
-    s->rtc = orbita_webrtc_open(s->audio, &callbacks, s->video_width,\n                               s->video_height, s->video_fps, s->video_kbps,\n                               s->resolution_alias);
+    s->rtc = orbita_webrtc_open(s->audio, &callbacks, s->video_width,
+                               s->video_height, s->video_fps, s->video_kbps,
+                               s->resolution_alias);
     if (!s->rtc) {
         xsm_rtc_report(&s->machine, generation, XSM_RTC_DEAD);
         set_status(s, ORBITA_STREAM_FAILED,
