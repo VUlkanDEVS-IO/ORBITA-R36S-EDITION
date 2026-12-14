@@ -55,17 +55,17 @@ static void audio_callback(void *userdata, Uint8 *stream, int len) {
             sfx_phase += sfx_step;
             --sfx_left;
         }
-        if (left > 32767) left = 32767; if (left < -32768) left = -32768;
-        if (right > 32767) right = 32767; if (right < -32768) right = -32768;
+        if (left > 32767) left = 32767;
+        if (left < -32768) left = -32768;
+        if (right > 32767) right = 32767;
+        if (right < -32768) right = -32768;
         dst[i * 2] = (int16_t)left;
         dst[i * 2 + 1] = (int16_t)right;
     }
     atomic_store_explicit(&a->sfx_phase, sfx_phase, memory_order_relaxed);
     atomic_store_explicit(&a->sfx_remaining, sfx_left, memory_order_relaxed);
-    if (take < requested) {
-        memset(dst + take * 2, 0, (requested - take) * 2 * sizeof(int16_t));
+    if (take < requested)
         atomic_fetch_add_explicit(&a->underruns, 1, memory_order_relaxed);
-    }
     atomic_store_explicit(&a->tail, tail + take, memory_order_release);
     const int used = (int)(requested * sizeof(int16_t) * 2);
     if (len > used) memset(stream + used, 0, (size_t)(len - used));
