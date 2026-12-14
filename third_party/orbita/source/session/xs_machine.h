@@ -68,7 +68,8 @@ enum {
 };
 
 typedef struct {
-    char title_id[48];
+    char title_id[48];        /* resolvido pelo GSSV antes da criacao da sessao */
+    char product_id[24];       /* Microsoft Store ProductId recebido da UI */
     char name[64];            /* ASCII, pra tela */
     int  f2p;                 /* 1 = xgpuwebf2p (jogos com anúncio, XA_F_ADPLAY) */
     int  active_policy;       /* XSM_ACTIVE_* */
