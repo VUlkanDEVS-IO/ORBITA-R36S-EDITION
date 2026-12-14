@@ -1,5 +1,18 @@
 # ORBITA R36S Edition
 
+## 1.0.0-rc1 — Release Candidate
+
+This branch adds the first release-candidate packaging and UI pass for the R36S edition:
+- Three live Cloud catalog rows on the dashboard: featured titles, popular titles and recently added titles.
+- Seven bottom tabs: Home, Games, Catalog, XP, Profile, Social and Personalize.
+- A navigable Cloud catalog with official cover art and honest status labels (Cloud, Popular, New and locally Favorited).
+- XP page showing the account's real Xbox Gamerscore alongside unlocked achievements.
+- Persistent accent-color personalization; the selected color is saved in the private ORBITA data directory.
+- Improved gamepad transport: button releases are forwarded, and a neutral frame is sent when the controller is disconnected.
+- Preserves the existing Microsoft account/token storage outside the port folder, so an app update does not need to erase login data.
+
+**Important limits before a stable 1.0 release:** The current public catalog does not expose account purchase entitlements or verified per-game language metadata. Therefore this RC does not invent "COMPRADO" or game-language "PT" badges. The Catalog tab does not buy games. Chat is not implemented. A green CI build is not proof of live xCloud playback: a physical R36S test of Microsoft login, catalog, video, audio, controller input, disconnect/reconnect and clean exit is still required. Do not label this build as final/stable 1.0 until those gates pass.
+
 ## Build 0.14.1 — Xbox Profile Avatars
 
 - Build 0.14.1 adds the missing standard size header include required by the new avatar reader API after CI identified the compile error.
