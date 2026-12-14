@@ -125,6 +125,7 @@ static int mpp_prepare_info_change(mpp_h264_decoder *m,MppFrame frame) {
     if(m->mpi->control(m->ctx,MPP_DEC_SET_INFO_CHANGE_READY,NULL)!=MPP_OK)return -1;
     return 0;
 }
+static int publish_frame(orbita_h264_decoder *d, AVFrame *decoded, struct SwsContext **sws);
 static int mpp_publish_frame(orbita_h264_decoder *d,MppFrame frame,
                              struct SwsContext **sws) {
     if(mpp_frame_get_errinfo(frame)||mpp_frame_get_discard(frame))return 0;
@@ -338,7 +339,10 @@ int orbita_h264_decoder_copy_latest(orbita_h264_decoder *d,uint8_t *y,size_t yc,
     pthread_mutex_unlock(&d->lock);return 1;
 }
 void orbita_h264_decoder_get_status(orbita_h264_decoder *d,orbita_h264_status *out) {
-    if(!d||!out)return;pthread_mutex_lock(&d->lock);*out=d->status;pthread_mutex_unlock(&d->lock);
+    if(!d||!out)return;
+    pthread_mutex_lock(&d->lock);
+    *out=d->status;
+    pthread_mutex_unlock(&d->lock);
 }
 void orbita_h264_decoder_destroy(orbita_h264_decoder *d) {
     if(!d)return;
