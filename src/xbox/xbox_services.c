@@ -3,6 +3,7 @@
 #include "../auth/msa_auth.h"
 #include "cJSON.h"
 #include "../../third_party/orbita/source/login/xc_port.h"
+#include "../../third_party/orbita/source/login/xbox_auth.h"
 #include <curl/curl.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -20,6 +21,8 @@ static int g_xbs_thread_valid;
 static atomic_int g_xbs_busy;
 static atomic_int g_xbs_shutdown;
 static xbs_status_t g_xbs_status;
+static xbs_cloud_game_t g_xbs_cloud_games[XBS_CLOUD_GAME_LIMIT];
+static int g_xbs_cloud_game_count;
 
 static size_t xbs_write(char *ptr,size_t size,size_t nmemb,void *userdata) {
     xbs_buffer_t *b=(xbs_buffer_t*)userdata;
@@ -272,11 +275,57 @@ int xbox_services_read_avatar(const char *key,unsigned char **data,size_t *size)
     *data=buffer;*size=(size_t)n;
     return 0;
 }
+static int xbs_fetch_cloud_library(xbs_cloud_game_t *out,int capacity,int *out_count) {
+    if(out_count)*out_count=0;
+    if(!out||capacity<1||!out_count)return -1;
+    char *gs_token=NULL,*refresh=NULL,*gssv_xsts=NULL;
+    char host[128]={0};
+    xa_title_t *titles=NULL,*ads=NULL;
+    int count=0,ads_count=0,result=-1;
+    xc_err_t err={0};
+    xa_endpoint_t standard={0},f2p={0};
+    if(msa_auth_copy_cloud_credentials(&gs_token,&refresh,host,sizeof(host))!=0 ||
+       msa_auth_copy_gssv_xsts(&gssv_xsts)!=0)goto done;
+    standard.token=gs_token; /* emprestado: nao liberar aqui */
+    snprintf(standard.host,sizeof(standard.host),"%s",host);
+    if(xa_fetch_titles(&standard,&titles,&count,&err)!=XA_OK)goto done;
+    if(xa_streaming_login("xgpuwebf2p",gssv_xsts,&f2p,&err)==XA_OK) {
+        if(xa_fetch_titles(&f2p,&ads,&ads_count,&err)==XA_OK && ads_count>0)
+            (void)xa_merge_f2p(&titles,&count,ads,ads_count);
+    }
+    count=xa_finalize(titles,count);
+    if(count>0)(void)xa_fetch_names(titles,count,NULL,&err);
+    for(int i=0;i<count && *out_count<capacity;i++) {
+        const xa_title_t *t=&titles[i];
+        if(!t->product[0]||!t->id[0])continue;
+        xbs_cloud_game_t *g=&out[(*out_count)++];
+        memset(g,0,sizeof(*g));
+        snprintf(g->product,sizeof(g->product),"%s",t->product);
+        snprintf(g->title_id,sizeof(g->title_id),"%s",t->id);
+        snprintf(g->name,sizeof(g->name),"%s",t->name[0]?t->name:t->product);
+        g->flags=XBS_GAME_CLOUD;
+        if(t->flags&XA_F_OWNED)g->flags|=XBS_GAME_OWNED;
+        if(t->flags&XA_F_INSUB)g->flags|=XBS_GAME_GAMEPASS;
+        if(t->flags&(XA_F_ADPLAY|XA_F_ADGRANT))g->flags|=XBS_GAME_F2P;
+    }
+    result=0;
+done:
+    free(titles);free(ads);
+    xa_endpoint_free(&f2p);
+    msa_auth_secure_free(&gs_token);
+    msa_auth_secure_free(&refresh);
+    msa_auth_secure_free(&gssv_xsts);
+    return result;
+}
+
 static void *xbs_worker(void *unused) {
     (void)unused;
     xbs_status_t next;
     memset(&next,0,sizeof(next));
     next.state=XBS_LOADING;
+    xbs_cloud_game_t cloud_games[XBS_CLOUD_GAME_LIMIT];
+    memset(cloud_games,0,sizeof(cloud_games));
+    int cloud_count=0;
     char *token=NULL;
     char user_hash[64]={0},xuid[32]={0};
     if(msa_auth_copy_xbox_credentials(&token,user_hash,sizeof(user_hash),xuid,sizeof(xuid))!=0) {
@@ -313,9 +362,15 @@ static void *xbs_worker(void *unused) {
             } else next.state=XBS_READY;
         }
     }
+    next.cloud_library_ok=xbs_fetch_cloud_library(cloud_games,XBS_CLOUD_GAME_LIMIT,&cloud_count)==0;
+    next.cloud_game_count=next.cloud_library_ok?cloud_count:0;
     msa_auth_secure_free(&token);
     pthread_mutex_lock(&g_xbs_lock);
     next.generation=g_xbs_status.generation+1;
+    g_xbs_cloud_game_count=next.cloud_game_count;
+    if(g_xbs_cloud_game_count>0)
+        memcpy(g_xbs_cloud_games,cloud_games,(size_t)g_xbs_cloud_game_count*sizeof(cloud_games[0]));
+    else memset(g_xbs_cloud_games,0,sizeof(g_xbs_cloud_games));
     g_xbs_status=next;
     pthread_mutex_unlock(&g_xbs_lock);
     atomic_store(&g_xbs_busy,0);
@@ -341,6 +396,9 @@ int xbox_services_refresh_async(void) {
     atomic_store(&g_xbs_busy,1);
     g_xbs_status.state=XBS_LOADING;
     g_xbs_status.error[0]=0;
+    g_xbs_status.cloud_library_ok=0;g_xbs_status.cloud_game_count=0;
+    g_xbs_cloud_game_count=0;
+    memset(g_xbs_cloud_games,0,sizeof(g_xbs_cloud_games));
     if(pthread_create(&g_xbs_thread,NULL,xbs_worker,NULL)!=0) {
         atomic_store(&g_xbs_busy,0);
         g_xbs_status.state=XBS_FAILED;
@@ -358,6 +416,31 @@ void xbox_services_get_status(xbs_status_t *out) {
     *out=g_xbs_status;
     pthread_mutex_unlock(&g_xbs_lock);
 }
+int xbox_services_cloud_game_count(void) {
+    pthread_mutex_lock(&g_xbs_lock);
+    int count=g_xbs_cloud_game_count;
+    pthread_mutex_unlock(&g_xbs_lock);
+    return count;
+}
+int xbox_services_cloud_game_get(int index,xbs_cloud_game_t *out) {
+    if(!out)return 0;
+    pthread_mutex_lock(&g_xbs_lock);
+    int ok=index>=0&&index<g_xbs_cloud_game_count;
+    if(ok)*out=g_xbs_cloud_games[index];
+    pthread_mutex_unlock(&g_xbs_lock);
+    return ok;
+}
+int xbox_services_cloud_game_find(const char *product,xbs_cloud_game_t *out) {
+    if(!product||!product[0]||!out)return 0;
+    pthread_mutex_lock(&g_xbs_lock);
+    int ok=0;
+    for(int i=0;i<g_xbs_cloud_game_count;i++)
+        if(strcasecmp(g_xbs_cloud_games[i].product,product)==0) {
+            *out=g_xbs_cloud_games[i];ok=1;break;
+        }
+    pthread_mutex_unlock(&g_xbs_lock);
+    return ok;
+}
 void xbox_services_shutdown(void) {
     atomic_store(&g_xbs_shutdown,1);
     pthread_mutex_lock(&g_xbs_lock);
@@ -368,5 +451,7 @@ void xbox_services_shutdown(void) {
     if(join)pthread_join(thread,NULL);
     pthread_mutex_lock(&g_xbs_lock);
     memset(&g_xbs_status,0,sizeof(g_xbs_status));
+    memset(g_xbs_cloud_games,0,sizeof(g_xbs_cloud_games));
+    g_xbs_cloud_game_count=0;
     pthread_mutex_unlock(&g_xbs_lock);
 }
