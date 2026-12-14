@@ -26,7 +26,7 @@ static char *g_gssv_token;
 static char *g_cloud_refresh;
 static char g_gssv_host[128];
 
-void msa_auth_msa_auth_secure_free(char **p) {
+void msa_auth_secure_free(char **p) {
     if(!p||!*p)return;
     volatile char *v=*p; size_t n=strlen(*p);
     while(n--)*v++=0;
