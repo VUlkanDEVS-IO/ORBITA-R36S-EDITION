@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #define XW 960
 #define XH 720
@@ -423,7 +424,7 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
     switch(g_hub_page) {
         case HUB_STORE:title="Loja e catalogo";subtitle="Jogos na nuvem e compras ficam em servicos separados.";break;
         case HUB_PROFILE:title="Perfil Microsoft";subtitle="Dados reais da conta Xbox autenticada.";break;
-        case HUB_FRIENDS:title="Amigos Xbox";subtitle="Pessoas retornadas pelo servico Xbox Social/People.";break;
+        case HUB_FRIENDS:title="Amigos Xbox";subtitle="Online e jogo atual quando a API e a privacidade permitem.";break;
         case HUB_ACHIEVEMENTS:title="Conquistas";subtitle="Conquistas desbloqueadas pela conta Xbox.";break;
         default:title="Configuracoes";subtitle="Tela, video, capas e comportamento do ORBITA.";break;
     }
@@ -480,12 +481,20 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
                 const xbs_friend_t *f=&xbox->friends[i];
                 int y=300+i*36;
                 const char *name=f->gamertag[0]?f->gamertag:f->display_name;
-                xui_text(&g_canvas,XUI_F_BODY,112,y,XUI_C_TEXT,name,0,500);
+                const char *activity=f->current_game[0]?f->current_game:f->rich_presence;
+                const char *presence=xbox->presence_ok?(f->presence_state[0]?f->presence_state:"Indisponivel"):"Indisponivel";
+                uint32_t presence_color=strcasecmp(presence,"online")==0?XUI_C_ACCENT:XUI_C_DIM;
+                xui_text(&g_canvas,XUI_F_BODY,112,y,XUI_C_TEXT,name,0,390);
                 if(f->gamerscore[0])
-                    xui_text(&g_canvas,XUI_F_LABEL,700,y,XUI_C_DIM,f->gamerscore,0,130);
+                    xui_text(&g_canvas,XUI_F_LABEL,505,y,XUI_C_DIM,f->gamerscore,0,75);
+                if(activity[0])
+                    xui_text(&g_canvas,XUI_F_LABEL,590,y,XUI_C_TEXT,activity,0,185);
+                xui_text(&g_canvas,XUI_F_LABEL,790,y,presence_color,presence,0,100);
                 if(i+1<xbox->friends_shown)xui_fill(&g_canvas,108,y+13,740,1,XUI_C_BUTTON);
             }
-            if(xbox->friends_count>xbox->friends_shown)
+            if(!xbox->presence_ok)
+                xui_text(&g_canvas,XUI_F_LABEL,108,590,XUI_C_DIM,"Presenca indisponivel; a privacidade da conta pode ocultar o status.",0,740);
+            else if(xbox->friends_count>xbox->friends_shown)
                 xui_text(&g_canvas,XUI_F_LABEL,108,590,XUI_C_DIM,"Lista resumida nesta tela; paginacao completa sera adicionada depois.",0,740);
         }
     } else if(g_hub_page==HUB_ACHIEVEMENTS) {
@@ -663,8 +672,10 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 }
                 break;
             case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
-                if(g_hub_page==HUB_MENU)g_menu_focus=(g_menu_focus+1)%8;
-                else if(g_hub_page==HUB_SEARCH) {
+                if(g_hub_page==HUB_MENU) {
+                    g_menu_focus=(g_menu_focus+1)%8;
+                    g_hub_dirty=1;
+                } else if(g_hub_page==HUB_SEARCH) {
                     if(g_search_focus){if(g_search_result+1<count)g_search_result++;}
                     else g_search_key=(g_search_key+1)%30;
                     g_hub_dirty=1;

@@ -1,5 +1,9 @@
 # ORBITA R36S Edition
 
+## Build 0.13 — Xbox Friends Presence
+
+- The Friends page now attempts to show online/away/offline and active game text using the Xbox Presence People group. Privacy-filtered data is shown as unavailable rather than inferred.
+
 ## Build 0.12 — Favorites and Recent Games
 
 - Added separate Favorites and Recently Played pages with cover cards, D-pad navigation, A to request launch and X to toggle favorites.

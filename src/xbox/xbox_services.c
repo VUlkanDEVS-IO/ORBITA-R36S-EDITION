@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #define XBS_BODY_LIMIT (1024u * 1024u)
 typedef struct { char *data; size_t size; size_t capacity; int failed; } xbs_buffer_t;
@@ -35,7 +36,8 @@ static size_t xbs_write(char *ptr,size_t size,size_t nmemb,void *userdata) {
     b->size+=n;b->data[b->size]=0;
     return n;
 }
-static int xbs_get(const char *url,const char *token,const char *uhs,char **body,long *status) {
+static int xbs_get_contract(const char *url,const char *token,const char *uhs,
+                              const char *contract,char **body,long *status) {
     *body=NULL;*status=0;
     CURL *curl=curl_easy_init();
     if(!curl)return -1;
@@ -43,10 +45,12 @@ static int xbs_get(const char *url,const char *token,const char *uhs,char **body
     char *authorization=(char*)malloc(auth_size);
     if(!authorization){curl_easy_cleanup(curl);return -1;}
     snprintf(authorization,auth_size,"Authorization: XBL3.0 x=%s;%s",uhs,token);
+    char contract_header[64];
+    snprintf(contract_header,sizeof(contract_header),"x-xbl-contract-version: %s",contract?contract:"2");
     struct curl_slist *headers=NULL;
     headers=curl_slist_append(headers,"Accept: application/json");
     headers=curl_slist_append(headers,"Content-Type: application/json");
-    headers=curl_slist_append(headers,"x-xbl-contract-version: 2");
+    headers=curl_slist_append(headers,contract_header);
     headers=curl_slist_append(headers,"Accept-Language: pt-BR,pt,en-US");
     headers=curl_slist_append(headers,authorization);
     xbs_buffer_t buffer={0};
@@ -77,6 +81,9 @@ static int xbs_get(const char *url,const char *token,const char *uhs,char **body
     }
     *body=buffer.data;
     return 0;
+}
+static int xbs_get(const char *url,const char *token,const char *uhs,char **body,long *status) {
+    return xbs_get_contract(url,token,uhs,"2",body,status);
 }
 static const char *xbs_string(cJSON *object,const char *key) {
     cJSON *v=cJSON_GetObjectItemCaseSensitive(object,key);
@@ -133,11 +140,56 @@ static int xbs_fetch_friends(const char *token,const char *uhs,xbs_status_t *out
     for(int i=0;i<count&&out->friends_shown<XBS_FRIEND_LIMIT;i++) {
         cJSON *profile=cJSON_GetArrayItem(users,i);
         xbs_friend_t *friend=&out->friends[out->friends_shown];
+        xbs_copy(friend->xuid,sizeof(friend->xuid),xbs_string(profile,"id"));
         xbs_copy(friend->gamertag,sizeof(friend->gamertag),xbs_setting(profile,"Gamertag"));
         xbs_copy(friend->display_name,sizeof(friend->display_name),xbs_setting(profile,"GameDisplayName"));
         xbs_copy(friend->gamerscore,sizeof(friend->gamerscore),xbs_setting(profile,"Gamerscore"));
         xbs_copy(friend->avatar_url,sizeof(friend->avatar_url),xbs_setting(profile,"GameDisplayPicRaw"));
         if(friend->gamertag[0]||friend->display_name[0])out->friends_shown++;
+    }
+    cJSON_Delete(root);
+    return 0;
+}
+static int xbs_fetch_presence(const char *token,const char *uhs,const char *xuid,xbs_status_t *out) {
+    char url[320];
+    snprintf(url,sizeof(url),"https://userpresence.xboxlive.com/users/xuid(%s)/groups/People?level=all",xuid);
+    char *body=NULL;long status=0;
+    if(xbs_get_contract(url,token,uhs,"3",&body,&status)!=0)return -1;
+    if(status<200||status>=300){free(body);return (int)status;}
+    cJSON *root=cJSON_Parse(body);free(body);
+    if(!cJSON_IsArray(root)){cJSON_Delete(root);return -1;}
+    const cJSON *record;
+    cJSON_ArrayForEach(record,root) {
+        const char *record_xuid=xbs_string((cJSON*)record,"xuid");
+        if(!record_xuid)continue;
+        for(int i=0;i<out->friends_shown;i++) {
+            xbs_friend_t *friend=&out->friends[i];
+            if(!friend->xuid[0]||strcmp(friend->xuid,record_xuid)!=0)continue;
+            xbs_copy(friend->presence_state,sizeof(friend->presence_state),
+                     xbs_string((cJSON*)record,"state"));
+            const cJSON *devices=cJSON_GetObjectItemCaseSensitive((cJSON*)record,"devices");
+            const cJSON *device;
+            cJSON_ArrayForEach(device,devices) {
+                const cJSON *titles=cJSON_GetObjectItemCaseSensitive((cJSON*)device,"titles");
+                const cJSON *title;
+                cJSON_ArrayForEach(title,titles) {
+                    const char *state=xbs_string((cJSON*)title,"state");
+                    if(state&&strcasecmp(state,"active")!=0)continue;
+                    xbs_copy(friend->current_game,sizeof(friend->current_game),
+                             xbs_string((cJSON*)title,"name"));
+                    const cJSON *activity=cJSON_GetObjectItemCaseSensitive((cJSON*)title,"activity");
+                    xbs_copy(friend->rich_presence,sizeof(friend->rich_presence),
+                             xbs_string((cJSON*)activity,"richPresence"));
+                    if(friend->current_game[0]||friend->rich_presence[0])break;
+                }
+                if(friend->current_game[0]||friend->rich_presence[0])break;
+            }
+            break;
+        }
+    }
+    for(int i=0;i<out->friends_shown;i++) {
+        if(!out->friends[i].presence_state[0])
+            xbs_copy(out->friends[i].presence_state,sizeof(out->friends[i].presence_state),"Indisponivel");
     }
     cJSON_Delete(root);
     return 0;
@@ -182,9 +234,14 @@ static void *xbs_worker(void *unused) {
     } else {
         int profile=xbs_fetch_profile(token,user_hash,&next);
         int friends=xbs_fetch_friends(token,user_hash,&next);
+        int presence=-1;
+        if(friends==0&&next.friends_shown>0)
+            presence=xbs_fetch_presence(token,user_hash,xuid,&next);
+        else if(friends==0)presence=0;
         int achievements=xbs_fetch_achievements(token,user_hash,xuid,&next);
         next.profile_ok=profile==0;
         next.friends_ok=friends==0;
+        next.presence_ok=presence==0;
         next.achievements_ok=achievements==0;
         if(next.state!=XBS_FAILED) {
             if(profile!=0 && friends!=0 && achievements!=0) {
