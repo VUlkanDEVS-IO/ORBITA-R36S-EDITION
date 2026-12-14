@@ -1,3 +1,4 @@
+#define _DEFAULT_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #include "orbita_xui.h"
 #include "original/xui.h"
@@ -282,7 +283,7 @@ int orbita_xui_init(SDL_Renderer *renderer) {
     SDL_SetTextureBlendMode(g_texture,SDL_BLENDMODE_NONE);
     memset(&g_home,0,sizeof(g_home));
     g_home.version="v0.10";
-    g_home.hint="START:Menu|FN:Guia|SELECT:Opcoes|B:Jogar|A:Voltar|X:Favorito|Y:Atualizar";
+    g_home.hint="START:Menu|FN:Guia|SELECT:Opcoes|B:Jogar|A:Voltar|X/Y:Sem funcao";
     g_home.cover=get_cover;g_home.hero=get_hero;
     g_home.row=0;g_home.col=0;g_home.nrows=0;
     g_home.net_kind=orbita_detect_net_kind();
@@ -428,7 +429,7 @@ static void hub_draw_search(void) {
     if(count==0)xui_text(&g_canvas,XUI_F_BODY,76,540,XUI_C_DIM,
                          "Nenhum jogo encontrado. Limpe a busca ou atualize o catalogo.",0,800);
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
-             g_search_focus?"Esq/Dir: selecionar  B: jogar  X: favorito  A: teclado":
+             g_search_focus?"Esq/Dir: selecionar  B: jogar  A: teclado":
                             "D-pad: escolher  B: digitar  Y: resultados  A: voltar",0,0);
 }
 static int hub_library_count(void) {
@@ -441,7 +442,7 @@ static void hub_draw_library(void) {
     int favorites=g_hub_page==HUB_FAVORITES;
     int count=hub_library_count();
     char subtitle[128];
-    snprintf(subtitle,sizeof(subtitle),"%d jogo(s) salvos neste aparelho. A abre, X alterna favorito.",count);
+    snprintf(subtitle,sizeof(subtitle),"%d jogo(s) salvos neste aparelho. B abre jogo; A volta. X/Y sem funcao.",count);
     hub_draw_header(favorites?"Favoritos":"Jogados recentemente",subtitle);
     if(count<=0) {
         xui_round_rect(&g_canvas,72,238,816,352,14,XUI_C_PANEL,245);
@@ -481,7 +482,7 @@ static void hub_draw_library(void) {
         xui_text(&g_canvas,XUI_F_LABEL,64,638,XUI_C_DIM,range,0,240);
     }
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
-             "Esq/Dir: escolher  Cima/Baixo: pagina  B: jogar  X: favorito  A: voltar",0,0);
+             "Esq/Dir: escolher  Cima/Baixo: pagina  B: jogar  A: voltar",0,0);
 }
 static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
     const char *title="",*subtitle="";
@@ -607,9 +608,9 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
         for(int i=0;i<6;i++)
             xui_text(&g_canvas,XUI_F_ROW,108,282+i*46,XUI_C_TEXT,rows[i],0,740);
         xui_text(&g_canvas,XUI_F_LABEL,108,556,XUI_C_ACCENT,
-                 "A ou Y: atualizar catalogo e capas",0,700);
+                 "Use B para aplicar; A para voltar",0,700);
         xui_text(&g_canvas,XUI_F_LABEL,108,588,XUI_C_DIM,
-                 "X: atualizar perfil, amigos e conquistas Xbox",0,740);
+                 "X e Y permanecem sem funcao",0,740);
     }
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
              "A: Voltar ao menu    Y: Atualizar dados desta area    START: Menu",0,0);
@@ -803,33 +804,8 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 }
                 break;
             case SDL_CONTROLLER_BUTTON_X:
-                if(g_hub_page==HUB_SEARCH && g_search_focus) {
-                    oc_game_t game;
-                    if(oc_search_get(g_search_query,g_search_result,&game))oc_toggle_favorite(game.product);
-                    g_hub_dirty=1;
-                } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT) {
-                    oc_game_t game;
-                    if(hub_library_get(g_library_index,&game)) {
-                        oc_toggle_favorite(game.product);
-                        if(g_hub_page==HUB_FAVORITES) {
-                            int remaining=oc_count_favorites();
-                            if(g_library_index>=remaining)g_library_index=remaining>0?remaining-1:0;
-                        }
-                    }
-                    g_hub_dirty=1;
-                } else if(g_hub_page==HUB_SETTINGS) {
-                    xbox_services_refresh_async();g_hub_dirty=1;
-                    show_notice("Atualizando dados da conta Xbox...");
-                }
-                break;
             case SDL_CONTROLLER_BUTTON_Y:
-                if(g_hub_page==HUB_SEARCH) {
-                    g_search_focus=!g_search_focus;g_hub_dirty=1;
-                } else if(g_hub_page==HUB_PROFILE||g_hub_page==HUB_FRIENDS||g_hub_page==HUB_ACHIEVEMENTS) {
-                    xbox_services_refresh_async();g_hub_dirty=1;
-                } else {
-                    oc_refresh_async();show_notice("Atualizando catalogo e capas...");g_hub_dirty=1;
-                }
+                /* X e Y ficam sem acao conforme o mapeamento solicitado. */
                 break;
             default:break;
         }
@@ -857,13 +833,9 @@ void orbita_xui_button(SDL_GameControllerButton button) {
             }
             break;
         }
-        case SDL_CONTROLLER_BUTTON_X: {
-            oc_game_t game;
-            if(current_game(&game)){oc_toggle_favorite(game.product);rebuild_rows();}
-            break;
-        }
+        case SDL_CONTROLLER_BUTTON_X:
         case SDL_CONTROLLER_BUTTON_Y:
-            oc_refresh_async();show_notice("Atualizando catálogo e artes...");
+            /* X e Y ficam sem acao conforme o mapeamento solicitado. */
             break;
         case SDL_CONTROLLER_BUTTON_A:
             /* A físico = voltar/sair da sessão; não é botão de jogar. */
@@ -891,10 +863,8 @@ void orbita_xui_key(SDL_Keycode key) {
         case SDLK_DOWN:orbita_xui_button(SDL_CONTROLLER_BUTTON_DPAD_DOWN);break;
         case SDLK_LEFT:orbita_xui_button(SDL_CONTROLLER_BUTTON_DPAD_LEFT);break;
         case SDLK_RIGHT:orbita_xui_button(SDL_CONTROLLER_BUTTON_DPAD_RIGHT);break;
-        case SDLK_RETURN:case SDLK_SPACE:orbita_xui_button(SDL_CONTROLLER_BUTTON_A);break;
-        case SDLK_x:orbita_xui_button(SDL_CONTROLLER_BUTTON_X);break;
-        case SDLK_y:orbita_xui_button(SDL_CONTROLLER_BUTTON_Y);break;
-        case SDLK_ESCAPE:orbita_xui_button(SDL_CONTROLLER_BUTTON_B);break;
+        case SDLK_RETURN:case SDLK_SPACE:orbita_xui_button(SDL_CONTROLLER_BUTTON_B);break;
+        case SDLK_ESCAPE:orbita_xui_button(SDL_CONTROLLER_BUTTON_A);break;
         case SDLK_BACKSPACE:if(g_hub_page==HUB_SEARCH)hub_search_backspace();break;
         default:break;
     }
