@@ -259,37 +259,42 @@ int xs_resolve_title(xs_creds_t *c, const char *product_id, char *title_id,
         set_err(e, HTTPS_EHTTP, "nao foi possivel validar o catalogo xCloud da conta");
         return XS_ERR;
     }
-    if (xs_title_find_standard_product(titles, count, product_id, &selected)) {
+    int has_standard = xs_title_find_standard_product(titles, count, product_id, &selected);
+    int check_f2p = !has_standard || (selected.flags & XA_F_ADSUP) != 0;
+    free(titles);
+
+    /* A title may advertise an F2P program and still have a paid entitlement.
+     * For those hybrid titles, check the F2P account grant before choosing the
+     * offering; an explicit grant selects xgpuwebf2p, otherwise paid/subscription
+     * access stays on xgpuweb. */
+    if (check_f2p && c->gssv_token) {
+        xa_endpoint_t ads_endpoint = {0};
+        rc = xa_streaming_login("xgpuwebf2p", c->gssv_token, &ads_endpoint, e);
+        if (rc == XA_OK) {
+            xa_title_t *ads = NULL;
+            int ads_count = 0;
+            rc = xa_fetch_titles(&ads_endpoint, &ads, &ads_count, e);
+            if (rc == XA_OK && xs_title_find_product(ads, ads_count, product_id, XA_F_ADGRANT, &selected)) {
+                xs_creds_adopt_endpoint(c, "xgpuwebf2p", &ads_endpoint);
+                snprintf(title_id, title_capacity, "%s", selected.id);
+                if (title_flags) *title_flags = selected.flags | XA_F_ADSUP | XA_F_ADPLAY;
+                if (use_f2p) *use_f2p = 1;
+                free(ads);
+                xa_endpoint_free(&ads_endpoint);
+                xc_log("[cat] productId %.23s -> titleId %.47s (xgpuwebf2p; explicit F2P grant)", product_id, title_id);
+                return XS_OK;
+            }
+            free(ads);
+        }
+        xa_endpoint_free(&ads_endpoint);
+    }
+
+    if (has_standard) {
         snprintf(title_id, title_capacity, "%s", selected.id);
         if (title_flags) *title_flags = selected.flags;
-        free(titles);
-        xc_log("[cat] productId %.23s -> titleId %.47s (xgpuweb)", product_id, title_id);
+        xc_log("[cat] productId %.23s -> titleId %.47s (xgpuweb; paid/subscription entitlement)", product_id, title_id);
         return XS_OK;
     }
-    free(titles);
-    if (!c->gssv_token) {
-        set_err(e, HTTPS_EHTTP, "credencial GSSV indisponivel para validar jogos F2P");
-        return XS_ERR;
-    }
-    xa_endpoint_t ads_endpoint = {0};
-    rc = xa_streaming_login("xgpuwebf2p", c->gssv_token, &ads_endpoint, e);
-    if (rc == XA_OK) {
-        xa_title_t *ads = NULL;
-        int ads_count = 0;
-        rc = xa_fetch_titles(&ads_endpoint, &ads, &ads_count, e);
-        if (rc == XA_OK && xs_title_find_product(ads, ads_count, product_id, XA_F_ADGRANT, &selected)) {
-            xs_creds_adopt_endpoint(c, "xgpuwebf2p", &ads_endpoint);
-            snprintf(title_id, title_capacity, "%s", selected.id);
-            if (title_flags) *title_flags = selected.flags | XA_F_ADSUP | XA_F_ADPLAY;
-            if (use_f2p) *use_f2p = 1;
-            free(ads);
-            xa_endpoint_free(&ads_endpoint);
-            xc_log("[cat] productId %.23s -> titleId %.47s (xgpuwebf2p)", product_id, title_id);
-            return XS_OK;
-        }
-        free(ads);
-    }
-    xa_endpoint_free(&ads_endpoint);
     set_err(e, HTTPS_EHTTP, "jogo sem acesso Cloud nesta conta (compra, Game Pass ou concessao F2P)");
     return XS_ERR;
 }
