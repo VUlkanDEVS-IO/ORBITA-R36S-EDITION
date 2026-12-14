@@ -46,11 +46,15 @@ int orbita_v4l2_h264_probe(orbita_v4l2_h264_info *out) {
         if (xioctl(fd, VIDIOC_QUERYCAP, &cap) < 0 || !is_decoder(&cap)) {
             close(fd); continue;
         }
-        unsigned out_h264 = has_format(fd, V4L2_BUF_TYPE_VIDEO_OUTPUT, V4L2_PIX_FMT_H264);
-        unsigned out_slice = has_format(fd, V4L2_BUF_TYPE_VIDEO_OUTPUT, V4L2_PIX_FMT_H264_SLICE);
-        unsigned cap_nv12 = has_format(fd, V4L2_BUF_TYPE_VIDEO_CAPTURE, V4L2_PIX_FMT_NV12);
+        unsigned out_h264 = has_format(fd, V4L2_BUF_TYPE_VIDEO_OUTPUT, V4L2_PIX_FMT_H264) ||
+                            has_format(fd, V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE, V4L2_PIX_FMT_H264);
+        unsigned out_slice = has_format(fd, V4L2_BUF_TYPE_VIDEO_OUTPUT, V4L2_PIX_FMT_H264_SLICE) ||
+                             has_format(fd, V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE, V4L2_PIX_FMT_H264_SLICE);
+        unsigned cap_nv12 = has_format(fd, V4L2_BUF_TYPE_VIDEO_CAPTURE, V4L2_PIX_FMT_NV12) ||
+                            has_format(fd, V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE, V4L2_PIX_FMT_NV12);
 #ifdef V4L2_PIX_FMT_NV12M
-        cap_nv12 |= has_format(fd, V4L2_BUF_TYPE_VIDEO_CAPTURE, V4L2_PIX_FMT_NV12M);
+        cap_nv12 |= has_format(fd, V4L2_BUF_TYPE_VIDEO_CAPTURE, V4L2_PIX_FMT_NV12M) ||
+                    has_format(fd, V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE, V4L2_PIX_FMT_NV12M);
 #endif
         if (!out_h264 && !out_slice) { close(fd); continue; }
 
@@ -67,11 +71,27 @@ int orbita_v4l2_h264_probe(orbita_v4l2_h264_info *out) {
             fmt.fmt.pix.height = 720;
             fmt.fmt.pix.pixelformat = V4L2_PIX_FMT_H264;
             fmt.fmt.pix.field = V4L2_FIELD_NONE;
-            if (xioctl(fd, VIDIOC_TRY_FMT, &fmt) == 0 &&
-                fmt.fmt.pix.pixelformat == V4L2_PIX_FMT_H264) {
-                out->mode = ORBITA_V4L2_H264_STATEFUL;
+            int tried = xioctl(fd, VIDIOC_TRY_FMT, &fmt) == 0 &&
+                        fmt.fmt.pix.pixelformat == V4L2_PIX_FMT_H264;
+            if (!tried) {
+                memset(&fmt, 0, sizeof(fmt));
+                fmt.type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
+                fmt.fmt.pix_mp.width = 1280;
+                fmt.fmt.pix_mp.height = 720;
+                fmt.fmt.pix_mp.pixelformat = V4L2_PIX_FMT_H264;
+                fmt.fmt.pix_mp.field = V4L2_FIELD_NONE;
+                tried = xioctl(fd, VIDIOC_TRY_FMT, &fmt) == 0 &&
+                        fmt.fmt.pix_mp.pixelformat == V4L2_PIX_FMT_H264;
+                if (tried) {
+                    out->width_max = fmt.fmt.pix_mp.width;
+                    out->height_max = fmt.fmt.pix_mp.height;
+                }
+            } else {
                 out->width_max = fmt.fmt.pix.width;
                 out->height_max = fmt.fmt.pix.height;
+            }
+            if (tried) {
+                out->mode = ORBITA_V4L2_H264_STATEFUL;
                 snprintf(out->detail, sizeof(out->detail),
                          "stateful H.264 + NV12 advertised; 720p TRY_FMT accepted");
             }
