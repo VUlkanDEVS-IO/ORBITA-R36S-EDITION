@@ -47,6 +47,7 @@ static SDL_Texture *g_texture;
 static SDL_Texture *g_video_texture;
 static int g_video_active;
 static void (*g_play_callback)(void *,const char *);
+static void hub_draw_game_badges(int x,int y,const oc_game_t *game);
 static void (*g_stop_callback)(void *);
 static void *g_stream_user;
 static uint32_t *g_pixels;
@@ -518,13 +519,13 @@ static void hub_draw_badge(int x,int y,int width,const char *label,uint32_t colo
 static void hub_draw_game_badges(int x,int y,const oc_game_t *game) {
     if(!game)return;
     int dx=x;
-    if(game->is_cloud) {hub_draw_badge(dx,y,30,"☁",ui_accent());dx+=34;}
-    else if(game->is_console) {hub_draw_badge(dx,y,88,"🎮 CONSOLE",XUI_C_BUTTON);dx+=92;}
+    if(game->is_cloud) {hub_draw_badge(dx,y,26,"☁",ui_accent());dx+=30;}
+    else if(game->is_console) {hub_draw_badge(dx,y,76,"🎮 CONSOLE",XUI_C_BUTTON);dx+=80;}
     xbs_cloud_game_t account;
     if(xbox_services_cloud_game_find(game->product,&account)) {
-        if(account.flags&XBS_GAME_OWNED) {hub_draw_badge(dx,y,82,"✓ COMPRADO",XUI_C_BUTTON);dx+=86;}
-        if(account.flags&XBS_GAME_GAMEPASS) {hub_draw_badge(dx,y,58,"GP",ui_accent());dx+=62;}
-        if(account.flags&XBS_GAME_F2P) {hub_draw_badge(dx,y,54,"FREE",XUI_C_BUTTON);dx+=58;}
+        if(account.flags&XBS_GAME_OWNED) {hub_draw_badge(dx,y,28,"✓",XUI_C_BUTTON);dx+=32;}
+        if(account.flags&XBS_GAME_GAMEPASS) {hub_draw_badge(dx,y,28,"GP",ui_accent());dx+=32;}
+        if(account.flags&XBS_GAME_F2P) {hub_draw_badge(dx,y,28,"$",XUI_C_BUTTON);dx+=32;}
     }
 }
 static void hub_draw_library(void) {
@@ -781,7 +782,7 @@ static void hub_draw_page(const msa_status_t *auth,const xbs_status_t *xbox) {
     if(g_hub_page==HUB_MENU)hub_draw_menu();
     else if(g_hub_page==HUB_SEARCH)hub_draw_search();
     else if(g_hub_page==HUB_STORE)hub_draw_store();
-    else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT||g_hub_page==HUB_MY_GAMES||g_hub_page==HUB_MY_GAMES)hub_draw_library();
+    else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT||g_hub_page==HUB_MY_GAMES)hub_draw_library();
     else hub_draw_info(auth,xbox);
 }
 
@@ -878,6 +879,18 @@ void orbita_xui_draw(unsigned now_ms) {
 }
 static void show_notice(const char *s) {
     snprintf(g_notice,sizeof(g_notice),"%s",s?s:"");
+}
+static void hub_play_game(const oc_game_t *game) {
+    if(!game)return;
+    if(!game->is_cloud) {
+        show_notice("Este titulo esta marcado como somente Console; nao pode iniciar no xCloud.");
+        g_hub_dirty=1;
+        return;
+    }
+    oc_touch_recent(game->product);
+    hub_set_page(HUB_HOME);
+    if(g_play_callback)g_play_callback(g_stream_user,game->product);
+    else show_notice("Inicializacao de Cloud Gaming indisponivel.");
 }
 void orbita_xui_stream_status(const char *message) {
     const char *next=message?message:"";
@@ -988,21 +1001,11 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                     if(!g_search_focus)hub_search_activate_key();
                     else {
                         oc_game_t game;
-                        if(oc_search_get(g_search_query,g_search_result,&game)) {
-                            oc_touch_recent(game.product);
-                            hub_set_page(HUB_HOME);
-                            if(g_play_callback)g_play_callback(g_stream_user,game.product);
-                            else show_notice("Inicializacao de Cloud Gaming indisponivel.");
-                        }
+                        if(oc_search_get(g_search_query,g_search_result,&game))hub_play_game(&game);
                     }
                 } else if(g_hub_page==HUB_STORE) {
                     oc_game_t game;
-                    if(store_get(g_store_index,&game)) {
-                        oc_touch_recent(game.product);
-                        hub_set_page(HUB_HOME);
-                        if(g_play_callback)g_play_callback(g_stream_user,game.product);
-                        else show_notice("Inicializacao de Cloud Gaming indisponivel.");
-                    }
+                    if(store_get(g_store_index,&game))hub_play_game(&game);
                 } else if(g_hub_page==HUB_SETTINGS) {
                     if(g_settings_focus==6) {
                         show_notice("Cor de destaque salva.");
@@ -1012,12 +1015,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                     g_hub_dirty=1;
                 } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT||g_hub_page==HUB_MY_GAMES) {
                     oc_game_t game;
-                    if(hub_library_get(g_library_index,&game)) {
-                        oc_touch_recent(game.product);
-                        hub_set_page(HUB_HOME);
-                        if(g_play_callback)g_play_callback(g_stream_user,game.product);
-                        else show_notice("Inicializacao de Cloud Gaming indisponivel.");
-                    }
+                    if(hub_library_get(g_library_index,&game))hub_play_game(&game);
                 }
                 break;
             case SDL_CONTROLLER_BUTTON_X:
@@ -1064,9 +1062,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
         case SDL_CONTROLLER_BUTTON_B: {
             oc_game_t game;
             if(current_game(&game)) {
-                oc_touch_recent(game.product);
-                if(g_play_callback)g_play_callback(g_stream_user,game.product);
-                else show_notice("Inicialização de Cloud Gaming indisponível.");
+                hub_play_game(&game);
                 rebuild_rows();
             }
             break;
