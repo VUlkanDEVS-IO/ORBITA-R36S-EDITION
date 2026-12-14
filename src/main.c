@@ -167,6 +167,13 @@ static void close_controller(SDL_JoystickID instance_id) {
         }
     }
 }
+static SDL_GameControllerButton map_r36s_menu_button(SDL_GameControllerButton button) {
+    /* R36S face-button layout: physical B confirms, physical A goes back.
+       Keep sync_cloud_gamepad() unchanged so Xbox receives the correct buttons. */
+    if(button==SDL_CONTROLLER_BUTTON_A)return SDL_CONTROLLER_BUTTON_B;
+    if(button==SDL_CONTROLLER_BUTTON_B)return SDL_CONTROLLER_BUTTON_A;
+    return button;
+}
 static void handle_event(const SDL_Event *e,int *running) {
     if (!e || !running) return;
     switch(e->type) {
@@ -194,7 +201,7 @@ static void handle_event(const SDL_Event *e,int *running) {
                     orbita_log("INPUT","Guide/Nexus forwarded to Xbox Cloud");
                 sync_cloud_gamepad();
             } else {
-                orbita_xui_button((SDL_GameControllerButton)e->cbutton.button);
+                orbita_xui_button(map_r36s_menu_button((SDL_GameControllerButton)e->cbutton.button));
                 sync_cloud_gamepad();
             }
             break;
