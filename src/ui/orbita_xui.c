@@ -253,7 +253,7 @@ static void auth_screen(const msa_status_t *a) {
         g_status.title=a->state==MSA_CANCELLED?"Login cancelado":"Não foi possível entrar";
         g_status.text=a->error[0]?a->error:"Verifique a internet e tente novamente.";
         g_status.detail=a->message;
-        g_status.hint="A:Tentar novamente";
+        g_status.hint="B:Tentar novamente";
     } else {
         g_status.kind=XUI_ST_LOADING;
         g_status.title="Conectando à Microsoft";
@@ -378,7 +378,7 @@ static void hub_draw_menu(void) {
         xui_text(&g_canvas,XUI_F_ROW,112,y+30,fg,g_menu_labels[i],0,660);
         xui_text(&g_canvas,XUI_F_LABEL,820,y+30,i==g_menu_focus?XUI_C_BG:XUI_C_DIM,">",0,20);
     }
-    xui_text(&g_canvas,XUI_F_LABEL,64,680,XUI_C_DIM,"A: Abrir    B: Voltar    Start: Inicio",0,0);
+    xui_text(&g_canvas,XUI_F_LABEL,64,680,XUI_C_DIM,"B: Abrir    A: Voltar    START: Menu",0,0);
 }
 static const char *hub_key_label(int k) {
     static const char *const special[]={"ESPACO","APAGAR","LIMPAR","BUSCAR"};
@@ -403,7 +403,7 @@ static void hub_draw_search(void) {
         xui_text_center(&g_canvas,XUI_F_LABEL,x,73,y+27,fg,hub_key_label(k),0);
     }
     xui_text(&g_canvas,XUI_F_LABEL,76,458,XUI_C_DIM,
-             g_search_focus?"Resultados selecionados":"Y: mostrar resultados  |  A: inserir tecla",0,820);
+             g_search_focus?"Resultados selecionados":"Y: mostrar resultados  |  B: inserir tecla",0,820);
     int count=oc_search_count(g_search_query);
     int first=(g_search_result/4)*4;
     for(int slot=0;slot<4;slot++) {
@@ -428,8 +428,8 @@ static void hub_draw_search(void) {
     if(count==0)xui_text(&g_canvas,XUI_F_BODY,76,540,XUI_C_DIM,
                          "Nenhum jogo encontrado. Limpe a busca ou atualize o catalogo.",0,800);
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
-             g_search_focus?"Esq/Dir: selecionar  A: jogar  X: favorito  B: teclado":
-                            "D-pad: escolher  A: digitar  Y: resultados  B: menu",0,0);
+             g_search_focus?"Esq/Dir: selecionar  B: jogar  X: favorito  A: teclado":
+                            "D-pad: escolher  B: digitar  Y: resultados  A: voltar",0,0);
 }
 static int hub_library_count(void) {
     return g_hub_page==HUB_FAVORITES?oc_count_favorites():oc_count_recent();
@@ -612,7 +612,7 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
                  "X: atualizar perfil, amigos e conquistas Xbox",0,740);
     }
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
-             "B: Voltar ao menu    Y: Atualizar dados desta area    Start: Inicio",0,0);
+             "A: Voltar ao menu    Y: Atualizar dados desta area    START: Menu",0,0);
 }
 static void hub_draw_page(const msa_status_t *auth,const xbs_status_t *xbox) {
     if(g_hub_page==HUB_MENU)hub_draw_menu();
