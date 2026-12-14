@@ -334,7 +334,7 @@ void orbita_xui_shutdown(void) {
 enum {
     HUB_HOME=0, HUB_MENU, HUB_SEARCH, HUB_STORE,
     HUB_PROFILE, HUB_FRIENDS, HUB_ACHIEVEMENTS, HUB_SETTINGS,
-    HUB_FAVORITES, HUB_RECENT
+    HUB_FAVORITES, HUB_RECENT, HUB_MY_GAMES
 };
 static int g_hub_page=HUB_HOME;
 static int g_hub_dirty=1;
@@ -375,16 +375,16 @@ static uint32_t g_search_scaled[84*126];
 static const char *const g_menu_labels[]={
     "Pesquisar jogos","Catalogo Cloud","Perfil Microsoft",
     "Amigos Xbox","XP e conquistas","Personalizacao",
-    "Favoritos","Recentes"
+    "Favoritos","Recentes","Meus Jogos"
 };
 static void hub_set_page(int page) {
-    if(page< HUB_HOME || page>HUB_RECENT)page=HUB_HOME;
+    if(page< HUB_HOME || page>HUB_MY_GAMES)page=HUB_HOME;
     if(g_hub_page==HUB_SEARCH && page!=HUB_SEARCH)SDL_StopTextInput();
     if(g_hub_page!=HUB_SEARCH && page==HUB_SEARCH)SDL_StartTextInput();
     g_hub_page=page;
     g_bottom_nav_active=0;
     if(page!=HUB_MENU)hub_nav_focus_for_page(page);
-    if(page==HUB_FAVORITES||page==HUB_RECENT)g_library_index=0;
+    if(page==HUB_FAVORITES||page==HUB_RECENT||page==HUB_MY_GAMES)g_library_index=0;
     if(page==HUB_STORE){g_store_category=0;g_store_index=0;}
     if(page==HUB_SETTINGS)g_settings_focus=6;
     g_hub_dirty=1;
@@ -430,8 +430,8 @@ static void hub_draw_header(const char *title,const char *subtitle) {
 }
 static void hub_draw_menu(void) {
     hub_draw_header("Painel principal","Biblioteca, conta Xbox e catalogo Cloud.");
-    for(int i=0;i<8;i++) {
-        int y=216+i*56;
+    for(int i=0;i<9;i++) {
+        int y=216+i*50;
         uint32_t bg=i==g_menu_focus?ui_accent():XUI_C_PANEL;
         uint32_t fg=i==g_menu_focus?XUI_C_BG:XUI_C_TEXT;
         xui_round_rect(&g_canvas,84,y,792,46,9,bg,245);
@@ -480,6 +480,7 @@ static void hub_draw_search(void) {
             xui_round_rect(&g_canvas,x+48,482,84,126,5,XUI_C_PH,255);
             xui_text_center(&g_canvas,XUI_F_LABEL,x+48,84,550,XUI_C_DIM,"CAPA",0);
         }
+        hub_draw_game_badges(x+8,478,&game);
         if(g_search_focus&&idx==g_search_result)
             xui_round_frame(&g_canvas,x+43,477,94,135,8,3,ui_accent());
         xui_text_wrap(&g_canvas,XUI_F_LABEL,x+8,628,164,20,1,1,
@@ -492,24 +493,58 @@ static void hub_draw_search(void) {
                             "D-pad: escolher  B: digitar  Y: resultados  A: voltar",0,0);
 }
 static int hub_library_count(void) {
-    return g_hub_page==HUB_FAVORITES?oc_count_favorites():oc_count_recent();
+    if(g_hub_page==HUB_FAVORITES)return oc_count_favorites();
+    if(g_hub_page==HUB_RECENT)return oc_count_recent();
+    return xbox_services_cloud_game_count();
 }
 static int hub_library_get(int index,oc_game_t *game) {
-    return g_hub_page==HUB_FAVORITES?oc_get_favorite(index,game):oc_get_recent(index,game);
+    if(g_hub_page==HUB_FAVORITES)return oc_get_favorite(index,game);
+    if(g_hub_page==HUB_RECENT)return oc_get_recent(index,game);
+    if(g_hub_page==HUB_MY_GAMES) {
+        xbs_cloud_game_t cloud;
+        if(!xbox_services_cloud_game_get(index,&cloud))return 0;
+        memset(game,0,sizeof(*game));
+        snprintf(game->product,sizeof(game->product),"%s",cloud.product);
+        snprintf(game->name,sizeof(game->name),"%s",cloud.name);
+        game->is_cloud=1;
+        return 1;
+    }
+    return 0;
+}
+static void hub_draw_badge(int x,int y,int width,const char *label,uint32_t color) {
+    xui_round_rect(&g_canvas,x,y,width,22,6,color,245);
+    xui_text_center(&g_canvas,XUI_F_LABEL,x,width,y+15,XUI_C_BG,label,0);
+}
+static void hub_draw_game_badges(int x,int y,const oc_game_t *game) {
+    if(!game)return;
+    int dx=x;
+    if(game->is_cloud) {hub_draw_badge(dx,y,30,"☁",ui_accent());dx+=34;}
+    else if(game->is_console) {hub_draw_badge(dx,y,88,"🎮 CONSOLE",XUI_C_BUTTON);dx+=92;}
+    xbs_cloud_game_t account;
+    if(xbox_services_cloud_game_find(game->product,&account)) {
+        if(account.flags&XBS_GAME_OWNED) {hub_draw_badge(dx,y,82,"✓ COMPRADO",XUI_C_BUTTON);dx+=86;}
+        if(account.flags&XBS_GAME_GAMEPASS) {hub_draw_badge(dx,y,58,"GP",ui_accent());dx+=62;}
+        if(account.flags&XBS_GAME_F2P) {hub_draw_badge(dx,y,54,"FREE",XUI_C_BUTTON);dx+=58;}
+    }
 }
 static void hub_draw_library(void) {
     int favorites=g_hub_page==HUB_FAVORITES;
+    int my_games=g_hub_page==HUB_MY_GAMES;
     int count=hub_library_count();
-    char subtitle[128];
-    snprintf(subtitle,sizeof(subtitle),"%d jogo(s) salvos neste aparelho. B abre jogo; A volta. X/Y sem funcao.",count);
-    hub_draw_header(favorites?"Favoritos":"Jogados recentemente",subtitle);
+    xbs_status_t xbox; xbox_services_get_status(&xbox);
+    char subtitle[160];
+    if(my_games)snprintf(subtitle,sizeof(subtitle),"%d jogo(s) liberados na sua conta Xbox para jogar na nuvem.",count);
+    else snprintf(subtitle,sizeof(subtitle),"%d jogo(s) salvos neste aparelho. B abre jogo; A volta.",count);
+    hub_draw_header(my_games?"Meus Jogos":favorites?"Favoritos":"Jogados recentemente",subtitle);
     if(count<=0) {
         xui_round_rect(&g_canvas,72,238,816,352,14,XUI_C_PANEL,245);
-        xui_text(&g_canvas,XUI_F_H2,112,318,XUI_C_TEXT,
-                 favorites?"Sua lista de favoritos esta vazia":"Ainda nao ha jogos recentes",0,720);
-        xui_text_wrap(&g_canvas,XUI_F_BODY,112,378,720,26,3,0,XUI_C_DIM,
-                 favorites?"Na pesquisa de jogos, selecione um titulo e pressione X para adiciona-lo aos favoritos.":
-                           "Abra Fortnite ou Stumble Guys, ou selecione um titulo no catalogo para iniciar.");
+        const char *heading=my_games?(xbox.state==XBS_LOADING?"Sincronizando sua biblioteca Cloud...":xbox.cloud_library_ok?"Nenhum jogo Cloud liberado na conta":"Biblioteca Xbox indisponivel"):
+            favorites?"Sua lista de favoritos esta vazia":"Ainda nao ha jogos recentes";
+        xui_text(&g_canvas,XUI_F_H2,112,318,XUI_C_TEXT,heading,0,720);
+        const char *detail=my_games?(xbox.cloud_library_ok?"Os titulos sao conferidos pela Microsoft. Jogos somente de console nao aparecem aqui.":"Verifique o login Xbox e atualize os servicos da conta para carregar compras, Game Pass e jogos F2P."):
+            favorites?"Na pesquisa de jogos, selecione um titulo e pressione X para adiciona-lo aos favoritos.":
+                      "Selecione um titulo no catalogo Cloud para iniciar.";
+        xui_text_wrap(&g_canvas,XUI_F_BODY,112,378,720,26,3,0,XUI_C_DIM,detail);
     } else {
         if(g_library_index>=count)g_library_index=count-1;
         if(g_library_index<0)g_library_index=0;
@@ -528,12 +563,14 @@ static void hub_draw_library(void) {
                 xui_round_rect(&g_canvas,x+56,258,84,126,6,XUI_C_PH,255);
                 xui_text_center(&g_canvas,XUI_F_LABEL,x+56,84,326,XUI_C_DIM,"CAPA",0);
             }
+            hub_draw_game_badges(x+8,244,&game);
             if(index==g_library_index)xui_round_frame(&g_canvas,x+45,250,106,142,10,3,ui_accent());
             xui_text_wrap(&g_canvas,XUI_F_BODY,x+12,414,172,24,3,0,XUI_C_TEXT,game.name);
-            xui_text(&g_canvas,XUI_F_LABEL,x+12,548,ui_accent(),
-                     favorites?"FAVORITO":"RECENTE",0,160);
-            if(game.favorite)
-                xui_text(&g_canvas,XUI_F_LABEL,x+12,574,XUI_C_DIM,"SALVO",0,160);
+            if(my_games)xui_text(&g_canvas,XUI_F_LABEL,x+12,548,ui_accent(),"DISPONIVEL NA NUVEM",0,170);
+            else {
+                xui_text(&g_canvas,XUI_F_LABEL,x+12,548,ui_accent(),favorites?"FAVORITO":"RECENTE",0,160);
+                if(game.favorite)xui_text(&g_canvas,XUI_F_LABEL,x+12,574,XUI_C_DIM,"SALVO",0,160);
+            }
         }
         char range[80];
         int first_shown=first+1,last_shown=first+4<count?first+4:count;
@@ -725,6 +762,7 @@ static void hub_draw_store(void) {
             }
             if(index==g_store_index)xui_round_frame(&g_canvas,x+46,282,104,142,8,3,ui_accent());
             xui_text_wrap(&g_canvas,XUI_F_BODY,x+10,446,176,22,2,0,XUI_C_TEXT,game.name);
+            hub_draw_game_badges(x+8,278,&game);
             xui_round_rect(&g_canvas,x+10,500,68,22,6,ui_accent(),235);
             xui_text_center(&g_canvas,XUI_F_LABEL,x+10,68,516,XUI_C_BG,"CLOUD",0);
             xui_round_rect(&g_canvas,x+84,500,102,22,6,XUI_C_BUTTON,255);
@@ -743,7 +781,7 @@ static void hub_draw_page(const msa_status_t *auth,const xbs_status_t *xbox) {
     if(g_hub_page==HUB_MENU)hub_draw_menu();
     else if(g_hub_page==HUB_SEARCH)hub_draw_search();
     else if(g_hub_page==HUB_STORE)hub_draw_store();
-    else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT)hub_draw_library();
+    else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT||g_hub_page==HUB_MY_GAMES||g_hub_page==HUB_MY_GAMES)hub_draw_library();
     else hub_draw_info(auth,xbox);
 }
 
@@ -882,7 +920,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 else hub_set_page(HUB_MENU);
                 break;
             case SDL_CONTROLLER_BUTTON_DPAD_UP:
-                if(g_hub_page==HUB_MENU)g_menu_focus=(g_menu_focus+7)%8;
+                if(g_hub_page==HUB_MENU)g_menu_focus=(g_menu_focus+8)%9;
                 else if(g_hub_page==HUB_SEARCH) {
                     if(g_search_focus)g_search_focus=0;
                     else g_search_key=(g_search_key+20)%30;
@@ -890,18 +928,18 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                     g_store_category=0;g_store_index=0;
                 } else if(g_hub_page==HUB_SETTINGS) {
                     if(g_settings_focus>0)g_settings_focus--;
-                } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT) {
+                } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT||g_hub_page==HUB_MY_GAMES) {
                     if(g_library_index>=4)g_library_index-=4;
                 }
                 g_hub_dirty=1;break;
             case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
-                if(g_hub_page==HUB_MENU)g_menu_focus=(g_menu_focus+1)%8;
+                if(g_hub_page==HUB_MENU)g_menu_focus=(g_menu_focus+1)%9;
                 else if(g_hub_page==HUB_SEARCH && !g_search_focus)g_search_key=(g_search_key+10)%30;
                 else if(g_hub_page==HUB_STORE) {
                     g_store_category=1;g_store_index=0;
                 } else if(g_hub_page==HUB_SETTINGS) {
                     if(g_settings_focus<6)g_settings_focus++;
-                } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT) {
+                } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT||g_hub_page==HUB_MY_GAMES) {
                     int count=hub_library_count();
                     if(g_library_index+4<count)g_library_index+=4;
                 }
@@ -916,7 +954,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                     g_hub_dirty=1;
                 } else if(g_hub_page==HUB_SETTINGS && g_settings_focus==6) {
                     ui_theme_step(-1);
-                } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT) {
+                } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT||g_hub_page==HUB_MY_GAMES) {
                     if(g_library_index>0)g_library_index--;
                     g_hub_dirty=1;
                 }
@@ -934,7 +972,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                     g_hub_dirty=1;
                 } else if(g_hub_page==HUB_SETTINGS && g_settings_focus==6) {
                     ui_theme_step(1);
-                } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT) {
+                } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT||g_hub_page==HUB_MY_GAMES) {
                     if(g_library_index+1<hub_library_count())g_library_index++;
                     g_hub_dirty=1;
                 }
@@ -942,7 +980,9 @@ void orbita_xui_button(SDL_GameControllerButton button) {
             case SDL_CONTROLLER_BUTTON_B:
                 if(g_hub_page==HUB_MENU) {
                     if(g_menu_focus<6)hub_set_page(HUB_SEARCH+g_menu_focus);
-                    else hub_set_page(HUB_FAVORITES+(g_menu_focus-6));
+                    else if(g_menu_focus==6)hub_set_page(HUB_FAVORITES);
+                    else if(g_menu_focus==7)hub_set_page(HUB_RECENT);
+                    else hub_set_page(HUB_MY_GAMES);
                 }
                 else if(g_hub_page==HUB_SEARCH) {
                     if(!g_search_focus)hub_search_activate_key();
@@ -970,7 +1010,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                         oc_refresh_async();show_notice("Atualizando catalogo e capas...");
                     }
                     g_hub_dirty=1;
-                } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT) {
+                } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT||g_hub_page==HUB_MY_GAMES) {
                     oc_game_t game;
                     if(hub_library_get(g_library_index,&game)) {
                         oc_touch_recent(game.product);
