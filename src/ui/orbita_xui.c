@@ -343,7 +343,7 @@ static void rebuild_rows(void) {
             g_items[row][i].game=i;
             g_row_count[row]++;
         }
-        g_rows[row].title=titles[row];
+        g_rows[row].title=ui_tr(titles[row]);
         g_rows[row].items=g_items[row];
         g_rows[row].n=g_row_count[row];
     }
@@ -371,24 +371,24 @@ static void auth_screen(const msa_status_t *a) {
     g_status.qr_payload=NULL;
     if(a->state==MSA_WAITING) {
         g_status.kind=XUI_ST_LOGIN;
-        g_status.title="Entre na sua conta Microsoft";
-        g_status.text="Escaneie o QR ou use o celular/computador para entrar.";
+        g_status.title=g_language_index?"Sign in to your Microsoft account":"Entre na sua conta Microsoft";
+        g_status.text=g_language_index?"Scan the QR code or use your phone/computer to sign in.":"Escaneie o QR ou use o celular/computador para entrar.";
         g_status.url=a->verification_uri;
         g_status.qr_payload=a->verification_uri;
         g_status.code=a->user_code;
         g_status.detail=a->message[0]?a->message:"O código expira automaticamente.";
-        g_status.hint="Y:Cancelar";
+        g_status.hint=g_language_index?"Y:Cancel":"Y:Cancelar";
     } else if(a->state==MSA_FAILED || a->state==MSA_CANCELLED) {
         g_status.kind=XUI_ST_ERROR;
-        g_status.title=a->state==MSA_CANCELLED?"Login cancelado":"Não foi possível entrar";
-        g_status.text=a->error[0]?a->error:"Verifique a internet e tente novamente.";
+        g_status.title=g_language_index?(a->state==MSA_CANCELLED?"Sign-in cancelled":"Could not sign in"):(a->state==MSA_CANCELLED?"Login cancelado":"Não foi possível entrar");
+        g_status.text=a->error[0]?a->error:(g_language_index?"Check your internet connection and try again.":"Verifique a internet e tente novamente.");
         g_status.detail=a->message;
-        g_status.hint="B:Tentar novamente";
+        g_status.hint=g_language_index?"B:Try again":"B:Tentar novamente";
     } else {
         g_status.kind=XUI_ST_LOADING;
-        g_status.title="Conectando à Microsoft";
-        g_status.text="Preparando a autenticação segura da sua conta.";
-        g_status.detail=a->message[0]?a->message:"Aguarde a geração do código de acesso.";
+        g_status.title=g_language_index?"Connecting to Microsoft":"Conectando à Microsoft";
+        g_status.text=g_language_index?"Preparing secure account authentication.":"Preparando a autenticação segura da sua conta.";
+        g_status.detail=a->message[0]?a->message:(g_language_index?"Waiting for the sign-in code.":"Aguarde a geração do código de acesso.");
         g_status.hint="Y:Cancelar";
     }
 }
@@ -413,7 +413,7 @@ int orbita_xui_init(SDL_Renderer *renderer) {
     g_home.version="v2.0 DEV";
     /* XUI accepts only short A/B/X/Y/Start hints and overlaps long legacy
        labels. Keep the home hint compact; the real navigation is in the hub. */
-    g_home.hint="A:Detalhes|B:Voltar";
+    g_home.hint=g_language_index?"A:Details|B:Back":"A:Detalhes|B:Voltar";
     unsigned char saved_theme=0;
     if(xc_store_load("ui/theme.dat",&saved_theme,sizeof(saved_theme))==1 && saved_theme<4)
         g_theme_index=saved_theme;
