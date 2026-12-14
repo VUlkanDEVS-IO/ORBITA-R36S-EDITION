@@ -1,5 +1,6 @@
 #ifndef ORBITA_XBOX_SERVICES_H
 #define ORBITA_XBOX_SERVICES_H
+#include <stddef.h>
 #define XBS_FRIEND_LIMIT 8
 #define XBS_ACHIEVEMENT_LIMIT 8
 typedef enum { XBS_IDLE=0, XBS_LOADING, XBS_READY, XBS_FAILED } xbs_state_t;

@@ -1,5 +1,9 @@
 # ORBITA R36S Edition
 
+## Build 0.14.1 — Xbox Profile Avatars
+
+- Build 0.14.1 adds the missing standard size header include required by the new avatar reader API after CI identified the compile error.
+
 ## Build 0.14 — Xbox Profile Avatars
 
 - Profile and People avatar URLs are downloaded over verified HTTPS and cached under ORBITA account data.
