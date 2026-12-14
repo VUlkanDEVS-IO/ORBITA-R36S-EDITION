@@ -208,7 +208,7 @@ int main(int argc,char **argv) {
     if (https_init(&https_error) != HTTPS_OK)
         orbita_log("FATAL","libcurl initialization failed: %s", https_error.msg);
     SDL_LogSetAllPriority(SDL_LOG_PRIORITY_INFO);
-    orbita_log("BOOT","ORBITA R36S 1.0.0-rc2 - Cloud catalog and controller");
+    orbita_log("BOOT","ORBITA R36S 1.0.0-rc3 - Cloud catalog and controller");
 
     orbita_r36s_hw_info hw;
     orbita_r36s_hw_probe(&hw);
@@ -230,11 +230,11 @@ int main(int argc,char **argv) {
     SDL_GameControllerEventState(SDL_ENABLE);
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"1");
 
-    SDL_Window *window=SDL_CreateWindow("ORBITA R36S - 1.0.0 RC2",
+    SDL_Window *window=SDL_CreateWindow("ORBITA R36S - 1.0.0 RC3",
         SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,640,480,SDL_WINDOW_FULLSCREEN);
     if (!window) {
         orbita_log("WARN","fullscreen window failed: %s",SDL_GetError());
-        window=SDL_CreateWindow("ORBITA R36S - 1.0.0 RC2",
+        window=SDL_CreateWindow("ORBITA R36S - 1.0.0 RC3",
             SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,640,480,0);
     }
     if (!window) {
@@ -296,6 +296,7 @@ int main(int argc,char **argv) {
     if(msa_auth_start()!=0)
         orbita_log("AUTH","could not start Microsoft sign-in worker");
 
+    Uint32 perf_last_log=0;
     int running=1;
     while(running) {
         SDL_Event event;
@@ -313,7 +314,21 @@ int main(int argc,char **argv) {
         if(video_decoder && orbita_h264_decoder_copy_latest(video_decoder,
             video_y,sizeof(video_y),video_u,sizeof(video_u),video_v,sizeof(video_v),&video_sequence)>0)
             orbita_xui_video_frame(video_y,video_u,video_v);
-        orbita_xui_draw(SDL_GetTicks());
+        Uint32 now=SDL_GetTicks();
+        if(video_decoder && (Uint32)(now-perf_last_log)>=10000u) {
+            orbita_h264_status vs;
+            orbita_h264_decoder_get_status(video_decoder,&vs);
+            orbita_stream_status ss;
+            memset(&ss,0,sizeof(ss));
+            if(cloud_stream)orbita_cloud_stream_get_status(cloud_stream,&ss);
+            orbita_log("PERF","stream_phase=%d webrtc=%d decoder_hw=%d frames_in=%llu frames_out=%llu dropped=%llu",
+                       (int)ss.phase,(int)ss.webrtc,vs.hardware,
+                       (unsigned long long)vs.frames_in,
+                       (unsigned long long)vs.frames_out,
+                       (unsigned long long)vs.frames_dropped);
+            perf_last_log=now;
+        }
+        orbita_xui_draw(now);
     }
 
     orbita_log("SHUTDOWN","begin clean shutdown");
