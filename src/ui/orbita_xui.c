@@ -829,7 +829,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
         return;
     }
     if(button==SDL_CONTROLLER_BUTTON_START) {hub_set_page(HUB_MENU);return;}
-    if(button==SDL_CONTROLLER_BUTTON_AACK) {hub_set_page(HUB_SEARCH);return;}
+    if(button==SDL_CONTROLLER_BUTTON_BACK) {hub_set_page(HUB_SEARCH);return;}
     int changed=0;
     switch(button) {
         case SDL_CONTROLLER_BUTTON_DPAD_UP:
