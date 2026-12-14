@@ -125,19 +125,19 @@ static const ui_translation_t ui_translations[] = {
  {"Sinopse, arte oficial e capturas do jogo.","Synopsis, official artwork and game screenshots."},
  {"ARTE OFICIAL","OFFICIAL ARTWORK"},{"Imagens do jogo ainda indisponíveis","Game images are not available yet"},
  {"SINOPSE","SYNOPSIS"},{"A Microsoft não forneceu uma sinopse para este título no catálogo regional.","Microsoft did not provide a synopsis for this title in the regional catalog."},
- {"B: jogar agora   A: voltar   L/R: trocar imagens","A: Play now   B: Back   L/R: Change images"},
- {"B: obter na Store   A: voltar   L/R: trocar imagens","A: Get from Store   B: Back   L/R: Change images"},
- {"B: jogar/obter   A: voltar   L/R: trocar imagens","A: Play/Get   B: Back   L/R: Change images"},
- {"B: perfil   A: voltar   X: atualizar","A: Profile   B: Back   X: Refresh"},
- {"B: salvar   A: voltar   Direcional: ajustar","A: Save   B: Back   D-pad: Adjust"},
- {"B: atualizar catalogo   A: voltar   Direcional: navegar","A: Refresh catalog   B: Back   D-pad: Navigate"},
+ {"B: jogar agora   A: voltar   L/R: trocar imagens","B: Play now   A: Back   L/R: Change images"},
+ {"B: obter na Store   A: voltar   L/R: trocar imagens","B: Get from Store   A: Back   L/R: Change images"},
+ {"B: jogar/obter   A: voltar   L/R: trocar imagens","B: Play/Get   A: Back   L/R: Change images"},
+ {"B: perfil   A: voltar   X: atualizar","B: Profile   A: Back   X: Refresh"},
+ {"B: salvar   A: voltar   Direcional: ajustar","B: Save   A: Back   D-pad: Adjust"},
+ {"B: atualizar catalogo   A: voltar   Direcional: navegar","B: Refresh catalog   A: Back   D-pad: Navigate"},
  {"A: voltar   |   START: menu","B: Back   |   START: Menu"},
  {"A: voltar aos detalhes do jogo","B: Back to game details"},
  {"B: abrir ficha do catalogo","A: Open catalog page"},
  {"Ficha ainda nao retornada pelo catalogo local.","The local catalog has not returned this game yet."},
  {"Nenhum jogo nesta secao","No games in this section"},
  {"Atualizando catalogo...","Refreshing catalog..."},
- {"B: tentar novamente   A: detalhes","A: Retry   B: Details"},
+ {"B: tentar novamente   A: detalhes","B: Retry   A: Details"},
  {"A sessão será exibida aqui quando o vídeo chegar.","The session will appear here when video arrives."},
  {"A: voltar   |   START: menu","B: Back   |   START: Menu"},
  {"Idioma / Language","Language"},{"Sons de navegacao","Menu sounds"},{"LIGADOS","ON"},{"DESLIGADOS","OFF"},
@@ -155,11 +155,11 @@ static const ui_translation_t ui_translations[] = {
  {"XP e conquistas","XP & achievements"},{"Personalizacao","Personalization"},{"Favoritos","Favorites"},{"Recentes","Recent"},
  {"Meus Jogos","My Games"},{"Catálogo Xbox","Xbox catalog"},{"Novidades","What's New"},{"Rewards","Rewards"},{"Suporte","Support"},
  {"Painel principal","Dashboard"},{"Biblioteca, conta Xbox e catalogo Cloud.","Library, Xbox account and Cloud catalog."},
- {"B: Abrir   A: Voltar   Direcional: navegar","A: Open   B: Back   D-pad: Navigate"},
+ {"B: Abrir   A: Voltar   Direcional: navegar","B: Open   A: Back   D-pad: Navigate"},
  {"ESPACO","SPACE"},{"APAGAR","DELETE"},{"LIMPAR","CLEAR"},{"BUSCAR","SEARCH"},
  {"Digite o nome do jogo...","Enter a game name..."},{"Resultados selecionados","Selected results"},
  {"Nenhum jogo encontrado. Limpe a busca ou atualize o catalogo.","No games found. Clear the search or refresh the catalog."},
- {"Esq/Dir: selecionar  B: detalhes  A: menu","Left/Right: Select  A: Details  B: Menu"},
+ {"Esq/Dir: selecionar  B: detalhes  A: menu","Left/Right: Select  B: Details  A: Menu"},
  {"Direcional: escolher  B: digitar  Y: resultados","D-pad: Choose  B: Type  Y: Results"},
  {"Dados reais da conta Xbox autenticada.","Real data from the signed-in Xbox account."},
  {"Conta Microsoft desconectada","Microsoft account disconnected"},{"Consultando perfil Xbox...","Loading Xbox profile..."},
@@ -196,7 +196,7 @@ static const ui_translation_t ui_translations[] = {
  {"POPULARES","POPULAR"},{"ADICIONADOS RECENTEMENTE","RECENTLY ADDED"},
  {"Atualizando catalogo...","Refreshing catalog..."},{"Nenhum jogo nesta secao","No games in this section"},
  {"Obter jogo","Get game"},{"Abra a pagina oficial da Xbox Store pelo QR Code.","Open the official Xbox Store page using the QR code."},
- {"Microsoft Store","Microsoft Store"},{"A: voltar aos detalhes do jogo","B: Back to game details"},
+ {"Microsoft Store","Microsoft Store"},{"A: voltar aos detalhes do jogo","A: Back to game details"},
  {"Configuracoes salvas. Aplicadas no proximo jogo.","Settings saved. Applied to the next game."},
  {"Atualizando catalogo e capas...","Refreshing catalog and covers..."},{"Atualizando perfil, amigos e presenca Xbox...","Refreshing Xbox profile, friends and presence..."},
  {"Voltando ao ORBITA","Returning to ORBITA"}
@@ -1067,7 +1067,7 @@ static void hub_draw_store(void) {
         }
     }
     xui_text(&g_canvas,XUI_F_LABEL,64,680,XUI_C_DIM,
-             "Cima/Baixo: categoria  Esquerda/Direita: jogo  A: detalhes  B: voltar",0,0);
+             "Cima/Baixo: categoria  Esquerda/Direita: jogo  B: detalhes  A: voltar",0,0);
 }
 static const xui_image_t *hub_detail_art(void) {
     if(!g_detail_valid)return NULL;
@@ -1095,12 +1095,13 @@ static const xui_image_t *hub_detail_art(void) {
 }
 static int hub_game_can_attempt_cloud(const oc_game_t *game) {
     if(!game)return 0;
-    /* Catalog Cloud membership permits a live attempt. The account library is
-       only a cached hint: F2P/owned entries can be absent or temporarily stale. */
-    if(game->is_cloud)return 1;
     xbs_cloud_game_t account;
-    return xbox_services_cloud_game_find(game->product,&account) &&
-           (account.flags&XBS_GAME_CLOUD) && account.title_id[0];
+    int account_entitled=xbox_services_cloud_game_find(game->product,&account) &&
+        (account.flags&XBS_GAME_CLOUD) && account.title_id[0];
+    /* Only an explicitly console-only title is stopped locally. Other catalog
+       entries go through the live GSSV resolver for OWN, Game Pass and F2P. */
+    if(game->is_console && !game->is_cloud)return account_entitled;
+    return 1;
 }
 static void hub_draw_detail(void) {
     if(!g_detail_valid) {
@@ -1395,12 +1396,8 @@ static void show_notice(const char *s) {
 }
 static void hub_play_game(const oc_game_t *game) {
     if(!game)return;
-    xbs_cloud_game_t account_game;
-    memset(&account_game,0,sizeof(account_game));
-    int account_entitled = xbox_services_cloud_game_find(game->product,&account_game) &&
-        (account_game.flags & XBS_GAME_CLOUD) && account_game.title_id[0];
-    if(!game->is_cloud && !account_entitled) {
-        show_notice("Este titulo e somente Console ou nao tem permissao Cloud nesta conta.");
+    if(!hub_game_can_attempt_cloud(game)) {
+        show_notice("Este titulo esta marcado como somente Console e nao possui acesso Cloud.");
         g_hub_dirty=1;
         return;
     }
