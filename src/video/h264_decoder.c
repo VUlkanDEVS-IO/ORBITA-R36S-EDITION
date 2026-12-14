@@ -258,7 +258,7 @@ static int publish_frame(orbita_h264_decoder *d, AVFrame *decoded,
                 source->format==AV_PIX_FMT_YUV420P?source->data[2]:NULL,
                 source->format==AV_PIX_FMT_YUV420P?source->linesize[2]:0,
                 layout);
-            if(copied==0){d->sequence++;d->status.frames_out++;}
+            if(copied==0){d->sequence++;d->status.frames_out++;d->status.native_copy_frames++;}
             pthread_mutex_unlock(&d->lock);
             if(copied==0){av_frame_free(&transfer);return 0;}
             /* Unusual strides/layouts fall through to the generic scaler. */
@@ -295,7 +295,7 @@ static int publish_frame(orbita_h264_decoder *d, AVFrame *decoded,
         memcpy(d->latest+ORBITA_VIDEO_Y_SIZE+ORBITA_VIDEO_C_SIZE+(size_t)row*(ORBITA_VIDEO_WIDTH/2),
                out->data[2]+(size_t)row*out->linesize[2],ORBITA_VIDEO_WIDTH/2);
     }
-    d->sequence++;d->status.frames_out++;
+    d->sequence++;d->status.frames_out++;d->status.scaled_frames++;
     pthread_mutex_unlock(&d->lock);
     av_frame_free(&transfer);return 0;
 }
