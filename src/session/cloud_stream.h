@@ -19,6 +19,10 @@ typedef struct {
 
 orbita_cloud_stream *orbita_cloud_stream_create(orbita_audio_output *audio,
                                                 const orbita_webrtc_callbacks *callbacks);
+int orbita_cloud_stream_set_video_profile(orbita_cloud_stream *stream,
+                                          int width, int height, int fps,
+                                          int bitrate_kbps,
+                                          const char *resolution_alias);
 int orbita_cloud_stream_start(orbita_cloud_stream *stream,const char *title_id);
 void orbita_cloud_stream_step(orbita_cloud_stream *stream);
 void orbita_cloud_stream_set_gamepad(orbita_cloud_stream *stream,const xcp_gamepad_t *pad);
