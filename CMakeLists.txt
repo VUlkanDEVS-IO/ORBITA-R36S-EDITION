@@ -46,7 +46,7 @@ target_compile_options(orbita-audio PRIVATE -Wall -Wextra -Wpedantic -O2)
 
 add_library(orbita-video STATIC src/video/v4l2_h264.c src/video/h264_decoder.c)
 target_include_directories(orbita-video PUBLIC src/video "${FFMPEG_PREFIX}/include" "${MPP_PREFIX}/include/rockchip")
-target_link_libraries(orbita-video PUBLIC PkgConfig::AVCODEC PkgConfig::AVUTIL PkgConfig::SWSCALE PkgConfig::MPP Threads::Threads)
+target_link_libraries(orbita-video PUBLIC PkgConfig::AVCODEC PkgConfig::AVUTIL PkgConfig::SWSCALE PkgConfig::MPP Threads::Threads dl)
 target_compile_options(orbita-video PRIVATE -Wall -Wextra -Wpedantic -O2)
 
 add_library(orbita-auth STATIC src/auth/msa_auth.c)
