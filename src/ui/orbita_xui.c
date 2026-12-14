@@ -92,7 +92,7 @@ static unsigned g_xbox_generation;
 static char g_notice[160];
 static int g_bottom_nav_active;
 static int g_bottom_nav_focus;
-static int g_settings_focus=8;
+static int g_settings_focus=7;
 static unsigned char g_stream_bitrate_index=1; /* 600/900/1200 kbps */
 static unsigned char g_stream_fps_index=1; /* 24/30 fps */
 static int g_store_category;
@@ -800,16 +800,13 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
             xui_text(&g_canvas,XUI_F_LABEL,108,y,XUI_C_TEXT,rows[i],0,740);
         }
         static const char *const bitrate_names[]={"DESEMPENHO 480x270 / 600 kbps","EQUILIBRADO 640x360 / 900 kbps","NITIDEZ 854x480 / 1300 kbps"};
-        int by=516,fy=562,ty=608;
+        int by=516,fy=562;
         xui_round_frame(&g_canvas,96,by-26,764,36,7,g_settings_focus==6?2:1,g_settings_focus==6?ui_accent():XUI_C_BUTTON);
         xui_text(&g_canvas,XUI_F_ROW,108,by,XUI_C_TEXT,"Perfil grafico",0,390);
         xui_text(&g_canvas,XUI_F_LABEL,590,by,ui_accent(),bitrate_names[g_stream_bitrate_index],0,250);
         xui_round_frame(&g_canvas,96,fy-26,764,36,7,g_settings_focus==7?2:1,g_settings_focus==7?ui_accent():XUI_C_BUTTON);
-        xui_text(&g_canvas,XUI_F_ROW,108,fy,XUI_C_TEXT,"Limite de quadros",0,390);
-        xui_text(&g_canvas,XUI_F_LABEL,590,fy,ui_accent(),"30 FPS (R36S)",0,250);
-        xui_round_frame(&g_canvas,96,ty-26,764,36,7,g_settings_focus==8?2:1,g_settings_focus==8?ui_accent():XUI_C_BUTTON);
-        xui_text(&g_canvas,XUI_F_ROW,108,ty,XUI_C_TEXT,"Tema do painel",0,390);
-        xui_text(&g_canvas,XUI_F_LABEL,590,ty,ui_accent(),g_theme_names[g_theme_index],0,250);
+        xui_text(&g_canvas,XUI_F_ROW,108,fy,XUI_C_TEXT,"Tema do painel",0,390);
+        xui_text(&g_canvas,XUI_F_LABEL,590,fy,ui_accent(),g_theme_names[g_theme_index],0,250);
         xui_text(&g_canvas,XUI_F_LABEL,108,650,XUI_C_DIM,
                  "Perfil: 480x270 / 640x360 / 854x480. 30 FPS. Aplicado no proximo jogo.",0,740);
     }
@@ -1373,7 +1370,6 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 } else if(g_hub_page==HUB_SETTINGS) {
                     if(g_settings_focus==6 || g_settings_focus==7 || g_settings_focus==8) {
                         (void)xc_store_save("stream/bitrate.dat",&g_stream_bitrate_index,sizeof(g_stream_bitrate_index));
-                        (void)xc_store_save("stream/fps.dat",&g_stream_fps_index,sizeof(g_stream_fps_index));
                         (void)xc_store_save("ui/theme.dat",&g_theme_index,sizeof(g_theme_index));
                         show_notice("Configuracoes salvas. Aplicadas no proximo jogo.");
                     } else {oc_refresh_async();show_notice("Atualizando catalogo e capas...");}
@@ -1416,7 +1412,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 } else if(g_hub_page==HUB_XBOX_GAMES) {
                     if(g_xbox_catalog_index+4<oc_count())g_xbox_catalog_index+=4;
                 } else if(g_hub_page==HUB_SETTINGS) {
-                    if(g_settings_focus<8)g_settings_focus++;
+                    if(g_settings_focus<7)g_settings_focus++;
                 } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT||g_hub_page==HUB_MY_GAMES) {
                     int count=hub_library_count();
                     if(g_library_index+4<count)g_library_index+=4;
@@ -1440,9 +1436,6 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                     g_stream_bitrate_index=(unsigned char)((g_stream_bitrate_index+2)%3);
                     (void)xc_store_save("stream/bitrate.dat",&g_stream_bitrate_index,sizeof(g_stream_bitrate_index));g_hub_dirty=1;
                 } else if(g_hub_page==HUB_SETTINGS && g_settings_focus==7) {
-                    g_stream_fps_index=(unsigned char)(1-g_stream_fps_index);
-                    (void)xc_store_save("stream/fps.dat",&g_stream_fps_index,sizeof(g_stream_fps_index));g_hub_dirty=1;
-                } else if(g_hub_page==HUB_SETTINGS && g_settings_focus==8) {
                     ui_theme_step(-1);
                 } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT||g_hub_page==HUB_MY_GAMES) {
                     if(g_library_index>0)g_library_index--;
@@ -1470,9 +1463,6 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                     g_stream_bitrate_index=(unsigned char)((g_stream_bitrate_index+1)%3);
                     (void)xc_store_save("stream/bitrate.dat",&g_stream_bitrate_index,sizeof(g_stream_bitrate_index));g_hub_dirty=1;
                 } else if(g_hub_page==HUB_SETTINGS && g_settings_focus==7) {
-                    g_stream_fps_index=(unsigned char)(1-g_stream_fps_index);
-                    (void)xc_store_save("stream/fps.dat",&g_stream_fps_index,sizeof(g_stream_fps_index));g_hub_dirty=1;
-                } else if(g_hub_page==HUB_SETTINGS && g_settings_focus==8) {
                     ui_theme_step(1);
                 } else if(g_hub_page==HUB_FAVORITES||g_hub_page==HUB_RECENT||g_hub_page==HUB_MY_GAMES) {
                     if(g_library_index+1<hub_library_count())g_library_index++;
