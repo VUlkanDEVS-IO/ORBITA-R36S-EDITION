@@ -17,6 +17,8 @@ struct orbita_cloud_stream {
     char *answer;
     int local_ice_sent;
     int answer_applied;
+    int remote_candidate_count;
+    uint64_t answer_received_ms;
 };
 static uint64_t now_ms(void) {
     struct timespec ts;clock_gettime(CLOCK_MONOTONIC,&ts);
@@ -57,7 +59,7 @@ int orbita_cloud_stream_start(orbita_cloud_stream *s,const char *title_id) {
     }
     set_message(s,ORBITA_STREAM_STARTING,"Starting cloud session...");
     s->next_state_poll_ms=now_ms();
-    s->local_ice_sent=0;s->answer_applied=0;
+    s->local_ice_sent=0;s->answer_applied=0;s->remote_candidate_count=0;s->answer_received_ms=0;
     free(s->answer);s->answer=NULL;
     return 0;
 }
@@ -102,17 +104,25 @@ void orbita_cloud_stream_step(orbita_cloud_stream *s) {
             for(int i=0;i<n;i++)if(orbita_webrtc_add_remote_candidate(s->rtc,candidates[i])!=0){
                 set_message(s,ORBITA_STREAM_FAILED,"Invalid remote ICE candidate");return;
             }
+            s->remote_candidate_count+=n;
             s->next_ice_poll_ms=now+200;
         }
         if(!s->answer_applied){
             char *answer=NULL;int rc=orbita_cloud_session_poll_answer(s->session,&answer);
             if(rc==0){
-                if(orbita_webrtc_set_answer(s->rtc,answer)!=0){
-                    free(answer);set_message(s,ORBITA_STREAM_FAILED,"WebRTC rejected xCloud SDP answer");return;
-                }
-                free(answer);s->answer_applied=1;
-                set_message(s,ORBITA_STREAM_CONNECTING,"Waiting for ICE and DTLS...");
+                s->answer=answer;
+                s->answer_received_ms=now;
             } else if(rc<0){set_message(s,ORBITA_STREAM_FAILED,"Could not retrieve xCloud SDP answer");return;}
+        }
+        /* xCloud's signaling bridge expects remote ICE candidates before SRD.
+           Wait for the first candidate, with the upstream 8-second fallback. */
+        if(!s->answer_applied && s->answer &&
+           (s->remote_candidate_count>0 || now-s->answer_received_ms>=8000)){
+            if(orbita_webrtc_set_answer(s->rtc,s->answer)!=0){
+                set_message(s,ORBITA_STREAM_FAILED,"WebRTC rejected xCloud SDP answer");return;
+            }
+            free(s->answer);s->answer=NULL;s->answer_applied=1;
+            set_message(s,ORBITA_STREAM_CONNECTING,"Waiting for ICE and DTLS...");
         }
         orbita_webrtc_poll(s->rtc);
         if(now>=s->next_keepalive_ms){
