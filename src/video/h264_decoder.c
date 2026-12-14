@@ -6,6 +6,7 @@
 #include <libavutil/imgutils.h>
 #include <libavutil/pixfmt.h>
 #include <libswscale/swscale.h>
+#include <errno.h>
 #include <pthread.h>
 #include <limits.h>
 #include <stdio.h>
@@ -138,7 +139,16 @@ static void *decoder_thread(void *arg) {
         if(n->size<=INT_MAX && av_new_packet(pkt,(int)n->size)==0){
             memcpy(pkt->data,n->data,n->size);
             int rc=avcodec_send_packet(ctx,pkt);
-            if(rc>=0||rc==AVERROR(EAGAIN)){
+            if(rc==AVERROR(EAGAIN)){
+                while(avcodec_receive_frame(ctx,frame)>=0){
+                    if(publish_frame(d,frame,&sws)!=0){
+                        pthread_mutex_lock(&d->lock);d->status.frames_dropped++;pthread_mutex_unlock(&d->lock);
+                    }
+                    av_frame_unref(frame);
+                }
+                rc=avcodec_send_packet(ctx,pkt);
+            }
+            if(rc>=0){
                 while(avcodec_receive_frame(ctx,frame)>=0){
                     if(publish_frame(d,frame,&sws)!=0){
                         pthread_mutex_lock(&d->lock);d->status.frames_dropped++;pthread_mutex_unlock(&d->lock);
