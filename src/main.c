@@ -242,7 +242,7 @@ int main(int argc,char **argv) {
     if (https_init(&https_error) != HTTPS_OK)
         orbita_log("FATAL","libcurl initialization failed: %s", https_error.msg);
     SDL_LogSetAllPriority(SDL_LOG_PRIORITY_INFO);
-    orbita_log("BOOT","ORBITA R36S 2.0 DEV - RK3326 video/input performance");
+    orbita_log("BOOT","ORBITA R36S 2.0 DEV - RK3326 video/input performance"); /* CI source revision marker */
 
     orbita_r36s_hw_info hw;
     orbita_r36s_hw_probe(&hw);
