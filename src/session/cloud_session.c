@@ -146,7 +146,21 @@ int orbita_cloud_session_play(orbita_cloud_session *s,const char *title_id) {
     char *response=NULL;long status=0;
     int rc=gssv_request(s,"POST","/v5/sessions/cloud/play",body,&response,&status);
     free(body);
-    if(rc||!is_2xx(status)){free(response);return -1;}
+    if(rc||!is_2xx(status)){
+        const char *err_code=NULL,*err_message=NULL;
+        cJSON *ej=response?cJSON_Parse(response):NULL;
+        if(ej){
+            err_code=jstr(ej,"code");
+            if(!err_code)err_code=jstr(ej,"errorCode");
+            err_message=jstr(ej,"message");
+            if(!err_message)err_message=jstr(ej,"errorMessage");
+            cJSON *details=cJSON_GetObjectItemCaseSensitive(ej,"errorDetails");
+            if(!err_message)err_message=jstr(details,"message");
+        }
+        fprintf(stderr,"[ORBITA][GSSV] cloud/play rejected transport=%d http=%ld title=%s code=%s message=%s\\n",
+                rc,status,title_id,err_code?err_code:"(none)",err_message?err_message:"(none)");
+        cJSON_Delete(ej);free(response);return -1;
+    }
     cJSON *j=cJSON_Parse(response);free(response);
     const char *path=jstr(j,"sessionPath");
     if(path&&path[0])snprintf(s->path,sizeof(s->path),"%s%s",path[0]=='/'?"":"/",path);
