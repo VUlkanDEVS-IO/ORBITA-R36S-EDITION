@@ -41,18 +41,27 @@ jobs:
           EOF
               apt-get -o Acquire::Check-Valid-Until=false update
               DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-                build-essential pkg-config libsdl2-dev libcurl4-openssl-dev libopus-dev \
-                ca-certificates curl git binutils file python3 zip
+                build-essential pkg-config libsdl2-dev libcurl4-openssl-dev libopus-dev libdrm-dev libudev-dev \
+                ca-certificates curl git binutils file python3 zip dpkg-dev
               curl -fL --retry 3 -o /tmp/cmake.tar.gz https://github.com/Kitware/CMake/releases/download/v3.22.6/cmake-3.22.6-linux-aarch64.tar.gz
               mkdir -p /opt/cmake
               tar -xzf /tmp/cmake.tar.gz --strip-components=1 -C /opt/cmake
               export PATH="/opt/cmake/bin:$PATH"
               cmake --version
+              # V4L2 stateless H.264 controls landed after the Bionic UAPI headers.
+              echo "deb [trusted=yes] http://ports.ubuntu.com/ubuntu-ports noble main" > /etc/apt/sources.list.d/noble-uapi.list
+              apt-get update
+              mkdir -p /opt/linux-uapi
+              (cd /tmp && apt-get download linux-libc-dev)
+              dpkg-deb -x /tmp/linux-libc-dev_*_arm64.deb /opt/linux-uapi
+              rm -f /etc/apt/sources.list.d/noble-uapi.list
+              apt-get update
+              bash deps/ffmpeg-v4l2/build.sh "$HOME/ffmpeg-v4l2"
               git clone --recursive https://github.com/sepfy/libpeer.git "$HOME/libpeer"
               git -C "$HOME/libpeer" checkout 9319aa434cb9e893faed0293ba9d2a21eca59c8b
               git -C "$HOME/libpeer" submodule update --init --recursive
               LIBPEER_DIR="$HOME/libpeer" OUTROOT="$HOME/webrtc-arm64" bash deps/webrtc-arm64/build.sh host
-              cmake -S . -B build-r36s -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DORBITA_WEBRTC_ROOT="$HOME/webrtc-arm64/host"
+              PKG_CONFIG_PATH="$HOME/ffmpeg-v4l2/lib/pkgconfig:$PKG_CONFIG_PATH" cmake -S . -B build-r36s -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DORBITA_WEBRTC_ROOT="$HOME/webrtc-arm64/host" -DFFMPEG_PREFIX="$HOME/ffmpeg-v4l2"
               cmake --build build-r36s --parallel 2
               ctest --test-dir build-r36s --output-on-failure
               mkdir -p dist/ORBITA/orbita/bin dist/ORBITA/orbita/config dist/ORBITA/orbita/cache dist/ORBITA/orbita/logs
