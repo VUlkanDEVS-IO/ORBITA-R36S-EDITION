@@ -693,6 +693,13 @@ void orbita_xui_draw(unsigned now_ms) {
 static void show_notice(const char *s) {
     snprintf(g_notice,sizeof(g_notice),"%s",s?s:"");
 }
+void orbita_xui_stream_status(const char *message) {
+    const char *next=message?message:"";
+    if(strcmp(g_notice,next)==0)return;
+    snprintf(g_notice,sizeof(g_notice),"%s",next);
+    if(g_hub_page==HUB_HOME)xui_view_invalidate(g_view);
+    else g_hub_dirty=1;
+}
 void orbita_xui_set_stream_callbacks(void (*play)(void *,const char *),void (*stop)(void *),void *user) {
     g_play_callback=play;g_stop_callback=stop;g_stream_user=user;
 }
