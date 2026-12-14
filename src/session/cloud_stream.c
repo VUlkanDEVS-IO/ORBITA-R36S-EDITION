@@ -52,6 +52,8 @@ int orbita_cloud_stream_start(orbita_cloud_stream *s,const char *title_id) {
     if(!s||!title_id||s->status.phase==ORBITA_STREAM_STARTING||s->status.phase==ORBITA_STREAM_QUEUE||
        s->status.phase==ORBITA_STREAM_SIGNALING||s->status.phase==ORBITA_STREAM_CONNECTING||
        s->status.phase==ORBITA_STREAMING)return -1;
+    if(s->session||s->rtc)orbita_cloud_stream_stop(s);
+    s->next_keepalive_ms=0;s->next_ice_poll_ms=0;s->remote_candidate_count=0;
     s->session=orbita_cloud_session_open();
     if(!s->session){set_message(s,ORBITA_STREAM_FAILED,"No signed-in xCloud account credentials");return -1;}
     if(orbita_cloud_session_play(s->session,title_id)!=0){
