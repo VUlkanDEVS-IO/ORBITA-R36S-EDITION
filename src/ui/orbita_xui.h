@@ -2,7 +2,9 @@
 #define ORBITA_XUI_PORT_H
 #include <SDL.h>
 #include <stdint.h>
+typedef struct orbita_audio_output orbita_audio_output;
 int orbita_xui_init(SDL_Renderer *renderer);
+void orbita_xui_set_audio_output(orbita_audio_output *audio);
 void orbita_xui_shutdown(void);
 void orbita_xui_draw(unsigned now_ms);
 void orbita_xui_button(SDL_GameControllerButton button);
