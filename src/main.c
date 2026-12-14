@@ -217,7 +217,7 @@ int main(int argc,char **argv) {
     if (https_init(&https_error) != HTTPS_OK)
         orbita_log("FATAL","libcurl initialization failed: %s", https_error.msg);
     SDL_LogSetAllPriority(SDL_LOG_PRIORITY_INFO);
-    orbita_log("BOOT","ORBITA R36S 1.0.0-rc3 - Cloud catalog and controller");
+    orbita_log("BOOT","ORBITA R36S 1.0.0-rc4 - Cloud catalog and controller");
 
     orbita_r36s_hw_info hw;
     orbita_r36s_hw_probe(&hw);
@@ -239,11 +239,11 @@ int main(int argc,char **argv) {
     SDL_GameControllerEventState(SDL_ENABLE);
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"1");
 
-    SDL_Window *window=SDL_CreateWindow("ORBITA R36S - 1.0.0 RC3",
+    SDL_Window *window=SDL_CreateWindow("ORBITA R36S - 1.0.0 RC4",
         SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,640,480,SDL_WINDOW_FULLSCREEN);
     if (!window) {
         orbita_log("WARN","fullscreen window failed: %s",SDL_GetError());
-        window=SDL_CreateWindow("ORBITA R36S - 1.0.0 RC3",
+        window=SDL_CreateWindow("ORBITA R36S - 1.0.0 RC4",
             SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,640,480,0);
     }
     if (!window) {
