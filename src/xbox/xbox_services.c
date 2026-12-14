@@ -198,6 +198,37 @@ static int xbs_fetch_presence(const char *token,const char *uhs,const char *xuid
     cJSON_Delete(root);
     return 0;
 }
+static int xbs_fetch_self_presence(const char *token,const char *uhs,
+                                    xbs_status_t *out) {
+    static const char url[]="https://userpresence.xboxlive.com/users/me?level=all";
+    char *body=NULL;long status=0;
+    if(xbs_get_contract(url,token,uhs,"3",&body,&status)!=0)return -1;
+    if(status<200||status>=300){free(body);return (int)status;}
+    cJSON *root=cJSON_Parse(body);free(body);
+    if(!cJSON_IsObject(root)){cJSON_Delete(root);return -1;}
+    xbs_copy(out->profile.presence_state,sizeof(out->profile.presence_state),
+             xbs_string(root,"state"));
+    const cJSON *devices=cJSON_GetObjectItemCaseSensitive(root,"devices");
+    const cJSON *device;
+    cJSON_ArrayForEach(device,devices) {
+        const cJSON *titles=cJSON_GetObjectItemCaseSensitive((cJSON*)device,"titles");
+        const cJSON *title;
+        cJSON_ArrayForEach(title,titles) {
+            const char *state=xbs_string((cJSON*)title,"state");
+            if(state&&strcasecmp(state,"active")!=0)continue;
+            xbs_copy(out->profile.current_game,sizeof(out->profile.current_game),
+                     xbs_string((cJSON*)title,"name"));
+            const cJSON *activity=cJSON_GetObjectItemCaseSensitive((cJSON*)title,"activity");
+            xbs_copy(out->profile.rich_presence,sizeof(out->profile.rich_presence),
+                     xbs_string((cJSON*)activity,"richPresence"));
+            if(out->profile.current_game[0]||out->profile.rich_presence[0])break;
+        }
+        if(out->profile.current_game[0]||out->profile.rich_presence[0])break;
+    }
+    int ok=out->profile.presence_state[0]!=0;
+    cJSON_Delete(root);
+    return ok?0:-1;
+}
 static int xbs_fetch_achievements(const char *token,const char *uhs,const char *xuid,xbs_status_t *out) {
     char url[320];
     snprintf(url,sizeof(url),"https://achievements.xboxlive.com/users/xuid(%s)/achievements?maxItems=%d&unlockedOnly=true&orderBy=UnlockTime",
@@ -340,6 +371,7 @@ static void *xbs_worker(void *unused) {
         if(friends==0&&next.friends_shown>0)
             presence=xbs_fetch_presence(token,user_hash,xuid,&next);
         else if(friends==0)presence=0;
+        int self_presence=xbs_fetch_self_presence(token,user_hash,&next);
         if(profile==0&&next.profile.avatar_url[0])
             (void)xbs_download_avatar(next.profile.avatar_url,"profile");
         if(friends==0) {
@@ -353,6 +385,7 @@ static void *xbs_worker(void *unused) {
         next.profile_ok=profile==0;
         next.friends_ok=friends==0;
         next.presence_ok=presence==0;
+        next.self_presence_ok=self_presence==0;
         next.achievements_ok=achievements==0;
         if(next.state!=XBS_FAILED) {
             if(profile!=0 && friends!=0 && achievements!=0) {
