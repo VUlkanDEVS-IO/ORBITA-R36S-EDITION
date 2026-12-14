@@ -325,6 +325,7 @@ int orbita_xui_init(SDL_Renderer *renderer) {
         g_theme_index=saved_theme;
     (void)xc_store_load("stream/bitrate.dat",&g_stream_bitrate_index,sizeof(g_stream_bitrate_index));
     (void)xc_store_load("stream/fps.dat",&g_stream_fps_index,sizeof(g_stream_fps_index));
+    /* bitrate.dat is retained as the profile index for backward compatibility. */
     if(g_stream_bitrate_index>2)g_stream_bitrate_index=1;
     if(g_stream_fps_index>1)g_stream_fps_index=1;
     g_home.cover=get_cover;g_home.hero=get_hero;
@@ -692,12 +693,24 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
         if(!xbox||xbox->state==XBS_IDLE||xbox->state==XBS_LOADING) {
             xui_text(&g_canvas,XUI_F_H2,108,282,XUI_C_TEXT,"Carregando pessoas Xbox...",0,740);
         } else if(!xbox->friends_ok) {
-            xui_text(&g_canvas,XUI_F_H2,108,282,XUI_C_TEXT,"Lista de amigos indisponivel",0,740);
+            char self_line[180];
+            snprintf(self_line,sizeof(self_line),"Voce: %s | %s%s%s",
+                xbox->profile_ok?(xbox->profile.modern_gamertag[0]?xbox->profile.modern_gamertag:xbox->profile.gamertag):"perfil indisponivel",
+                xbox->self_presence_ok?(xbox->profile.presence_state[0]?xbox->profile.presence_state:"status indisponivel"):"presenca propria indisponivel",
+                xbox->profile.current_game[0]?" | ":"",xbox->profile.current_game[0]?xbox->profile.current_game:"");
+            xui_text(&g_canvas,XUI_F_LABEL,108,254,ui_accent(),self_line,0,740);
+            xui_text(&g_canvas,XUI_F_H2,108,302,XUI_C_TEXT,"Lista de amigos indisponivel",0,740);
             xui_text_wrap(&g_canvas,XUI_F_BODY,108,346,740,28,4,0,XUI_C_DIM,
                           xbox->error[0]?xbox->error:"A Microsoft nao retornou a lista de pessoas.");
         } else if(xbox->friends_shown==0) {
-            xui_text(&g_canvas,XUI_F_H2,108,282,XUI_C_TEXT,"Nenhum perfil retornado",0,740);
-            xui_text(&g_canvas,XUI_F_BODY,108,346,XUI_C_DIM,"A lista Xbox foi consultada, mas nao trouxe nomes para exibir.",0,740);
+            char self_line[180];
+            snprintf(self_line,sizeof(self_line),"Voce: %s | %s%s%s",
+                xbox->profile_ok?(xbox->profile.modern_gamertag[0]?xbox->profile.modern_gamertag:xbox->profile.gamertag):"perfil indisponivel",
+                xbox->self_presence_ok?(xbox->profile.presence_state[0]?xbox->profile.presence_state:"status indisponivel"):"presenca propria indisponivel",
+                xbox->profile.current_game[0]?" | ":"",xbox->profile.current_game[0]?xbox->profile.current_game:"");
+            xui_text(&g_canvas,XUI_F_LABEL,108,254,ui_accent(),self_line,0,740);
+            xui_text(&g_canvas,XUI_F_H2,108,302,XUI_C_TEXT,"Nenhum amigo retornado",0,740);
+            xui_text(&g_canvas,XUI_F_BODY,108,346,XUI_C_DIM,"Sua presenca propria continua sendo consultada independentemente da lista.",0,740);
         } else {
             char total[64];snprintf(total,sizeof(total),"%d pessoa(s) retornada(s)",xbox->friends_count);
             xui_text(&g_canvas,XUI_F_LABEL,108,250,ui_accent(),total,0,420);
@@ -786,19 +799,19 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
             if(g_settings_focus==i)xui_round_frame(&g_canvas,96,y-25,764,34,7,2,ui_accent());
             xui_text(&g_canvas,XUI_F_LABEL,108,y,XUI_C_TEXT,rows[i],0,740);
         }
-        static const char *const bitrate_names[]={"ECONOMIA 600 kbps","EQUILIBRADO 900 kbps","QUALIDADE 1200 kbps"};
+        static const char *const bitrate_names[]={"DESEMPENHO 480x270 / 600 kbps","EQUILIBRADO 640x360 / 900 kbps","NITIDEZ 854x480 / 1300 kbps"};
         int by=516,fy=562,ty=608;
         xui_round_frame(&g_canvas,96,by-26,764,36,7,g_settings_focus==6?2:1,g_settings_focus==6?ui_accent():XUI_C_BUTTON);
-        xui_text(&g_canvas,XUI_F_ROW,108,by,XUI_C_TEXT,"Bitrate do streaming",0,390);
+        xui_text(&g_canvas,XUI_F_ROW,108,by,XUI_C_TEXT,"Perfil grafico",0,390);
         xui_text(&g_canvas,XUI_F_LABEL,590,by,ui_accent(),bitrate_names[g_stream_bitrate_index],0,250);
         xui_round_frame(&g_canvas,96,fy-26,764,36,7,g_settings_focus==7?2:1,g_settings_focus==7?ui_accent():XUI_C_BUTTON);
         xui_text(&g_canvas,XUI_F_ROW,108,fy,XUI_C_TEXT,"Limite de quadros",0,390);
-        xui_text(&g_canvas,XUI_F_LABEL,590,fy,ui_accent(),g_stream_fps_index?"30 FPS":"24 FPS",0,250);
+        xui_text(&g_canvas,XUI_F_LABEL,590,fy,ui_accent(),"30 FPS (R36S)",0,250);
         xui_round_frame(&g_canvas,96,ty-26,764,36,7,g_settings_focus==8?2:1,g_settings_focus==8?ui_accent():XUI_C_BUTTON);
         xui_text(&g_canvas,XUI_F_ROW,108,ty,XUI_C_TEXT,"Tema do painel",0,390);
         xui_text(&g_canvas,XUI_F_LABEL,590,ty,ui_accent(),g_theme_names[g_theme_index],0,250);
         xui_text(&g_canvas,XUI_F_LABEL,108,650,XUI_C_DIM,
-                 "Esquerda/Direita ajusta; A salva; B volta. Perfil aplicado no proximo jogo.",0,740);
+                 "Perfil: 480x270 / 640x360 / 854x480. 30 FPS. Aplicado no proximo jogo.",0,740);
     }
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
              g_hub_page==HUB_FRIENDS?"A: perfil   B: voltar   X: atualizar":"A: detalhes   B: voltar   START: menu",0,0);
