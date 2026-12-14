@@ -229,6 +229,7 @@ int main(int argc,char **argv) {
         if(cloud_stream){
             orbita_cloud_stream_step(cloud_stream);
             orbita_stream_status ss;orbita_cloud_stream_get_status(cloud_stream,&ss);
+            orbita_xui_stream_status(ss.message);
             if(ss.phase==ORBITA_STREAM_FAILED)orbita_xui_video_stop();
         }
         if(video_decoder && orbita_h264_decoder_copy_latest(video_decoder,
