@@ -8,6 +8,10 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 
+#ifndef V4L2_PIX_FMT_H264_SLICE
+#define V4L2_PIX_FMT_H264_SLICE v4l2_fourcc('S', '2', '6', '4')
+#endif
+
 static int xioctl(int fd, unsigned long request, void *arg) {
     int r;
     do { r = ioctl(fd, request, arg); } while (r < 0 && errno == EINTR);
