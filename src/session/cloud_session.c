@@ -90,7 +90,7 @@ static int gssv_request(orbita_cloud_session *s,const char *method,const char *p
     h=curl_slist_append(h,"Accept: application/json");
     h=curl_slist_append(h,"Content-Type: application/json");
     h=curl_slist_append(h,"X-Gssv-Client: XboxComBrowser");
-    h=curl_slist_append(h,"X-MS-Device-Info: {\\"appInfo\\":{\\"env\\":{\\"clientAppId\\":\\"www.xbox.com\\",\\"clientAppType\\":\\"browser\\",\\"clientAppVersion\\":\\"26.1.97\\",\\"clientSdkVersion\\":\\"10.3.7\\",\\"httpEnvironment\\":\\"prod\\",\\"sdkInstallId\\":\\"\\"}},\\"dev\\":{\\"browser\\":{\\"browserName\\":\\"chrome\\",\\"browserVersion\\":\\"140.0.3485.54\\"},\\"displayInfo\\":{\\"dimensions\\":{\\"heightInPixels\\":720,\\"widthInPixels\\":1280},\\"pixelDensity\\":{\\"dpiX\\":1,\\"dpiY\\":1}},\\"hw\\":{\\"make\\":\\"Microsoft\\",\\"model\\":\\"unknown\\",\\"sdktype\\":\\"web\\"},\\"os\\":{\\"name\\":\\"android\\",\\"platform\\":\\"desktop\\",\\"ver\\":\\"22631.2715\\"}}}");
+    h=curl_slist_append(h,"X-MS-Device-Info: {\"appInfo\":{\"env\":{\"clientAppId\":\"www.xbox.com\",\"clientAppType\":\"browser\",\"clientAppVersion\":\"26.1.97\",\"clientSdkVersion\":\"10.3.7\",\"httpEnvironment\":\"prod\",\"sdkInstallId\":\"\"}},\"dev\":{\"browser\":{\"browserName\":\"chrome\",\"browserVersion\":\"140.0.3485.54\"},\"displayInfo\":{\"dimensions\":{\"heightInPixels\":720,\"widthInPixels\":1280},\"pixelDensity\":{\"dpiX\":1,\"dpiY\":1}},\"hw\":{\"make\":\"Microsoft\",\"model\":\"unknown\",\"sdktype\":\"web\"},\"os\":{\"name\":\"android\",\"platform\":\"desktop\",\"ver\":\"22631.2715\"}}}");
     h=curl_slist_append(h,auth);
     int rc=request(url,method,h,body,response,status);
     curl_slist_free_all(h);return rc;
@@ -254,9 +254,9 @@ static int normalize_remote_candidate(const char *input,char out[][256],int cap,
     const char *src=!strncmp(input,"a=",2)?input+2:input;
     if(strstr(src,"end-of-candidates")||strncmp(src,"candidate:",10)!=0)return 0;
     char line[256];snprintf(line,sizeof(line),"%s",src);
-    size_t n=strlen(line);while(n&&(line[n-1]==' '||line[n-1]=='\\r'))line[--n]=0;
+    size_t n=strlen(line);while(n&&(line[n-1]==' '||line[n-1]=='\r'))line[--n]=0;
     char tmp[256],*parts[8];int np=0;snprintf(tmp,sizeof(tmp),"%s",line);
-    for(char *t=tmp;*t&&np<8;){while(*t==' '||*t=='\\t')*t++=0;if(!*t)break;parts[np++]=t;while(*t&&*t!=' '&&*t!='\\t')t++;}
+    for(char *t=tmp;*t&&np<8;){while(*t==' '||*t=='\t')*t++=0;if(!*t)break;parts[np++]=t;while(*t&&*t!=' '&&*t!='\t')t++;}
     if(np<6)return 0;
     if(!strchr(parts[4],':')){snprintf(out[0],256,"%s",line);return 1;}
     char ip[20];int port=0;if(!teredo_decode(parts[4],ip,sizeof(ip),&port))return 0;
