@@ -516,16 +516,29 @@ static void hub_draw_badge(int x,int y,int width,const char *label,uint32_t colo
     xui_round_rect(&g_canvas,x,y,width,22,6,color,245);
     xui_text_center(&g_canvas,XUI_F_LABEL,x,width,y+15,XUI_C_BG,label,0);
 }
+static void hub_draw_cloud_icon(int x,int y) {
+    uint32_t fg=XUI_C_BG;
+    xui_circle(&g_canvas,x+9,y+12,5,fg,255);
+    xui_circle(&g_canvas,x+15,y+9,7,fg,255);
+    xui_circle(&g_canvas,x+21,y+13,5,fg,255);
+    xui_fill(&g_canvas,x+7,y+12,17,7,fg);
+}
 static void hub_draw_game_badges(int x,int y,const oc_game_t *game) {
     if(!game)return;
     int dx=x;
-    if(game->is_cloud) {hub_draw_badge(dx,y,26,"☁",ui_accent());dx+=30;}
-    else if(game->is_console) {hub_draw_badge(dx,y,76,"🎮 CONSOLE",XUI_C_BUTTON);dx+=80;}
+    if(game->is_cloud) {
+        xui_round_rect(&g_canvas,dx,y,26,22,6,ui_accent(),245);
+        hub_draw_cloud_icon(dx,y);
+        dx+=30;
+    } else if(game->is_console) {
+        hub_draw_badge(dx,y,76,"CONSOLE",XUI_C_BUTTON);
+        dx+=80;
+    }
     xbs_cloud_game_t account;
     if(xbox_services_cloud_game_find(game->product,&account)) {
-        if(account.flags&XBS_GAME_OWNED) {hub_draw_badge(dx,y,28,"✓",XUI_C_BUTTON);dx+=32;}
+        if(account.flags&XBS_GAME_OWNED) {hub_draw_badge(dx,y,36,"OWN",XUI_C_BUTTON);dx+=40;}
         if(account.flags&XBS_GAME_GAMEPASS) {hub_draw_badge(dx,y,28,"GP",ui_accent());dx+=32;}
-        if(account.flags&XBS_GAME_F2P) {hub_draw_badge(dx,y,28,"$",XUI_C_BUTTON);dx+=32;}
+        if(account.flags&XBS_GAME_F2P) {hub_draw_badge(dx,y,36,"F2P",XUI_C_BUTTON);dx+=40;}
     }
 }
 static void hub_draw_library(void) {
@@ -579,7 +592,7 @@ static void hub_draw_library(void) {
         xui_text(&g_canvas,XUI_F_LABEL,64,638,XUI_C_DIM,range,0,240);
     }
     if(my_games)xui_text(&g_canvas,XUI_F_LABEL,64,660,XUI_C_DIM,
-             "☁ Nuvem   ✓ Comprado   GP Game Pass   $ F2P   🎮 Somente console",0,820);
+             "Nuvem   OWN Comprado   GP Game Pass   F2P   CONSOLE",0,820);
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
              "Esq/Dir: escolher  Cima/Baixo: pagina  B: jogar  A: voltar",0,0);
 }
