@@ -397,7 +397,7 @@ int main(int argc,char **argv) {
                 ? ss.media.video_bytes-perf_prev_au_bytes : ss.media.video_bytes;
             double rtp_kbps=elapsed_ms?(double)rtp_bytes_delta*8.0/(double)elapsed_ms:0.0;
             double au_kbps=elapsed_ms?(double)au_bytes_delta*8.0/(double)elapsed_ms:0.0;
-            orbita_log("PERF","phase=%d webrtc=%d hw_decode_validated=%d profile=640x360@30 rtp_kbps=%.0f au_kbps=%.0f rtp_packets=%u video_aus=%u idr=%u lost=%u/%u jitter_drop=%u jitter_resync=%u jitter_late=%u pool_full=%u nacks=%u wait_idr=%u adaptive_kbps=%u au_fps=%.1f decoded_fps=%.1f upload_fps=%.1f draw_fps=%.1f queue=%u/%u queue_bytes=%llu queue_overflows=%u stale_queued_dropped=%llu hw_frames=%llu sw_frames=%llu recoveries=%u decode_last_ms=%.2f decode_max_ms=%.2f dropped_10s=%llu audio_underruns=%u audio_dropped=%u temp_mc=%d battery_pct=%d",
+            orbita_log("PERF","phase=%d webrtc=%d hw_decode_validated=%d profile=640x360@30 rtp_kbps=%.0f au_kbps=%.0f rtp_packets=%u video_aus=%u idr=%u lost=%u/%u jitter_drop=%u jitter_resync=%u jitter_late=%u pool_full=%u nacks=%u wait_idr=%u adaptive_kbps=%u au_fps=%.1f decoded_fps=%.1f upload_fps=%.1f draw_fps=%.1f queue=%u/%u queue_bytes=%llu queue_overflows=%u stale_queued_dropped=%llu hw_frames=%llu sw_frames=%llu native_copy_frames=%llu scaled_frames=%llu recoveries=%u decode_last_ms=%.2f decode_max_ms=%.2f dropped_10s=%llu audio_underruns=%u audio_dropped=%u temp_mc=%d battery_pct=%d",
                        (int)ss.phase,(int)ss.webrtc,vs.hardware,rtp_kbps,au_kbps,
                        ss.media.rtp_packets,ss.media.aus,ss.media.idrs,
                        ss.media.rtp_lost,ss.media.rtp_expected,
@@ -407,7 +407,9 @@ int main(int argc,char **argv) {
                        vs.queue_depth,vs.queue_high_water,(unsigned long long)vs.queue_bytes,
                        vs.queue_overflows,(unsigned long long)vs.stale_queued_dropped,
                        (unsigned long long)vs.hardware_frames_out,
-                       (unsigned long long)vs.software_frames_out,vs.recoveries,
+                       (unsigned long long)vs.software_frames_out,
+                       (unsigned long long)vs.native_copy_frames,
+                       (unsigned long long)vs.scaled_frames,vs.recoveries,
                        (double)vs.decode_last_us/1000.0,
                        (double)vs.decode_max_us/1000.0,
                        (unsigned long long)(vs.frames_dropped-perf_prev_frames_dropped),
