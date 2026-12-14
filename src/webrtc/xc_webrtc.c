@@ -445,6 +445,7 @@ static void on_video_track(uint8_t *data, size_t size, void *user) {
     xcw_t *x = (xcw_t *)user;
     if (size == 0) return;
     x->s.rtp_packets++;
+    x->s.rtp_bytes += size;
     if (x->s.nacks_sent) rtt_check(x, data, size);
     int want_kf = 0;
     xcj_receive(&x->jit, data, size, xcw_now_ms(), jit_emit, jit_nack, x, &want_kf);
