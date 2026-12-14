@@ -101,7 +101,7 @@ target_include_directories(orbita-r36s PRIVATE
   third_party/orbita/source/login/cjson
   "${ORBITA_WEBRTC_ROOT}/include")
 target_link_libraries(orbita-r36s PRIVATE
-  PkgConfig::SDL2 orbita-portable orbita-linux-platform orbita-auth orbita-audio orbita-video m)
+  PkgConfig::SDL2 orbita-portable orbita-linux-platform orbita-auth orbita-upstream-engine orbita-audio orbita-video m)
 target_compile_options(orbita-r36s PRIVATE -Wall -Wextra -Wpedantic -O2)
 if(EXISTS "${ORBITA_WEBRTC_ROOT}/lib/libpeer-xc.a")
   target_compile_definitions(orbita-r36s PRIVATE MBEDTLS_CONFIG_FILE=\"xc360_mbedtls_webrtc_config.h\")
