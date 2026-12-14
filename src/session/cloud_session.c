@@ -235,6 +235,37 @@ int orbita_cloud_session_send_ice(orbita_cloud_session *s,const char *const *can
     char *response=NULL;long status=0;int rc=gssv_request(s,"POST",path,body,&response,&status);
     free(body);free(response);return rc==0&&is_2xx(status)?0:-1;
 }
+static int teredo_decode(const char *addr,char *ipv4,size_t cap,int *port) {
+    char g[8][8];int ng=0;const char *p=addr;
+    for(;;){const char *colon=strchr(p,':');size_t n=colon?(size_t)(colon-p):strlen(p);
+        if(ng>=8||n>=sizeof(g[0]))return 0;
+        memcpy(g[ng],p,n);g[ng][n]=0;ng++;if(!colon)break;p=colon+1;
+    }
+    if(ng!=8||strcmp(g[0],"2001")!=0)return 0;
+    char iphex[16];snprintf(iphex,sizeof(iphex),"%s%s",g[6],g[7]);
+    if(strlen(iphex)!=8)return 0;
+    unsigned pf=(unsigned)strtoul(g[5],NULL,16),b[4];
+    for(int i=0;i<4;i++){char hex[3]={iphex[i*2],iphex[i*2+1],0};b[i]=(~(unsigned)strtoul(hex,NULL,16))&0xff;}
+    *port=(int)((~pf)&0xffff);
+    snprintf(ipv4,cap,"%u.%u.%u.%u",b[0],b[1],b[2],b[3]);return 1;
+}
+static int normalize_remote_candidate(const char *input,char out[][256],int cap,int *foundation) {
+    if(!input||cap<=0)return 0;
+    const char *src=!strncmp(input,"a=",2)?input+2:input;
+    if(strstr(src,"end-of-candidates")||strncmp(src,"candidate:",10)!=0)return 0;
+    char line[256];snprintf(line,sizeof(line),"%s",src);
+    size_t n=strlen(line);while(n&&(line[n-1]==' '||line[n-1]=='\\r'))line[--n]=0;
+    char tmp[256],*parts[8];int np=0;snprintf(tmp,sizeof(tmp),"%s",line);
+    for(char *t=tmp;*t&&np<8;){while(*t==' '||*t=='\\t')*t++=0;if(!*t)break;parts[np++]=t;while(*t&&*t!=' '&&*t!='\\t')t++;}
+    if(np<6)return 0;
+    if(!strchr(parts[4],':')){snprintf(out[0],256,"%s",line);return 1;}
+    char ip[20];int port=0;if(!teredo_decode(parts[4],ip,sizeof(ip),&port))return 0;
+    int count=0;int ports[2]={port,9002};
+    for(int i=0;i<2&&count<cap;i++){
+        snprintf(out[count],256,"candidate:%d 1 UDP 1 %s %d typ host",(*foundation)++,ip,ports[i]);count++;
+    }
+    return count;
+}
 int orbita_cloud_session_poll_ice(orbita_cloud_session *s,char candidates[][256],int capacity) {
     if(!s||!s->path[0]||!candidates||capacity<1)return -1;
     char path[224];snprintf(path,sizeof(path),"%s/ice",s->path);
@@ -249,7 +280,7 @@ int orbita_cloud_session_poll_ice(orbita_cloud_session *s,char candidates[][256]
         cJSON *item=cJSON_GetArrayItem(arr,i);const char *cand=NULL;cJSON *parsed=NULL;
         if(cJSON_IsString(item)){parsed=cJSON_Parse(item->valuestring);cand=jstr(parsed,"candidate");}
         else cand=jstr(item,"candidate");
-        if(cand&&strncmp(cand,"candidate:",10)==0)snprintf(candidates[count++],256,"%s",cand);
+        if(cand&&count<capacity){int foundation=20+count;count+=normalize_remote_candidate(cand,candidates+count,capacity-count,&foundation);}
         cJSON_Delete(parsed);
     }
     cJSON_Delete(ex);cJSON_Delete(j);return count;
