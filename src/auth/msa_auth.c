@@ -483,6 +483,7 @@ int msa_auth_refresh_cloud_credentials(void) {
     }
     pthread_mutex_unlock(&g_lock);
     rc=0;
+    set_status(MSA_AUTHENTICATED,"Credenciais Xbox Cloud renovadas.",NULL);
     xc_log("[auth][refresh] cloud credentials renewed successfully");
 done:
     msa_auth_secure_free(&refresh); msa_auth_secure_free(&access);
