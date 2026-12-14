@@ -31,6 +31,7 @@ static int g_thread_valid=0;
 static atomic_int g_busy=0;
 static char g_message[128]="CACHE LOCAL";
 static atomic_int g_shutdown=0;
+static atomic_uint g_catalog_generation=0;
 
 static size_t write_cb(char *p,size_t s,size_t n,void *u){
  buf_t*b=u;if(s&&n>SIZE_MAX/s)return 0;size_t z=s*n;
@@ -160,12 +161,7 @@ static void download_covers(void){
  for(int i=0;i<g_n&&!atomic_load(&g_shutdown);i++){
   oc_game_t game;pthread_mutex_lock(&g_lock);if(i>=g_n){pthread_mutex_unlock(&g_lock);break;}game=g_games[i];pthread_mutex_unlock(&g_lock);
   if(i<180&&game.cover_url[0]){
-   char file[72];snprintf(file,sizeof(file),"catalog/covers-uhq/%s.jpg",game.product);unsigned char test[1];
-   if(xc_store_load(file,test,sizeof(test))<0){
-    char url[700];snprintf(url,sizeof(url),"%s?w=512&h=768&q=92&mode=crop&format=jpg",game.cover_url);
-    char*body=NULL;size_t n=0;if(get_url(url,&body,&n)==0){xc_store_save(file,body,n);free(body);}
-   }
-   snprintf(file,sizeof(file),"catalog/covers-hq/%s.jpg",game.product);
+   char file[72];snprintf(file,sizeof(file),"catalog/covers-hq/%s.jpg",game.product);unsigned char test[1];
    if(xc_store_load(file,test,sizeof(test))<0){
     char url[700];snprintf(url,sizeof(url),"%s?w=256&h=384&q=88&mode=crop&format=jpg",game.cover_url);
     char*body=NULL;size_t n=0;if(get_url(url,&body,&n)==0){xc_store_save(file,body,n);free(body);}
@@ -213,12 +209,21 @@ static void*worker(void*unused){
    }
   }
   pthread_mutex_unlock(&g_lock);
-  if(hydrated>0){load_flags();save_cache();set_message("CATALOGO CLOUD E CONSOLE ATUALIZADO");download_covers();}
+  if(hydrated>0){
+   load_flags();
+   save_cache();
+   /* Let the UI publish game rows before sequential artwork downloads finish. */
+   atomic_fetch_add_explicit(&g_catalog_generation,1u,memory_order_release);
+   set_message("CATALOGO CLOUD E CONSOLE ATUALIZADO");
+   download_covers();
+   atomic_fetch_add_explicit(&g_catalog_generation,1u,memory_order_release);
+  }
   else set_message("FALHA NOS DETALHES - CACHE MANTIDO");
  }else set_message("SEM REDE - USANDO CACHE");
  curl_global_cleanup();atomic_store(&g_busy,0);return NULL;
 }
 int oc_init(void){curl_global_init(CURL_GLOBAL_DEFAULT);int n=load_cache();curl_global_cleanup();if(n>0)set_message("CACHE OFFLINE DISPONIVEL");return n>0?n:0;}
+unsigned oc_catalog_generation(void){return atomic_load_explicit(&g_catalog_generation,memory_order_acquire);}
 int oc_refresh_async(void){int expected=0;if(!atomic_compare_exchange_strong(&g_busy,&expected,1))return -1;g_shutdown=0;
  if(g_thread_valid){pthread_join(g_thread,NULL);g_thread_valid=0;}
  if(pthread_create(&g_thread,NULL,worker,NULL)!=0){atomic_store(&g_busy,0);return -1;}g_thread_valid=1;return 0;}
@@ -244,7 +249,8 @@ int oc_toggle_favorite(const char*p){pthread_mutex_lock(&g_lock);int i=find_game
 int oc_touch_recent(const char*p){pthread_mutex_lock(&g_lock);int i=find_game(p);if(i<0){pthread_mutex_unlock(&g_lock);return -1;}for(int k=0;k<g_n;k++)if(g_games[k].recent)g_games[k].recent_rank++;g_games[i].recent=1;g_games[i].recent_rank=0;for(int k=0;k<g_n;k++)if(g_games[k].recent&&g_games[k].recent_rank>=12){g_games[k].recent=0;g_games[k].recent_rank=0;}save_flags(OC_RECENT,1);pthread_mutex_unlock(&g_lock);return 0;}
 int oc_cover_read(const char*p,unsigned char**data,size_t*size){
  if(!p||!data||!size)return -1;
- const char *dirs[]={"catalog/covers-uhq","catalog/covers-hq"};
+ /* Prefer compact 256x384 covers; retain UHQ only as a legacy fallback. */
+ const char *dirs[]={"catalog/covers-hq","catalog/covers-uhq"};
  size_t cap=2u*1024u*1024u;unsigned char*b=malloc(cap);if(!b)return -1;
  int n=-1;char path[80];
  for(int i=0;i<2&&n<=0;i++){snprintf(path,sizeof(path),"%s/%s.jpg",dirs[i],p);n=xc_store_load(path,b,cap);}
