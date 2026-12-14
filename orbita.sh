@@ -19,7 +19,7 @@ fail() {
     exit 1
 }
 
-log "Inicializando ORBITA R36S Beta 0.5"
+log "Inicializando ORBITA R36S Build 0.6"
 [ -d "$APP_DIR" ] || fail "Pasta orbita nao encontrada ao lado de orbita.sh."
 [ -r "$APP_DIR" ] || fail "Sem permissao de leitura na pasta orbita."
 ARCH="$(uname -m 2>/dev/null || printf unknown)"
@@ -47,6 +47,7 @@ export SDL_GAMECONTROLLERCONFIG="${SDL_GAMECONTROLLERCONFIG:-}"
 export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-kmsdrm}"
 cd "$APP_DIR" || fail "Nao foi possivel acessar a pasta orbita."
 log "Executando interface SDL2..."
+log "Log detalhado: $LOG_DIR/orbita-runtime.log"
 "$BIN" >>"$LOG_FILE" 2>&1
 STATUS=$?
 log "ORBITA finalizado com codigo $STATUS"
