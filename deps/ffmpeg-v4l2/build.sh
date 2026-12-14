@@ -27,7 +27,7 @@ PKG_CONFIG_PATH="/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/lib/pkgconfig:/usr/sh
   --prefix="$PREFIX" \
   --arch=aarch64 --cpu=cortex-a35 \
   --cc=gcc --ar=ar --ranlib=ranlib \
-  --enable-static --disable-shared \
+  --enable-static --disable-shared --disable-everything \
   --disable-programs --disable-doc --disable-debug \
   --disable-avdevice --disable-avfilter --disable-postproc \
   --disable-avformat --disable-swresample \
