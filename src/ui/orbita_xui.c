@@ -98,12 +98,12 @@ static unsigned char g_stream_fps_index=1; /* 24/30 fps */
 static int g_store_category;
 static int g_store_index;
 static unsigned char g_theme_index;
-static const char *const g_theme_names[]={"ORBITA SKY","XBOX GREEN","PURPLE"};
+static const char *const g_theme_names[]={"ORBITA SKY","XBOX GREEN","PURPLE","MINECRAFT"};
 static uint32_t ui_accent(void) {
     static const uint32_t colors[]={
-        XUI_RGB(56,182,255), XUI_RGB(16,124,16), XUI_RGB(160,104,220)
+        XUI_RGB(56,182,255), XUI_RGB(16,124,16), XUI_RGB(160,104,220), XUI_RGB(91,156,58)
     };
-    return colors[g_theme_index<3?g_theme_index:0];
+    return colors[g_theme_index<4?g_theme_index:0];
 }
 
 enum { ROW_FEATURED=0, ROW_POPULAR=1, ROW_NEW=2 };
@@ -321,7 +321,7 @@ int orbita_xui_init(SDL_Renderer *renderer) {
        labels. Keep the home hint compact; the real navigation is in the hub. */
     g_home.hint="A:Detalhes|B:Voltar";
     unsigned char saved_theme=0;
-    if(xc_store_load("ui/theme.dat",&saved_theme,sizeof(saved_theme))==1 && saved_theme<3)
+    if(xc_store_load("ui/theme.dat",&saved_theme,sizeof(saved_theme))==1 && saved_theme<4)
         g_theme_index=saved_theme;
     (void)xc_store_load("stream/bitrate.dat",&g_stream_bitrate_index,sizeof(g_stream_bitrate_index));
     (void)xc_store_load("stream/fps.dat",&g_stream_fps_index,sizeof(g_stream_fps_index));
@@ -353,7 +353,7 @@ enum {
     HUB_PROFILE, HUB_FRIENDS, HUB_ACHIEVEMENTS, HUB_SETTINGS,
     HUB_FAVORITES, HUB_RECENT, HUB_MY_GAMES,
     HUB_XBOX_GAMES, HUB_DETAIL, HUB_PREPARING, HUB_OBTAIN,
-    HUB_NEWS, HUB_REWARDS
+    HUB_NEWS, HUB_REWARDS, HUB_SUPPORT
 };
 static int g_hub_page=HUB_HOME;
 static int g_hub_dirty=1;
@@ -363,8 +363,8 @@ static int g_social_detail;
 static int g_search_focus; /* 0 = teclado; 1 = resultados */
 static void ui_theme_step(int delta) {
     int next=(int)g_theme_index+delta;
-    if(next<0)next=2;
-    if(next>2)next=0;
+    if(next<0)next=3;
+    if(next>3)next=0;
     g_theme_index=(unsigned char)next;
     (void)xc_store_save("ui/theme.dat",&g_theme_index,sizeof(g_theme_index));
     g_hub_dirty=1;
@@ -414,10 +414,10 @@ static const char *const g_menu_labels[]={
     "Pesquisar jogos","Catalogo Cloud","Perfil Microsoft",
     "Amigos Xbox","XP e conquistas","Personalizacao",
     "Favoritos","Recentes","Meus Jogos","Catálogo Xbox",
-    "Novidades","Rewards"
+    "Novidades","Rewards","Suporte"
 };
 static void hub_set_page(int page) {
-    if(page< HUB_HOME || page>HUB_REWARDS)page=HUB_HOME;
+    if(page< HUB_HOME || page>HUB_SUPPORT)page=HUB_HOME;
     if(g_hub_page==HUB_SEARCH && page!=HUB_SEARCH)SDL_StopTextInput();
     if(g_hub_page!=HUB_SEARCH && page==HUB_SEARCH)SDL_StartTextInput();
     g_hub_page=page;
@@ -472,7 +472,7 @@ static void hub_draw_header(const char *title,const char *subtitle) {
 }
 static void hub_draw_menu(void) {
     hub_draw_header("Painel principal","Biblioteca, conta Xbox e catalogo Cloud.");
-    for(int i=0;i<12;i++) {
+    for(int i=0;i<13;i++) {
         int y=207+i*36;
         uint32_t bg=i==g_menu_focus?ui_accent():XUI_C_PANEL;
         uint32_t fg=i==g_menu_focus?XUI_C_BG:XUI_C_TEXT;
@@ -803,6 +803,17 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,
              g_hub_page==HUB_FRIENDS?"A: perfil   B: voltar   X: atualizar   Y: convites":"A: detalhes   B: voltar   START: menu",0,0);
 }
+static void hub_draw_support(void) {
+    hub_draw_header("Suporte ORBITA","Canal de contato do projeto.");
+    xui_round_rect(&g_canvas,72,228,816,380,14,XUI_C_PANEL,245);
+    xui_text(&g_canvas,XUI_F_LABEL,112,290,ui_accent(),"PRECISA DE AJUDA?",0,420);
+    xui_text(&g_canvas,XUI_F_H2,112,350,XUI_C_TEXT,"Fale com a equipe ORBITA",0,700);
+    xui_text(&g_canvas,XUI_F_LABEL,112,420,XUI_C_DIM,"SUPORTE POR E-MAIL",0,340);
+    xui_text(&g_canvas,XUI_F_H2,112,466,ui_accent(),"enzol as140@gmail.com",0,650);
+    xui_text_wrap(&g_canvas,XUI_F_BODY,112,520,700,25,3,0,XUI_C_DIM,
+        "Ao entrar em contato, informe o modelo do aparelho, a versao do ArkOS e descreva o problema. Nunca envie sua senha ou tokens da conta Microsoft.");
+    xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,"B: voltar   |   START: menu",0,0);
+}
 static void hub_draw_rewards(const xbs_status_t *xbox) {
     (void)xbox;
     hub_draw_header("Microsoft Rewards","Consulte seus pontos e resgate premios no painel oficial.");
@@ -1125,6 +1136,7 @@ static void hub_draw_page(const msa_status_t *auth,const xbs_status_t *xbox,unsi
     else if(g_hub_page==HUB_OBTAIN)hub_draw_obtain();
     else if(g_hub_page==HUB_NEWS)hub_draw_news();
     else if(g_hub_page==HUB_REWARDS)hub_draw_rewards(xbox);
+    else if(g_hub_page==HUB_SUPPORT)hub_draw_support();
     else hub_draw_info(auth,xbox);
 }
 
@@ -1314,7 +1326,8 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                     else if(g_menu_focus==8)hub_set_page(HUB_MY_GAMES);
                     else if(g_menu_focus==9)hub_set_page(HUB_XBOX_GAMES);
                     else if(g_menu_focus==10)hub_set_page(HUB_NEWS);
-                    else hub_set_page(HUB_REWARDS);
+                    else if(g_menu_focus==11)hub_set_page(HUB_REWARDS);
+                    else hub_set_page(HUB_SUPPORT);
                 } else if(g_hub_page==HUB_SEARCH) {
                     if(!g_search_focus)hub_search_activate_key();
                     else {
@@ -1366,7 +1379,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 else hub_set_page(HUB_MENU);
                 break;
             case SDL_CONTROLLER_BUTTON_DPAD_UP:
-                if(g_hub_page==HUB_MENU)g_menu_focus=(g_menu_focus+11)%12;
+                if(g_hub_page==HUB_MENU)g_menu_focus=(g_menu_focus+12)%13;
                 else if(g_hub_page==HUB_FRIENDS) { xbs_status_t social; xbox_services_get_status(&social); if(social.friends_shown>0)g_social_focus=(g_social_focus+social.friends_shown-1)%social.friends_shown; }
                 else if(g_hub_page==HUB_SEARCH) {
                     if(g_search_focus)g_search_focus=0;
@@ -1382,7 +1395,7 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 }
                 g_hub_dirty=1;break;
             case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
-                if(g_hub_page==HUB_MENU)g_menu_focus=(g_menu_focus+1)%12;
+                if(g_hub_page==HUB_MENU)g_menu_focus=(g_menu_focus+1)%13;
                 else if(g_hub_page==HUB_FRIENDS) { xbs_status_t social; xbox_services_get_status(&social); if(social.friends_shown>0)g_social_focus=(g_social_focus+1)%social.friends_shown; }
                 else if(g_hub_page==HUB_SEARCH && !g_search_focus)g_search_key=(g_search_key+10)%30;
                 else if(g_hub_page==HUB_STORE) {
