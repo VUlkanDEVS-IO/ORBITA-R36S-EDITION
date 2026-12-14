@@ -1,5 +1,17 @@
 # ORBITA R36S Edition
 
+## 1.0.0-rc4 — Thermal and Adaptive Streaming Candidate
+
+RC4 focuses on the R36S RK3326 power and thermal budget while preserving responsive Cloud controls.
+
+- The launcher redraws at up to 30 Hz while idle. During a Cloud session, WebRTC is polled on a 1 ms wake cadence and the display is paced at approximately 60 Hz without a blocking SDL VSync call.
+- The requested stream profile follows the detected H.264 backend: hardware decode requests 1280×720 at 60 FPS / 2000 kbps; software fallback requests 640×360 at 30 FPS / 900 kbps to avoid keeping the RK3326 at sustained full load.
+- RTP loss adaptation reduces REMB by 15% after two consecutive one-second windows at approximately 5% loss or higher. After eight clean windows, bitrate recovers by 5%, bounded by the profile maximum.
+- Decoder output buffers are reused between frames, and the software decoder is limited to one FFmpeg thread for a cooler fallback on the quad-core handheld.
+- Ten-second diagnostics include input/decoded/upload/render FPS, dropped frames, selected decoder, and optional sysfs CPU temperature and battery percentage.
+
+**Important validation limit:** this is a CI candidate, not a physically validated performance claim. 720p60 is only requested when a hardware H.264 backend is detected; the actual FPS, temperature, battery drain, packet loss and end-to-end latency must still be measured on the R36S with the real Wi-Fi adapter. The software fallback intentionally prioritizes lower heat and stable input over a false 60 FPS promise.
+
 ## 1.0.0-rc3 — Performance and Controls Candidate
 
 RC3 starts from the working RC2 baseline. It fixes gamepad event routing during an active Cloud session: controller buttons are forwarded to the Xbox Cloud gamepad without also being interpreted by the launcher UI. Guide is reserved as the local stop-session control. This prevents the physical B button (mapped to Xbox A on this R36S layout) from accidentally triggering the launcher's B=stop action.
