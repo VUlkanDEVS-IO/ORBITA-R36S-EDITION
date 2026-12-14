@@ -27,6 +27,10 @@ const char *orbita_webrtc_local_candidate(orbita_webrtc_runtime *runtime, int in
 int orbita_webrtc_add_remote_candidate(orbita_webrtc_runtime *runtime, const char *candidate);
 int orbita_webrtc_set_answer(orbita_webrtc_runtime *runtime, const char *sdp);
 void orbita_webrtc_poll(orbita_webrtc_runtime *runtime);
+/* Snapshot of RTP, jitter-buffer, loss and media counters. */
+int orbita_webrtc_get_stats(orbita_webrtc_runtime *runtime, xcw_stats_t *out);
+/* [any thread] Force an IDR request after decoder recovery. */
+void orbita_webrtc_request_keyframe(orbita_webrtc_runtime *runtime);
 void orbita_webrtc_set_gamepad(orbita_webrtc_runtime *runtime, const xcp_gamepad_t *pad);
 void orbita_webrtc_close(orbita_webrtc_runtime *runtime);
 
