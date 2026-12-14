@@ -100,6 +100,30 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Publish public ORBITA 2.0 update
+        if: github.ref == 'refs/heads/fix/2.0-r36s-launch-input-catalog-fast'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.0.0-update1
+          target_commitish: fix/2.0-r36s-launch-input-catalog-fast
+          name: ORBITA R36S 2.0 - Update 1
+          body: |
+            ORBITA R36S 2.0 public corrective build for ArkOS / R36S RK3326 AArch64.
+
+            Changes:
+            - Live Xbox Cloud entitlement validation for catalog titles; local account cache no longer incorrectly routes eligible titles to the Microsoft Store QR.
+            - Correct physical R36S menu buttons: B confirms and A backs out. In-game Xbox button mapping is preserved.
+            - Incremental catalogue loading, popular/new title prioritization, lighter cover downloads and a smaller decoded-cover cache.
+
+            This is a prerelease. Real R36S launch and streaming behavior should still be validated on-device.
+          prerelease: true
+          make_latest: false
+          files: |
+            ORBITA-R36S-2.0-dev-ARM64.zip
+            ORBITA-R36S-2.0-dev-ARM64.zip.sha256
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Publish public RC4 download
         if: github.ref == 'refs/heads/release-1.0-rc4'
         uses: softprops/action-gh-release@v2
