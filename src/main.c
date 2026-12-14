@@ -317,6 +317,7 @@ int main(int argc,char **argv) {
     orbita_audio_output *audio = audio_subsystem_ok ? orbita_audio_open() : NULL;
     if(audio) orbita_log("AUDIO","SDL 48kHz stereo + Opus decoder ready");
     else orbita_log("AUDIO","SDL/Opus output unavailable: %s; UI continues",SDL_GetError());
+    orbita_xui_set_audio_output(audio);
 
     video_decoder=orbita_h264_decoder_create();
     orbita_h264_status decoder_status;
