@@ -898,22 +898,18 @@ static void show_notice(const char *s) {
 static void hub_play_game(const oc_game_t *game) {
     if(!game)return;
     xbs_cloud_game_t account_game;
-    xbs_status_t account_status;
     memset(&account_game,0,sizeof(account_game));
-    memset(&account_status,0,sizeof(account_status));
     int account_entitled = xbox_services_cloud_game_find(game->product,&account_game) &&
         (account_game.flags & XBS_GAME_CLOUD) && account_game.title_id[0];
-    xbox_services_get_status(&account_status);
     if(!game->is_cloud && !account_entitled) {
         show_notice("Este titulo e somente Console ou nao tem permissao Cloud nesta conta.");
         g_hub_dirty=1;
         return;
     }
-    if(account_status.cloud_library_ok && !account_entitled) {
-        show_notice("Jogo nao liberado para Cloud nesta conta (compra, Game Pass ou F2P).");
-        g_hub_dirty=1;
-        return;
-    }
+    /* The cached library is a UI hint, not the final authority: the F2P
+       endpoint can be temporarily unavailable. xs_resolve_title performs
+       the live GSSV entitlement check and chooses the correct offering before
+       any session is created. */
     oc_touch_recent(game->product);
     hub_set_page(HUB_HOME);
     if(g_play_callback)g_play_callback(g_stream_user,game->product);
