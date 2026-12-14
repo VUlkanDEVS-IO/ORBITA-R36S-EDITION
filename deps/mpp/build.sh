@@ -18,7 +18,7 @@ cmake -S "$SRC" -B "$SRC/build-orbita" \
   -DCMAKE_INSTALL_PREFIX="$PREFIX" \
   -DMPP_PROJECT_NAME=rockchip_mpp \
   -DBUILD_TEST=OFF
-cmake --build "$SRC/build-orbita" --parallel 2 --target rockchip_mpp_static
+cmake --build "$SRC/build-orbita" --parallel 2
 cmake --install "$SRC/build-orbita"
 test -f "$PREFIX/lib/librockchip_mpp.a"
 test -f "$PREFIX/include/rockchip/rk_mpi.h"
