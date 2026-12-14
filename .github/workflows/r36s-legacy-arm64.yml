@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-r36s:
@@ -34,8 +34,8 @@ jobs:
         shell: bash
         run: |
           set -eux
-          docker run --rm --platform linux/arm64 \
-            -v "$GITHUB_WORKSPACE:/work" -w /work \
+          docker run --rm --platform linux/arm64 \\
+            -v "$GITHUB_WORKSPACE:/work" -w /work \\
             ubuntu:18.04 bash -euxo pipefail -c '
               cat > /etc/apt/sources.list <<EOF
           deb [trusted=yes] http://ports.ubuntu.com/ubuntu-ports bionic main universe
@@ -44,8 +44,8 @@ jobs:
           deb [trusted=yes] http://ports.ubuntu.com/ubuntu-ports bionic-backports main universe
           EOF
               apt-get -o Acquire::Check-Valid-Until=false update
-              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-                build-essential pkg-config libsdl2-dev libcurl4-openssl-dev libopus-dev libdrm-dev libudev-dev \
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \\
+                build-essential pkg-config libsdl2-dev libcurl4-openssl-dev libopus-dev libdrm-dev libudev-dev \\
                 ca-certificates curl git binutils file python3 zip dpkg-dev
               curl -fL --retry 3 -o /tmp/cmake.tar.gz https://github.com/Kitware/CMake/releases/download/v3.22.6/cmake-3.22.6-linux-aarch64.tar.gz
               mkdir -p /opt/cmake
@@ -99,3 +99,23 @@ jobs:
             ORBITA-R36S-1.0.0-rc1-ARM64.zip.sha256
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish public RC1 download
+        if: github.ref == 'refs/heads/release-1.0-rc1'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0-rc1
+          name: ORBITA R36S 1.0.0 RC1
+          body: |
+            ORBITA R36S 1.0.0 Release Candidate 1.
+            
+            ArkOS / R36S RK3326 AArch64. Extract ORBITA.sh and ORBITA/ into /roms/ports/.
+            
+            This is a release candidate. Streaming, audio, hardware decoding, and full physical-device behavior remain subject to on-device validation.
+          prerelease: true
+          make_latest: false
+          files: |
+            ORBITA-R36S-1.0.0-rc1-ARM64.zip
+            ORBITA-R36S-1.0.0-rc1-ARM64.zip.sha256
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
