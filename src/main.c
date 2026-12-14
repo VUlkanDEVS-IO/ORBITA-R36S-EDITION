@@ -377,7 +377,8 @@ int main(int argc,char **argv) {
                 orbita_cloud_stream_request_keyframe(cloud_stream);
             orbita_stream_status ss;orbita_cloud_stream_get_status(cloud_stream,&ss);
             orbita_xui_stream_status(ss.message,(int)ss.phase);
-            if(ss.phase==ORBITA_STREAM_FAILED)orbita_xui_video_stop();
+            if(ss.phase==ORBITA_STREAM_FAILED || ss.phase==ORBITA_STREAM_STOPPED)
+                orbita_xui_video_stop();
         }
         if(video_decoder && orbita_h264_decoder_copy_latest(video_decoder,
             video_y,sizeof(video_y),video_u,sizeof(video_u),video_v,sizeof(video_v),&video_sequence)>0) {
