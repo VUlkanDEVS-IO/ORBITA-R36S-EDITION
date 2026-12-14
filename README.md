@@ -1,3 +1,9 @@
+## 1.3.2 — R36S controller correction
+
+- Fixes the vertical-axis sign path: SDL Y values are kept in their native convention and the Xbox input serializer applies the wire-format inversion exactly once. Both left and right sticks are covered by an input-packet smoke test.
+- During an active Cloud session, the R36S FN/Guide button is forwarded as Xbox Nexus instead of being consumed as a local stop command. This keeps the stream alive while opening the Xbox guide overlay.
+- Keeps the 640×360@30 conservative video request until real R36S decoder, upload and render metrics justify a higher profile. The existing ten-second metrics remain the basis for the next video tuning pass.
+
 # ORBITA R36S Edition
 
 ## 1.0.0-rc4 — Thermal and Adaptive Streaming Candidate
@@ -83,7 +89,7 @@ This branch adds the first release-candidate packaging and UI pass for the R36S 
 - X: toggle a favorite while browsing search results.
 - Y: refresh the current account page or catalog, depending on the open page.
 - Start: open the navigation hub while browsing; during a Cloud session it is forwarded to the game.
-- During active Cloud gameplay, A/B/Start/Back and sticks are sent to Xbox only; Guide is reserved to stop the session. This prevents the launcher from interpreting the game's B input as a local stop command.
+- During active Cloud gameplay, A/B/Start/Back, sticks and Guide/FN are sent to Xbox only; Guide opens the Xbox Nexus menu and does not stop the local stream.
 - In the login screen, A retries after a failure and Y cancels an active device-code request.
 
 ## Install
