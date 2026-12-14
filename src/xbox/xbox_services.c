@@ -2,6 +2,7 @@
 #include "xbox_services.h"
 #include "../auth/msa_auth.h"
 #include "cJSON.h"
+#include "../../third_party/orbita/source/login/xc_port.h"
 #include <curl/curl.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -221,6 +222,56 @@ static int xbs_fetch_achievements(const char *token,const char *uhs,const char *
     cJSON_Delete(root);
     return 0;
 }
+static int xbs_valid_avatar_key(const char *key,int allow_profile) {
+    if(!key||!*key||strlen(key)>23)return 0;
+    if(allow_profile&&strcmp(key,"profile")==0)return 1;
+    for(const char *p=key;*p;p++)if(*p<'0'||*p>'9')return 0;
+    return 1;
+}
+static int xbs_download_avatar(const char *url,const char *key) {
+    if(!url||strncmp(url,"https://",8)!=0||!xbs_valid_avatar_key(key,1))return -1;
+    char path[96];
+    snprintf(path,sizeof(path),"account/avatars/%s.jpg",key);
+    unsigned char probe[1];
+    if(xc_store_load(path,probe,sizeof(probe))>0)return 0;
+    CURL *curl=curl_easy_init();
+    if(!curl)return -1;
+    xbs_buffer_t image={0};
+    curl_easy_setopt(curl,CURLOPT_URL,url);
+    curl_easy_setopt(curl,CURLOPT_HTTPGET,1L);
+    curl_easy_setopt(curl,CURLOPT_WRITEFUNCTION,xbs_write);
+    curl_easy_setopt(curl,CURLOPT_WRITEDATA,&image);
+    curl_easy_setopt(curl,CURLOPT_CONNECTTIMEOUT,4L);
+    curl_easy_setopt(curl,CURLOPT_TIMEOUT,8L);
+    curl_easy_setopt(curl,CURLOPT_NOSIGNAL,1L);
+    curl_easy_setopt(curl,CURLOPT_FOLLOWLOCATION,0L);
+    curl_easy_setopt(curl,CURLOPT_SSL_VERIFYPEER,1L);
+    curl_easy_setopt(curl,CURLOPT_SSL_VERIFYHOST,2L);
+#if LIBCURL_VERSION_NUM >= 0x075500
+    curl_easy_setopt(curl,CURLOPT_PROTOCOLS_STR,"https");
+#endif
+    long status=0;
+    CURLcode result=curl_easy_perform(curl);
+    curl_easy_getinfo(curl,CURLINFO_RESPONSE_CODE,&status);
+    curl_easy_cleanup(curl);
+    int ok=result==CURLE_OK&&status>=200&&status<300&&image.data&&image.size>16;
+    if(ok)ok=xc_store_save(path,image.data,image.size)==0;
+    free(image.data);
+    return ok?0:-1;
+}
+int xbox_services_read_avatar(const char *key,unsigned char **data,size_t *size) {
+    if(!data||!size||!xbs_valid_avatar_key(key,1))return -1;
+    *data=NULL;*size=0;
+    char path[96];
+    snprintf(path,sizeof(path),"account/avatars/%s.jpg",key);
+    size_t cap=512u*1024u;
+    unsigned char *buffer=(unsigned char*)malloc(cap);
+    if(!buffer)return -1;
+    int n=xc_store_load(path,buffer,cap);
+    if(n<=0||(size_t)n==cap){free(buffer);return -1;}
+    *data=buffer;*size=(size_t)n;
+    return 0;
+}
 static void *xbs_worker(void *unused) {
     (void)unused;
     xbs_status_t next;
@@ -238,6 +289,15 @@ static void *xbs_worker(void *unused) {
         if(friends==0&&next.friends_shown>0)
             presence=xbs_fetch_presence(token,user_hash,xuid,&next);
         else if(friends==0)presence=0;
+        if(profile==0&&next.profile.avatar_url[0])
+            (void)xbs_download_avatar(next.profile.avatar_url,"profile");
+        if(friends==0) {
+            for(int i=0;i<next.friends_shown;i++) {
+                xbs_friend_t *friend=&next.friends[i];
+                if(friend->avatar_url[0]&&friend->xuid[0])
+                    (void)xbs_download_avatar(friend->avatar_url,friend->xuid);
+            }
+        }
         int achievements=xbs_fetch_achievements(token,user_hash,xuid,&next);
         next.profile_ok=profile==0;
         next.friends_ok=friends==0;

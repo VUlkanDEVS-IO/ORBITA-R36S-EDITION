@@ -1,5 +1,11 @@
 # ORBITA R36S Edition
 
+## Build 0.14 — Xbox Profile Avatars
+
+- Profile and People avatar URLs are downloaded over verified HTTPS and cached under ORBITA account data.
+- The profile screen shows the authenticated account avatar; the Friends screen shows avatars for contacts returned by Xbox People.
+- Avatar cache keys are restricted to the literal `profile` key or numeric XUID strings; image files remain inside the private ORBITA data directory.
+
 ## Build 0.13 — Xbox Friends Presence
 
 - The Friends page now attempts to show online/away/offline and active game text using the Xbox Presence People group. Privacy-filtered data is shown as unavailable rather than inferred.

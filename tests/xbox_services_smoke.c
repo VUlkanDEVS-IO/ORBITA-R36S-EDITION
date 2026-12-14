@@ -4,6 +4,9 @@
 #include <string.h>
 #include <time.h>
 int main(void) {
+    unsigned char *avatar=NULL;
+    size_t avatar_size=0;
+    if(xbox_services_read_avatar("../outside",&avatar,&avatar_size)==0)return 5;
     xbs_status_t status;
     xbox_services_get_status(&status);
     if(status.state!=XBS_IDLE)return 1;
@@ -17,6 +20,6 @@ int main(void) {
     if(status.state!=XBS_FAILED)return 3;
     if(strstr(status.error,"Token Xbox Live")==NULL)return 4;
     xbox_services_shutdown();
-    puts("Xbox account service no-session smoke: PASS");
+    puts("Xbox account service no-session and avatar-path smoke: PASS");
     return 0;
 }

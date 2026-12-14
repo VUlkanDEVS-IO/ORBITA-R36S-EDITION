@@ -130,7 +130,7 @@ int main(int argc,char **argv) {
     if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK)
         orbita_log("FATAL","libcurl global initialization failed");
     SDL_LogSetAllPriority(SDL_LOG_PRIORITY_INFO);
-    orbita_log("BOOT","ORBITA R36S Build 0.13 - Xbox friends presence");
+    orbita_log("BOOT","ORBITA R36S Build 0.14 - Xbox profile avatars");
 
     orbita_r36s_hw_info hw;
     orbita_r36s_hw_probe(&hw);
@@ -152,11 +152,11 @@ int main(int argc,char **argv) {
     SDL_GameControllerEventState(SDL_ENABLE);
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"1");
 
-    SDL_Window *window=SDL_CreateWindow("ORBITA R36S - BUILD 0.13",
+    SDL_Window *window=SDL_CreateWindow("ORBITA R36S - BUILD 0.14",
         SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,640,480,SDL_WINDOW_FULLSCREEN);
     if (!window) {
         orbita_log("WARN","fullscreen window failed: %s",SDL_GetError());
-        window=SDL_CreateWindow("ORBITA R36S - BUILD 0.13",
+        window=SDL_CreateWindow("ORBITA R36S - BUILD 0.14",
             SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,640,480,0);
     }
     if (!window) {

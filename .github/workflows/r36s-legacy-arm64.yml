@@ -85,14 +85,14 @@ jobs:
                 fi
               done
               ldd dist/ORBITA/orbita/bin/orbita-r36s
-              printf "ORBITA R36S DEV 0.13 - XBOX FRIEND PRESENCE\\nTarget: R36S RK3326 AArch64\\nBuild sysroot: Ubuntu 18.04 / GLIBC 2.27\\nSDL2: 960x720 logical interface adapted to 640x480\\nHome: Fortnite and Stumble Guys only when present in the official Cloud catalogue\\nLibrary: Favorites and Recently Played pages with cached cover cards\\nAccount: separate GSSV and Xbox Live XSTS tokens; profile and achievements queried asynchronously\\nFriends: Xbox People list plus presence state and active title when service/privacy permit\\nPresence: Xbox userpresence People group endpoint; explicit unavailable state when filtered\\nSettings: A/Y refresh catalog; X refreshes Xbox account services\\nStore: informational only; no in-app purchases\\nStreaming: GSSV/WebRTC/Opus/H.264 compile in CI; real xCloud playback is unverified\\nValidation: no physical R36S session or hardware decoder has been verified; development build only\\nInstall: extract ORBITA.sh and ORBITA/ into /roms/ports/\\n" > dist/BUILD-INFO.txt
-              (cd dist && zip -9 -r ../ORBITA-R36S-DEV-0.13-XBOX-PRESENCE-ARM64.zip ORBITA.sh ORBITA BUILD-INFO.txt)
+              printf "ORBITA R36S DEV 0.14 - XBOX PROFILE AVATARS\\nTarget: R36S RK3326 AArch64\\nBuild sysroot: Ubuntu 18.04 / GLIBC 2.27\\nSDL2: 960x720 logical interface adapted to 640x480\\nHome: Fortnite and Stumble Guys only when present in the official Cloud catalogue\\nLibrary: Favorites and Recent pages with cached cover cards\\nAccount: profile, People, achievements and presence data queried asynchronously\\nAvatars: profile and first eight People avatars downloaded over verified HTTPS and cached locally\\nStorage: avatar keys restricted to profile or numeric XUID; private files stored through the ORBITA data directory\\nFriends: state and active title when Xbox Presence API and privacy settings permit\\nStore: informational only; no in-app purchases\\nStreaming: GSSV/WebRTC/Opus/H.264 compile in CI; real xCloud playback unverified\\nValidation: no physical R36S session or hardware decoder has been verified; development build only\\nInstall: extract ORBITA.sh and ORBITA/ into /roms/ports/\\n" > dist/BUILD-INFO.txt
+              (cd dist && zip -9 -r ../ORBITA-R36S-DEV-0.14-XBOX-AVATARS-ARM64.zip ORBITA.sh ORBITA BUILD-INFO.txt)
             '
 
       - name: Upload compatible binaries
         uses: actions/upload-artifact@v4
         with:
-          name: ORBITA-R36S-DEV-0.13-XBOX-PRESENCE-ARM64
-          path: ORBITA-R36S-DEV-0.13-XBOX-PRESENCE-ARM64.zip
+          name: ORBITA-R36S-DEV-0.14-XBOX-AVATARS-ARM64
+          path: ORBITA-R36S-DEV-0.14-XBOX-AVATARS-ARM64.zip
           if-no-files-found: error
           retention-days: 30

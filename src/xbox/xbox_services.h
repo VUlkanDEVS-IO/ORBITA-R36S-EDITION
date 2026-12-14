@@ -17,4 +17,5 @@ typedef struct {
 int xbox_services_refresh_async(void);
 void xbox_services_get_status(xbs_status_t *out);
 void xbox_services_shutdown(void);
+int xbox_services_read_avatar(const char *key,unsigned char **data,size_t *size);
 #endif

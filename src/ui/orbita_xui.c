@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <strings.h>
 
 #define XW 960
 #define XH 720
@@ -41,6 +42,17 @@ static oc_game_t g_games[ROW_COUNT][ROW_LIMIT];
 static int g_row_map[ROW_COUNT];
 static int g_row_count[ROW_COUNT];
 static cover_slot_t g_covers[COVER_CACHE];
+#define XBOX_AVATAR_CACHE 9
+typedef struct {
+    char id[24];
+    uint32_t large[64*64];
+    uint32_t small[32*32];
+    xui_image_t large_image;
+    xui_image_t small_image;
+    unsigned long age;
+} xbox_avatar_slot_t;
+static xbox_avatar_slot_t g_xbox_avatars[XBOX_AVATAR_CACHE];
+static unsigned long g_xbox_avatar_age;
 static char g_hero_id[24];
 static uint32_t *g_hero_pixels;
 static xui_image_t g_hero_image;
@@ -103,6 +115,42 @@ static cover_slot_t *cover_slot(const char *id) {
     s->pixels=px;s->image.px=px;s->image.w=w;s->image.h=h;s->image.stride=w;s->image.fmt=XUI_FMT_XRGB;
     s->age=++g_age;
     return s;
+}
+static xbox_avatar_slot_t *xbox_avatar_slot(const char *key) {
+    if(!key||!*key)return NULL;
+    for(int i=0;i<XBOX_AVATAR_CACHE;i++) {
+        if(g_xbox_avatars[i].id[0]&&strcmp(g_xbox_avatars[i].id,key)==0) {
+            g_xbox_avatars[i].age=++g_xbox_avatar_age;
+            return &g_xbox_avatars[i];
+        }
+    }
+    int victim=0;
+    for(int i=0;i<XBOX_AVATAR_CACHE;i++) {
+        if(!g_xbox_avatars[i].id[0]){victim=i;break;}
+        if(g_xbox_avatars[i].age<g_xbox_avatars[victim].age)victim=i;
+    }
+    unsigned char *jpg=NULL;size_t bytes=0;
+    if(xbox_services_read_avatar(key,&jpg,&bytes)!=0)return NULL;
+    uint32_t *pixels=NULL;int w=0,h=0;
+    int rc=decode_jpeg(jpg,bytes,&pixels,&w,&h);free(jpg);
+    if(rc!=0)return NULL;
+    xbox_avatar_slot_t *slot=&g_xbox_avatars[victim];
+    xui_image_t source={pixels,w,h,w,XUI_FMT_XRGB};
+    xui_scale_cover(slot->large,64,64,&source);
+    xui_scale_cover(slot->small,32,32,&source);
+    free(pixels);
+    snprintf(slot->id,sizeof(slot->id),"%s",key);
+    slot->large_image.px=slot->large;slot->large_image.w=64;slot->large_image.h=64;
+    slot->large_image.stride=64;slot->large_image.fmt=XUI_FMT_XRGB;
+    slot->small_image.px=slot->small;slot->small_image.w=32;slot->small_image.h=32;
+    slot->small_image.stride=32;slot->small_image.fmt=XUI_FMT_XRGB;
+    slot->age=++g_xbox_avatar_age;
+    return slot;
+}
+static const xui_image_t *get_xbox_avatar(const char *key,int large) {
+    xbox_avatar_slot_t *slot=xbox_avatar_slot(key);
+    if(!slot)return NULL;
+    return large?&slot->large_image:&slot->small_image;
 }
 static const xui_image_t *get_cover(void *unused,const char *id) {
     (void)unused;cover_slot_t *s=cover_slot(id);return s?&s->image:NULL;
@@ -451,6 +499,11 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
         } else {
             const char *gt=xbox->profile.modern_gamertag[0]?xbox->profile.modern_gamertag:xbox->profile.gamertag;
             xui_text(&g_canvas,XUI_F_LABEL,108,278,XUI_C_DIM,"GAMERTAG",0,220);
+            const xui_image_t *avatar=get_xbox_avatar("profile",1);
+            if(avatar) {
+                xui_round_rect(&g_canvas,760,270,80,80,12,XUI_C_BUTTON,255);
+                xui_blit(&g_canvas,avatar,768,278,9);
+            }
             xui_text(&g_canvas,XUI_F_H2,108,320,XUI_C_ACCENT,gt,0,620);
             if(xbox->profile.display_name[0]) {
                 xui_text(&g_canvas,XUI_F_LABEL,108,366,XUI_C_DIM,"NOME DE EXIBICAO",0,300);
@@ -484,7 +537,12 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
                 const char *activity=f->current_game[0]?f->current_game:f->rich_presence;
                 const char *presence=xbox->presence_ok?(f->presence_state[0]?f->presence_state:"Indisponivel"):"Indisponivel";
                 uint32_t presence_color=strcasecmp(presence,"online")==0?XUI_C_ACCENT:XUI_C_DIM;
-                xui_text(&g_canvas,XUI_F_BODY,112,y,XUI_C_TEXT,name,0,390);
+                const xui_image_t *avatar=get_xbox_avatar(f->xuid,0);
+                if(avatar) {
+                    xui_round_rect(&g_canvas,108,y-23,36,36,8,XUI_C_BUTTON,255);
+                    xui_blit(&g_canvas,avatar,110,y-21,5);
+                }
+                xui_text(&g_canvas,XUI_F_BODY,154,y,XUI_C_TEXT,name,0,350);
                 if(f->gamerscore[0])
                     xui_text(&g_canvas,XUI_F_LABEL,505,y,XUI_C_DIM,f->gamerscore,0,75);
                 if(activity[0])
@@ -559,7 +617,11 @@ void orbita_xui_draw(unsigned now_ms) {
     }
     msa_status_t a;msa_auth_get_status(&a);
     xbs_status_t xbox;xbox_services_get_status(&xbox);
-    if(xbox.generation!=g_xbox_generation){g_xbox_generation=xbox.generation;g_hub_dirty=1;}
+    if(xbox.generation!=g_xbox_generation){
+        g_xbox_generation=xbox.generation;
+        memset(g_xbox_avatars,0,sizeof(g_xbox_avatars));
+        g_hub_dirty=1;
+    }
     int authenticated=a.state==MSA_AUTHENTICATED;
     int busy=oc_busy();
     if(!authenticated && g_hub_page!=HUB_HOME)hub_set_page(HUB_HOME);
