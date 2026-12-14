@@ -19,6 +19,7 @@
 #include "xc_i18n.h"   /* v0.21.38 */
 #include "xui.h"
 #include "xui_assets.h"
+#include "qrcodegen.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -725,6 +726,38 @@ static xui_rect_t st_dots_rect(const xui_view_t *v, const xui_status_t *s) {
     return r;
 }
 
+/* QR offline para o device-code da Microsoft. O conteúdo vem de
+ * verification_uri; não há URL nem código fictício embutido no app. */
+static void draw_login_qr(xui_canvas_t *c, const char *payload, int x, int y, int side) {
+    uint8_t qr[qrcodegen_BUFFER_LEN_MAX], tmp[qrcodegen_BUFFER_LEN_MAX];
+    if (!payload || !payload[0] ||
+        !qrcodegen_encodeText(payload, tmp, qr, qrcodegen_Ecc_MEDIUM,
+                              qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX,
+                              qrcodegen_Mask_AUTO, true)) {
+        xui_round_rect(c, x, y, side, side, 10, XUI_C_PANEL, 255);
+        xui_text_center(c, XUI_F_LABEL, x + 8, side - 16, y + side / 2,
+                        XUI_C_DIM, "QR indisponivel", 0);
+        return;
+    }
+    int n = qrcodegen_getSize(qr);
+    const int quiet = 4;
+    int modules = n + quiet * 2;
+    int cell = side / modules;
+    if (cell < 1) return;
+    int actual = modules * cell;
+    int ox = x + (side - actual) / 2;
+    int oy = y + (side - actual) / 2;
+    xui_round_rect(c, x, y, side, side, 10, XUI_C_TEXT, 255);
+    xui_round_frame(c, x, y, side, side, 10, 2, XUI_C_ACCENT);
+    for (int yy = 0; yy < n; yy++) {
+        for (int xx = 0; xx < n; xx++) {
+            if (qrcodegen_getModule(qr, xx, yy))
+                xui_fill(c, ox + (xx + quiet) * cell,
+                         oy + (yy + quiet) * cell, cell, cell, 0x000000u);
+        }
+    }
+}
+
 static void render_status(xui_view_t *v, xui_canvas_t *c, const xui_status_t *s, const char *version, int phase) {
     /* fundo: a camada do hero atual bem escurecida (continuidade com a home) */
     xui_copy_from(c, v->bg, v->w, c->clip);
@@ -743,19 +776,45 @@ static void render_status(xui_view_t *v, xui_canvas_t *c, const xui_status_t *s,
     }
     y += 40;
     if (s->kind == XUI_ST_LOGIN) {
-        int n = xui_text_wrap(c, XUI_F_BODY, x, y, w, 0, 2, 0, XUI_C_DIM,
-                              s->text ? s->text : L("No celular ou no PC, acesse:"));
-        y += n * xui_line_h(XUI_F_BODY) + 8;
-        xui_text(c, XUI_F_ROW, x, y, XUI_C_TEXT, s->url, 0, w);
-        y += 34;
-        xui_text(c, XUI_F_BODY, x, y, XUI_C_DIM, L("e digite o código:"), 0, w);
-        y += 18;
-        int cw = xui_text_width(XUI_F_CODE, s->code ? s->code : "", 5);
-        int bw = cw + 64, bx = px + (pw - bw) / 2;
-        xui_round_rect(c, bx, y, bw, 96, 10, XUI_C_BUTTON, 255);
-        xui_text(c, XUI_F_CODE, bx + 32, y + 70, XUI_C_TEXT, s->code, 5, 0);
-        y += 96 + 30;
-        if (s->detail) xui_text(c, XUI_F_LABEL, x, y, XUI_C_FAINT, s->detail, 0, w);
+        if (s->qr_payload && s->qr_payload[0] && s->code && s->code[0]) {
+            const int qr_side = 190;
+            int qx = x + 2, qy = py + 116;
+            draw_login_qr(c, s->qr_payload, qx, qy, qr_side);
+
+            int tx = qx + qr_side + 26;
+            int tw = x + w - tx;
+            int ty = py + 120;
+            xui_text_wrap(c, XUI_F_BODY, tx, ty, tw, 0, 2, 0, XUI_C_DIM,
+                          "Escaneie o QR ou acesse:");
+            ty += 52;
+            xui_text_wrap(c, XUI_F_ROW, tx, ty, tw, 0, 2, 0, XUI_C_ACCENT,
+                          s->url);
+            ty += 56;
+            xui_text(c, XUI_F_BODY, tx, ty, XUI_C_DIM,
+                     "Digite o codigo exibido:", 0, tw);
+            ty += 20;
+            int cw = xui_text_width(XUI_F_CODE, s->code, 4);
+            int bw = cw + 36;
+            if (bw > tw) bw = tw;
+            int bx = tx + (tw - bw) / 2;
+            xui_round_rect(c, bx, ty, bw, 88, 10, XUI_C_BUTTON, 255);
+            xui_round_frame(c, bx, ty, bw, 88, 10, 2, XUI_C_ACCENT);
+            xui_text_center(c, XUI_F_CODE, bx + 8, bw - 16, ty + 64,
+                            XUI_C_TEXT, s->code, 4);
+            if (s->detail)
+                xui_text(c, XUI_F_LABEL, x, py + ph - 22, XUI_C_FAINT,
+                         s->detail, 0, w);
+        } else {
+            int n = xui_text_wrap(c, XUI_F_BODY, x, y, w, 0, 2, 0, XUI_C_DIM,
+                                  s->text ? s->text : L("Conectando à Microsoft..."));
+            y += n * xui_line_h(XUI_F_BODY) + 8;
+            if (s->detail) xui_text(c, XUI_F_LABEL, x, y, XUI_C_FAINT, s->detail, 0, w);
+            for (int i = 0; i < 3; i++) {
+                int on = (phase % 3) == i;
+                xui_circle(c, px + pw / 2 - 22 + i * 22, py + ph - 64,
+                           on ? 7 : 5, on ? XUI_C_ACCENT : XUI_C_FAINT, 255);
+            }
+        }
     } else {
         int n = xui_text_wrap(c, XUI_F_BODY, x, y, w, 0, 4, 0, XUI_C_DIM, s->text);
         y += n * xui_line_h(XUI_F_BODY) + 6;
