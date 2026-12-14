@@ -26,7 +26,6 @@ PKG_CONFIG_PATH="/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/lib/pkgconfig:/usr/sh
 ./configure \
   --prefix="$PREFIX" \
   --arch=aarch64 --cpu=cortex-a35 \
-  --enable-cross-compile \
   --cc=gcc --ar=ar --ranlib=ranlib \
   --enable-static --disable-shared \
   --disable-programs --disable-doc --disable-debug \
