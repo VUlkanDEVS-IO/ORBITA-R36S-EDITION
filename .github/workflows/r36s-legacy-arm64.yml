@@ -9,6 +9,7 @@ on:
       - 'CMakeLists.txt'
       - 'src/**'
       - 'third_party/**'
+      - 'deps/**'
       - 'tests/**'
       - 'config/**'
       - 'packaging/**'
