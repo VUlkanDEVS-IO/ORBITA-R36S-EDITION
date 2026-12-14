@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include <SDL.h>
+#include <curl/curl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -90,6 +91,8 @@ static void handle_event(const SDL_Event *e,int *running) {
 int main(int argc,char **argv) {
     (void)argc;(void)argv;
     orbita_log_init();
+    if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK)
+        orbita_log("FATAL","libcurl global initialization failed");
     SDL_LogSetAllPriority(SDL_LOG_PRIORITY_INFO);
     orbita_log("BOOT","ORBITA R36S Build 0.10 - Linux ARM64 platform probe");
 
@@ -192,6 +195,7 @@ int main(int argc,char **argv) {
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     SDL_Quit();
+    curl_global_cleanup();
     orbita_log("SHUTDOWN","clean exit");
     orbita_log_close();
     return 0;
