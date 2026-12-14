@@ -61,6 +61,7 @@ typedef struct {
     char  offering[16];     /* "xgpuweb" ou "xgpuwebf2p" */
     char  host[128];        /* região, ex. "brs.core.gssv-play-prod.xboxlive.com" */
     char *gs_token;         /* Bearer do GSSV (malloc) */
+    char *gssv_token;       /* XSTS para o relying party GSSV (malloc, secreto) */
     char *refresh;          /* refresh MSA atual (malloc) — passport e re-login */
     char *passport;         /* cache do token do /connect (malloc) */
     int   reauths;          /* quantos 401 já viraram re-login */
@@ -79,6 +80,10 @@ int  xs_creds_load(xs_creds_t *c, xc_err_t *e);
 /* refresh -> user.auth -> XSTS (gssv) -> /v2/login/user da `offering`.
  * Rotaciona c->refresh (e grava no TOKEN.TXT). XS_ELOGIN = invalid_grant. */
 int  xs_creds_login(xs_creds_t *c, xc_err_t *e);
+/* Resolve a Microsoft Store ProductId through authenticated /v2/titles. */
+int  xs_resolve_title(xs_creds_t *c, const char *product_id,
+                      char *title_id, size_t title_capacity,
+                      int *use_f2p, unsigned *title_flags, xc_err_t *e);
 /* Token do /connect: login.live.com/oauth20_token.srf com o refresh e o
  * escopo PURPOSE_XBOX_CLOUD_CONSOLE_TRANSFER_TOKEN (= fetch_passport_token). */
 int  xs_creds_passport(xs_creds_t *c, xc_err_t *e);
