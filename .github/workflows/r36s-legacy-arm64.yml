@@ -16,10 +16,6 @@ on:
       - 'orbita.sh'
       - 'README.md'
 
-concurrency:
-  group: orbita-r36s-${{ github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
 
