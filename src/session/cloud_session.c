@@ -20,6 +20,7 @@ struct orbita_cloud_session {
     char host[128];
     char path[192];
     char title_id[48];
+    int curl_initialized;
 };
 
 static void secret_free(char **p) {
@@ -90,6 +91,7 @@ static int gssv_request(orbita_cloud_session *s,const char *method,const char *p
     h=curl_slist_append(h,"Accept: application/json");
     h=curl_slist_append(h,"Content-Type: application/json");
     h=curl_slist_append(h,"X-Gssv-Client: XboxComBrowser");
+    h=curl_slist_append(h,"X-MS-Device-Info: {\\"appInfo\\":{\\"env\\":{\\"clientAppId\\":\\"www.xbox.com\\",\\"clientAppType\\":\\"browser\\",\\"clientAppVersion\\":\\"26.1.97\\",\\"clientSdkVersion\\":\\"10.3.7\\",\\"httpEnvironment\\":\\"prod\\",\\"sdkInstallId\\":\\"\\"}},\\"dev\\":{\\"browser\\":{\\"browserName\\":\\"chrome\\",\\"browserVersion\\":\\"140.0.3485.54\\"},\\"displayInfo\\":{\\"dimensions\\":{\\"heightInPixels\\":720,\\"widthInPixels\\":1280},\\"pixelDensity\\":{\\"dpiX\\":1,\\"dpiY\\":1}},\\"hw\\":{\\"make\\":\\"Microsoft\\",\\"model\\":\\"unknown\\",\\"sdktype\\":\\"web\\"},\\"os\\":{\\"name\\":\\"android\\",\\"platform\\":\\"desktop\\",\\"ver\\":\\"22631.2715\\"}}}");
     h=curl_slist_append(h,auth);
     int rc=request(url,method,h,body,response,status);
     curl_slist_free_all(h);return rc;
@@ -116,8 +118,9 @@ static int get_passport(orbita_cloud_session *s) {
 }
 orbita_cloud_session *orbita_cloud_session_open(void) {
     orbita_cloud_session *s=calloc(1,sizeof(*s));if(!s)return NULL;
-    if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK ||
-       msa_auth_copy_cloud_credentials(&s->gs_token,&s->refresh_token,s->host,sizeof(s->host))!=0) {
+    if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK){free(s);return NULL;}
+    s->curl_initialized=1;
+    if(msa_auth_copy_cloud_credentials(&s->gs_token,&s->refresh_token,s->host,sizeof(s->host))!=0) {
         orbita_cloud_session_close(s);return NULL;
     }
     return s;
@@ -270,5 +273,5 @@ void orbita_cloud_session_close(orbita_cloud_session *s) {
     if(!s)return;
     orbita_cloud_session_stop(s);
     secret_free(&s->gs_token);secret_free(&s->refresh_token);secret_free(&s->passport);
-    curl_global_cleanup();free(s);
+    if(s->curl_initialized)curl_global_cleanup();free(s);
 }
