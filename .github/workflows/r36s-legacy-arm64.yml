@@ -94,6 +94,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ORBITA-R36S-1.0.0-rc1-ARM64
-          path: ORBITA-R36S-DEV-0.14.1-XBOX-AVATARS-ARM64.zip
+          path: |
+            ORBITA-R36S-1.0.0-rc1-ARM64.zip
+            ORBITA-R36S-1.0.0-rc1-ARM64.zip.sha256
           if-no-files-found: error
           retention-days: 30
