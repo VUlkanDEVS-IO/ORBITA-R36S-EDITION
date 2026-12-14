@@ -19,8 +19,8 @@ typedef struct {
     char detail[160];
 } orbita_h264_status;
 
-/* Opens the V4L2 Request API H.264 decoder when the kernel exposes it.
- * Falls back to FFmpeg software H.264 if the R36S kernel lacks the API. */
+/* Backend priority: V4L2 Request API, Rockchip MPP (/dev/mpp_service) for
+ * legacy RK3326 kernels, then FFmpeg software H.264 as a last resort. */
 orbita_h264_decoder *orbita_h264_decoder_create(void);
 /* AU memory is copied; safe to call from the WebRTC callback thread. */
 int orbita_h264_decoder_push(orbita_h264_decoder *decoder,
