@@ -79,8 +79,9 @@ static AVCodecContext *open_v4l2_codec(orbita_h264_decoder *d, AVBufferRef **dev
         ctx->thread_count=1;ctx->thread_type=FF_THREAD_SLICE;
         ctx->get_format=choose_hw_format;ctx->hw_device_ctx=av_buffer_ref(hw);
         if(avcodec_open2(ctx,codec,NULL)>=0){
-            *device=hw;d->status.hardware=1;
-            snprintf(d->status.detail,sizeof(d->status.detail),"V4L2 Request API H.264 (%s)",path);
+            *device=hw;d->status.hardware=0;
+            snprintf(d->status.detail,sizeof(d->status.detail),
+                     "V4L2 Request API inicializado; aguardando primeiro quadro (%s)",path);
             return ctx;
         }
         avcodec_free_context(&ctx);av_buffer_unref(&hw);
@@ -133,7 +134,7 @@ static int mpp_prepare_info_change(mpp_h264_decoder *m,MppFrame frame) {
 static int publish_frame(orbita_h264_decoder *d, AVFrame *decoded, struct SwsContext **sws, AVFrame **out_frame);
 static int mpp_publish_frame(orbita_h264_decoder *d,MppFrame frame,
                              struct SwsContext **sws, AVFrame **out_frame) {
-    if(mpp_frame_get_errinfo(frame)||mpp_frame_get_discard(frame))return 0;
+    if(mpp_frame_get_errinfo(frame)||mpp_frame_get_discard(frame))return 1;
     MppBuffer buffer=mpp_frame_get_buffer(frame);
     uint8_t *base=buffer?(uint8_t*)mpp_buffer_get_ptr(buffer):NULL;
     if(!base)return -1;
@@ -375,7 +376,15 @@ static void *decoder_thread(void *arg) {
                 }
             }
         }else if(backend==1||backend==3){
-            if(decode_software_access_unit(d,ctx,pkt,frame,n->data,n->size,&sws,&out_frame)<0){
+            int sw_frames=decode_software_access_unit(d,ctx,pkt,frame,n->data,n->size,&sws,&out_frame);
+            if(backend==1 && sw_frames>0){
+                pthread_mutex_lock(&d->lock);
+                d->status.hardware=1;
+                snprintf(d->status.detail,sizeof(d->status.detail),
+                         "V4L2 Request API H.264 validado: quadro decodificado");
+                pthread_mutex_unlock(&d->lock);
+            }
+            if(sw_frames<0){
                 pthread_mutex_lock(&d->lock);
                 d->status.frames_dropped++;d->waiting_idr=1;
                 d->status.request_keyframe=1;
