@@ -762,7 +762,6 @@ static void hub_draw_info(const msa_status_t *auth,const xbs_status_t *xbox) {
             if(g_settings_focus==i)xui_round_frame(&g_canvas,96,y-25,764,34,7,2,ui_accent());
             xui_text(&g_canvas,XUI_F_LABEL,108,y,XUI_C_TEXT,rows[i],0,740);
         }
-        static const int bitrates[]={600,900,1200};
         static const char *const bitrate_names[]={"ECONOMIA 600 kbps","EQUILIBRADO 900 kbps","QUALIDADE 1200 kbps"};
         int by=516,fy=562,ty=608;
         xui_round_frame(&g_canvas,96,by-26,764,36,7,g_settings_focus==6?2:1,g_settings_focus==6?ui_accent():XUI_C_BUTTON);
