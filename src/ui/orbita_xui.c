@@ -809,7 +809,7 @@ static void hub_draw_support(void) {
     xui_text(&g_canvas,XUI_F_LABEL,112,290,ui_accent(),"PRECISA DE AJUDA?",0,420);
     xui_text(&g_canvas,XUI_F_H2,112,350,XUI_C_TEXT,"Fale com a equipe ORBITA",0,700);
     xui_text(&g_canvas,XUI_F_LABEL,112,420,XUI_C_DIM,"SUPORTE POR E-MAIL",0,340);
-    xui_text(&g_canvas,XUI_F_H2,112,466,ui_accent(),"enzol as140@gmail.com",0,650);
+    xui_text(&g_canvas,XUI_F_H2,112,466,ui_accent(),"enzolas140@gmail.com",0,650);
     xui_text_wrap(&g_canvas,XUI_F_BODY,112,520,700,25,3,0,XUI_C_DIM,
         "Ao entrar em contato, informe o modelo do aparelho, a versao do ArkOS e descreva o problema. Nunca envie sua senha ou tokens da conta Microsoft.");
     xui_text(&g_canvas,XUI_F_LABEL,64,686,XUI_C_DIM,"B: voltar   |   START: menu",0,0);
