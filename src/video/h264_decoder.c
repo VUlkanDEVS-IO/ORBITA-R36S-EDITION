@@ -2,6 +2,7 @@
 #include "h264_decoder.h"
 #include <libavcodec/avcodec.h>
 #include <libavutil/error.h>
+#include <libavutil/frame.h>
 #include <libavutil/hwcontext.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/pixfmt.h>
