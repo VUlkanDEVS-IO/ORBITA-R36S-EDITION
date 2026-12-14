@@ -90,8 +90,15 @@ static void stream_state(void *user, xcw_state_t state) {
         if (state == XCW_CHANNELS_OPEN || state == XCW_STREAMING)
             xsm_rtc_report(&s->machine, s->rtc_generation, XSM_RTC_MEDIA_UP);
 
-        if ((state == XCW_FAILED || state == XCW_CLOSED) &&
-            !s->rtc_failure_reported) {
+        /* A remote CLOSED is terminal (for example, the player chose
+           "Quit game" in the Xbox Guide). Do not resignal a session the user
+           has intentionally left. Transport FAILED remains recoverable. */
+        if (state == XCW_CLOSED) {
+            s->stop_requested = 1;
+            xsm_request_stop(&s->machine);
+            set_status(s, ORBITA_STREAM_STOPPED,
+                       "Jogo encerrado pelo overlay oficial do Xbox.");
+        } else if (state == XCW_FAILED && !s->rtc_failure_reported) {
             s->rtc_failure_reported = 1;
             xsm_rtc_report(&s->machine, s->rtc_generation,
                            s->video_seen ? XSM_RTC_DROPPED : XSM_RTC_DEAD);
