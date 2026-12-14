@@ -1,6 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
 #include <SDL.h>
-#include <curl/curl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,6 +14,7 @@
 #include "r36s_hw.h"
 #include "runtime_log.h"
 #include "ui/orbita_xui.h"
+#include "https.h"
 
 #define MAX_CONTROLLERS 8
 
@@ -180,8 +180,9 @@ static void handle_event(const SDL_Event *e,int *running) {
 int main(int argc,char **argv) {
     (void)argc;(void)argv;
     orbita_log_init();
-    if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK)
-        orbita_log("FATAL","libcurl global initialization failed");
+    xc_err_t https_error = {0};
+    if (https_init(&https_error) != HTTPS_OK)
+        orbita_log("FATAL","libcurl initialization failed: %s", https_error.msg);
     SDL_LogSetAllPriority(SDL_LOG_PRIORITY_INFO);
     orbita_log("BOOT","ORBITA R36S 1.0.0-rc1 - Cloud catalog and controller");
 
