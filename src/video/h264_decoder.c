@@ -374,7 +374,7 @@ static void *decoder_thread(void *arg) {
                     backend=4;
                 }
             }
-        }else if(backend==3){
+        }else if(backend==1||backend==3){
             if(decode_software_access_unit(d,ctx,pkt,frame,n->data,n->size,&sws,&out_frame)<0){
                 pthread_mutex_lock(&d->lock);
                 d->status.frames_dropped++;d->waiting_idr=1;
