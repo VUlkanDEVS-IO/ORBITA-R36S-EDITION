@@ -221,49 +221,69 @@ static int publish_frame(orbita_h264_decoder *d, AVFrame *decoded,
 static void *decoder_thread(void *arg) {
     orbita_h264_decoder *d=arg;
     AVBufferRef *device=NULL;
-    AVCodecContext *ctx=open_codec(d,&device);
+    AVCodecContext *ctx=open_v4l2_codec(d,&device);
+    mpp_h264_decoder mpp={0};
+    int backend=1; /* 1=V4L2 Request, 2=Rockchip MPP, 3=software */
+    if(!ctx){
+        if(open_mpp_decoder(&mpp)==0){
+            backend=2;d->status.hardware=1;
+            snprintf(d->status.detail,sizeof(d->status.detail),"Rockchip MPP H.264 (/dev/mpp_service)");
+        }else{
+            backend=3;ctx=open_software_codec(d);
+        }
+    }
     pthread_mutex_lock(&d->lock);
-    d->init_result=ctx?0:-1;d->initialized=1;
-    if(!ctx)snprintf(d->status.detail,sizeof(d->status.detail),"Falha ao abrir decoder H.264");
+    d->init_result=(ctx||backend==2)?0:-1;d->initialized=1;
+    if(d->init_result!=0)snprintf(d->status.detail,sizeof(d->status.detail),"Falha ao abrir decoder H.264");
     pthread_cond_broadcast(&d->wake);
     pthread_mutex_unlock(&d->lock);
-    if(!ctx){av_buffer_unref(&device);return NULL;}
-    AVPacket *pkt=av_packet_alloc();AVFrame *frame=av_frame_alloc();
+    if(!ctx&&backend!=2){av_buffer_unref(&device);return NULL;}
+    AVPacket *pkt=ctx?av_packet_alloc():NULL;
+    AVFrame *frame=ctx?av_frame_alloc():NULL;
     struct SwsContext *sws=NULL;
-    while(pkt&&frame){
+    while(backend==2||(pkt&&frame)){
         pthread_mutex_lock(&d->lock);
         while(!d->stopping&&!d->head)pthread_cond_wait(&d->wake,&d->lock);
         if(d->stopping){pthread_mutex_unlock(&d->lock);break;}
         au_node *n=d->head;d->head=n->next;if(!d->head)d->tail=NULL;d->queued--;
         pthread_mutex_unlock(&d->lock);
-        av_packet_unref(pkt);
-        if(n->size<=INT_MAX && av_new_packet(pkt,(int)n->size)==0){
-            memcpy(pkt->data,n->data,n->size);
-            int rc=avcodec_send_packet(ctx,pkt);
-            if(rc==AVERROR(EAGAIN)){
-                while(avcodec_receive_frame(ctx,frame)>=0){
-                    if(publish_frame(d,frame,&sws)!=0){
-                        pthread_mutex_lock(&d->lock);d->status.frames_dropped++;pthread_mutex_unlock(&d->lock);
-                    }
-                    av_frame_unref(frame);
-                }
-                rc=avcodec_send_packet(ctx,pkt);
+        if(backend==2){
+            if(mpp_decode_access_unit(d,&mpp,n->data,n->size,&sws)<0){
+                pthread_mutex_lock(&d->lock);d->status.frames_dropped++;d->waiting_idr=1;
+                free_queue(d);pthread_mutex_unlock(&d->lock);
             }
-            if(rc>=0){
-                while(avcodec_receive_frame(ctx,frame)>=0){
-                    if(publish_frame(d,frame,&sws)!=0){
-                        pthread_mutex_lock(&d->lock);d->status.frames_dropped++;pthread_mutex_unlock(&d->lock);
+        }else{
+            av_packet_unref(pkt);
+            if(n->size<=INT_MAX && av_new_packet(pkt,(int)n->size)==0){
+                memcpy(pkt->data,n->data,n->size);
+                int rc=avcodec_send_packet(ctx,pkt);
+                if(rc==AVERROR(EAGAIN)){
+                    while(avcodec_receive_frame(ctx,frame)>=0){
+                        if(publish_frame(d,frame,&sws)!=0){
+                            pthread_mutex_lock(&d->lock);d->status.frames_dropped++;pthread_mutex_unlock(&d->lock);
+                        }
+                        av_frame_unref(frame);
                     }
-                    av_frame_unref(frame);
+                    rc=avcodec_send_packet(ctx,pkt);
                 }
-            }else{
-                pthread_mutex_lock(&d->lock);d->status.frames_dropped++;pthread_mutex_unlock(&d->lock);
+                if(rc>=0){
+                    while(avcodec_receive_frame(ctx,frame)>=0){
+                        if(publish_frame(d,frame,&sws)!=0){
+                            pthread_mutex_lock(&d->lock);d->status.frames_dropped++;pthread_mutex_unlock(&d->lock);
+                        }
+                        av_frame_unref(frame);
+                    }
+                }else{
+                    pthread_mutex_lock(&d->lock);d->status.frames_dropped++;d->waiting_idr=1;pthread_mutex_unlock(&d->lock);
+                    avcodec_flush_buffers(ctx);
+                }
             }
         }
         free(n->data);free(n);
     }
     sws_freeContext(sws);av_frame_free(&frame);av_packet_free(&pkt);
     avcodec_free_context(&ctx);av_buffer_unref(&device);
+    if(backend==2)close_mpp_decoder(&mpp);
     return NULL;
 }
 orbita_h264_decoder *orbita_h264_decoder_create(void) {
