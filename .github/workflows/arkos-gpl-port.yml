@@ -69,7 +69,8 @@ jobs:
         run: ctest --test-dir build --output-on-failure
 
   arm64-arkos-abi:
-    runs-on: ubuntu-24.04
+    # Native GitHub ARM64 runner: keeps the Debian Buster ABI container, removes QEMU emulation.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     steps:
       - name: Checkout ORBITA-ARKOS and pinned sources
@@ -78,12 +79,7 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
-      - name: Enable ARM64 emulation
-        uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
-
-      - name: Build real AArch64 binaries against an older glibc floor
+      - name: Build real AArch64 binaries natively against an older glibc floor
         shell: bash
         run: |
           docker run --rm --platform linux/arm64 \
