@@ -1,3 +1,12 @@
 [submodule "vendor/orbita-upstream"]
 	path = vendor/orbita-upstream
 	url = https://github.com/Ruanzinh/orbita.git
+[submodule "vendor/green-nx"]
+	path = vendor/green-nx
+	url = https://github.com/rmrf404/green-nx.git
+[submodule "vendor/libpeer"]
+	path = vendor/libpeer
+	url = https://github.com/sepfy/libpeer.git
+[submodule "vendor/rockchip-mpp"]
+	path = vendor/rockchip-mpp
+	url = https://github.com/rockchip-linux/mpp.git
