@@ -213,19 +213,25 @@ static int decode_mpp(orbita_h264_decoder_t *d, const uint8_t *data, size_t size
 }
 #endif
 
-static int open_ffmpeg(orbita_h264_decoder_t *d) {
+static int init_ffmpeg_context(orbita_h264_decoder_t *d) {
     const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_H264);
     if (!codec) return -1;
     d->avctx = avcodec_alloc_context3(codec);
     d->avpkt = av_packet_alloc();
     d->avframe = av_frame_alloc();
     if (!d->avctx || !d->avpkt || !d->avframe) return -1;
+    /* Slice threading keeps latency lower than frame threading. */
     d->avctx->thread_count = 2;
-    d->avctx->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
+    d->avctx->thread_type = FF_THREAD_SLICE;
     d->avctx->flags2 |= AV_CODEC_FLAG2_FAST;
     if (avcodec_open2(d->avctx, codec, NULL) < 0) return -1;
+    return 0;
+}
+
+static int open_ffmpeg(orbita_h264_decoder_t *d) {
+    if (init_ffmpeg_context(d) != 0) return -1;
     d->backend = ORBITA_H264_BACKEND_FFMPEG;
-    fprintf(stderr, "[ORBITA-ARKOS][video] FFmpeg H.264 software fallback selected\n");
+    fprintf(stderr, "[ORBITA-ARKOS][video] FFmpeg H.264 software fallback selected\\n");
     return 0;
 }
 
@@ -269,14 +275,20 @@ static void *decoder_worker(void *arg) {
             ret = decode_mpp(d, item.data, item.size);
             if (ret != 0) {
                 /* If the kernel driver is missing/incompatible, switch once to
-                   software. A keyframe will be needed to resume cleanly. */
-                record_decode_error(d);
+                   software only when the fallback context was prepared. */
+                pthread_mutex_lock(&d->lock);
+                d->decode_errors++;
                 d->need_keyframe = 1;
-                d->backend = ORBITA_H264_BACKEND_FFMPEG;
-                fprintf(stderr, "[ORBITA-ARKOS][video] MPP failed; switching to FFmpeg fallback\n");
-                ret = decode_ffmpeg(d, item.data, item.size);
+                int can_fallback = d->avctx != NULL;
+                if (can_fallback) d->backend = ORBITA_H264_BACKEND_FFMPEG;
+                pthread_mutex_unlock(&d->lock);
+                if (can_fallback) {
+                    fprintf(stderr, "[ORBITA-ARKOS][video] MPP failed; switching to FFmpeg fallback\\n");
+                    ret = decode_ffmpeg(d, item.data, item.size);
+                }
             }
         } else
+#endifelse
 #endif
         {
             ret = decode_ffmpeg(d, item.data, item.size);
@@ -304,9 +316,13 @@ orbita_h264_decoder_t *orbita_h264_open(int preferred_width, int preferred_heigh
 
 #ifdef ORBITA_HAVE_MPP
     if (open_mpp(d) != 0)
-        fprintf(stderr, "[ORBITA-ARKOS][video] Rockchip MPP not ready; probing FFmpeg\n");
+        fprintf(stderr, "[ORBITA-ARKOS][video] Rockchip MPP not ready; probing FFmpeg\\n");
 #endif
-    if (d->backend != ORBITA_H264_BACKEND_ROCKCHIP_MPP && open_ffmpeg(d) != 0) {
+    if (d->backend == ORBITA_H264_BACKEND_ROCKCHIP_MPP) {
+        /* Prepare the software fallback in advance. */
+        if (init_ffmpeg_context(d) != 0)
+            fprintf(stderr, "[ORBITA-ARKOS][video] FFmpeg fallback unavailable; staying on MPP\\n");
+    } else if (open_ffmpeg(d) != 0) {
 #ifdef ORBITA_HAVE_MPP
         if (d->mpp_ctx) { mpp_deinit(d->mpp_ctx); mpp_destroy(d->mpp_ctx); }
 #endif
