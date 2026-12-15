@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 jobs:
-  linux-arm64-portability:
+  linux-host-portability:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout ORBITA-ARKOS and pinned GPL upstream
