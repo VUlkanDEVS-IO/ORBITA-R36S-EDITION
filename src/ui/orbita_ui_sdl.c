@@ -1,12 +1,13 @@
 #define _POSIX_C_SOURCE 200809L
 #include "orbita_ui_sdl.h"
-#include "xui.h"
 
 #include <stdlib.h>
 #include <string.h>
 
 #define XUI_WIDTH 1280
 #define XUI_HEIGHT 720
+#define XUI_MAX_ROWS 4
+#define XUI_MAX_ITEMS 1024
 
 struct orbita_ui_sdl {
     SDL_Renderer *renderer;
@@ -15,18 +16,25 @@ struct orbita_ui_sdl {
     uint32_t *pixels;
     xui_canvas_t canvas;
     xui_view_t *view;
-    xui_item_t *items;
-    struct {
-        char id[48];
-        uint32_t *pixels;
-        xui_image_t image;
-        unsigned last_used;
-    } covers[24];
-    unsigned cover_tick;
-    xui_row_t row;
+    xui_item_t *items[XUI_MAX_ROWS];
+    xui_row_t rows[XUI_MAX_ROWS];
     xui_home_data_t home;
-    int item_count;
+    int row_count;
+    orbita_ui_image_provider_fn image_provider;
+    void *image_user;
 };
+
+static const xui_image_t *image_lookup(void *user, const char *id, int kind) {
+    orbita_ui_sdl_t *ui = (orbita_ui_sdl_t *)user;
+    if (!ui || !ui->image_provider) return NULL;
+    return ui->image_provider(ui->image_user, id, kind);
+}
+static const xui_image_t *cover_lookup(void *user, const char *id) {
+    return image_lookup(user, id, ORBITA_UI_COVER);
+}
+static const xui_image_t *hero_lookup(void *user, const char *id) {
+    return image_lookup(user, id, ORBITA_UI_HERO);
+}
 
 orbita_ui_sdl_t *orbita_ui_sdl_create(SDL_Renderer *renderer, int output_width, int output_height) {
     if (!renderer || output_width <= 0 || output_height <= 0) return NULL;
@@ -45,118 +53,86 @@ orbita_ui_sdl_t *orbita_ui_sdl_create(SDL_Renderer *renderer, int output_width, 
     }
     SDL_SetTextureBlendMode(ui->texture, SDL_BLENDMODE_NONE);
     xui_canvas_init(&ui->canvas, ui->pixels, XUI_WIDTH, XUI_HEIGHT, XUI_WIDTH);
-    ui->home.rows = &ui->row;
-    ui->home.nrows = 1;
+    ui->home.rows = ui->rows;
+    ui->home.nrows = 0;
     ui->home.version = "ARKOS GPL PORT";
-    ui->home.hint = "A Jogar   B Voltar   Y Buscar";
+    ui->home.hint = "A Jogar   B Voltar   Y Atualizar";
     ui->home.net_kind = 0;
-    ui->home.cover = NULL;
-    ui->home.hero = NULL;
+    ui->home.cover = cover_lookup;
+    ui->home.hero = hero_lookup;
     ui->home.u = ui;
-    ui->row.title = "Jogos na nuvem";
-    ui->row.items = NULL;
-    ui->row.n = 0;
     return ui;
 }
 
-void orbita_ui_sdl_set_games(orbita_ui_sdl_t *ui, const orbita_ui_game_t *games, int count) {
+void orbita_ui_sdl_set_rows(orbita_ui_sdl_t *ui, const orbita_ui_row_t *rows, int row_count) {
     if (!ui) return;
-    if (count < 0) count = 0;
-    if (count > 256) count = 256;
-    xui_item_t *items = count ? (xui_item_t *)calloc((size_t)count, sizeof(*items)) : NULL;
-    if (count && !items) return;
-    for (int i = 0; i < count; ++i) {
-        items[i].id = games[i].id ? games[i].id : "";
-        items[i].name = games[i].name ? games[i].name : items[i].id;
-        items[i].flags = games[i].flags;
-        items[i].game = games[i].game_index;
+    if (row_count < 0) row_count = 0;
+    if (row_count > XUI_MAX_ROWS) row_count = XUI_MAX_ROWS;
+
+    for (int r = 0; r < XUI_MAX_ROWS; ++r) {
+        free(ui->items[r]);
+        ui->items[r] = NULL;
+        memset(&ui->rows[r], 0, sizeof(ui->rows[r]));
     }
-    free(ui->items);
-    ui->items = items;
-    ui->item_count = count;
-    ui->row.items = items;
-    ui->row.n = count;
+
+    for (int r = 0; r < row_count; ++r) {
+        int count = rows ? rows[r].count : 0;
+        if (count < 0) count = 0;
+        if (count > XUI_MAX_ITEMS) count = XUI_MAX_ITEMS;
+        if (count && (!rows || !rows[r].games)) count = 0;
+
+        ui->items[r] = count ? (xui_item_t *)calloc((size_t)count, sizeof(xui_item_t)) : NULL;
+        if (count && !ui->items[r]) count = 0;
+
+        for (int i = 0; i < count; ++i) {
+            const orbita_ui_game_t *game = &rows[r].games[i];
+            ui->items[r][i].id = game->id ? game->id : "";
+            ui->items[r][i].name = game->name ? game->name : ui->items[r][i].id;
+            ui->items[r][i].flags = game->flags;
+            ui->items[r][i].game = game->game_index;
+        }
+        ui->rows[r].title = rows && rows[r].title ? rows[r].title : "Jogos na nuvem";
+        ui->rows[r].items = ui->items[r];
+        ui->rows[r].n = count;
+    }
+
+    ui->row_count = row_count;
+    ui->home.rows = ui->rows;
+    ui->home.nrows = row_count;
+    if (ui->home.row >= row_count) ui->home.row = row_count > 0 ? row_count - 1 : 0;
+    ui->home.col = 0;
     ui->home.rows_gen++;
     ui->home.img_gen++;
     xui_view_invalidate(ui->view);
 }
 
-static const xui_image_t *find_cover(void *user, const char *id) {
-    orbita_ui_sdl_t *ui = (orbita_ui_sdl_t *)user;
-    if (!ui || !id) return NULL;
-    for (int i = 0; i < 24; ++i) {
-        if (ui->covers[i].pixels && strcmp(ui->covers[i].id, id) == 0) {
-            ui->covers[i].last_used = ++ui->cover_tick;
-            return &ui->covers[i].image;
-        }
-    }
-    return NULL;
+void orbita_ui_sdl_set_games(orbita_ui_sdl_t *ui, const orbita_ui_game_t *games, int count) {
+    orbita_ui_row_t row = { "Jogos na nuvem", games, count };
+    orbita_ui_sdl_set_rows(ui, &row, 1);
 }
 
-void orbita_ui_sdl_clear_covers(orbita_ui_sdl_t *ui) {
+void orbita_ui_sdl_set_image_provider(orbita_ui_sdl_t *ui,
+                                      orbita_ui_image_provider_fn provider, void *user) {
     if (!ui) return;
-    for (int i = 0; i < 24; ++i) {
-        free(ui->covers[i].pixels);
-        memset(&ui->covers[i], 0, sizeof(ui->covers[i]));
-    }
+    ui->image_provider = provider;
+    ui->image_user = user;
     ui->home.img_gen++;
     xui_view_invalidate(ui->view);
 }
 
-int orbita_ui_sdl_set_cover_rgb(orbita_ui_sdl_t *ui, const char *id,
-                                const uint8_t *rgb, int width, int height, int stride) {
-    if (!ui || !id || !*id || !rgb || width <= 0 || height <= 0 ||
-        stride < width * 3 || width > 512 || height > 768) return -1;
-
-    int slot = -1;
-    uint64_t oldest = UINT64_MAX;
-    for (int i = 0; i < 24; ++i) {
-        if (ui->covers[i].pixels && strcmp(ui->covers[i].id, id) == 0) {
-            slot = i;
-            break;
-        }
-        if (!ui->covers[i].pixels) { slot = i; break; }
-        if (ui->covers[i].last_used < oldest) {
-            oldest = ui->covers[i].last_used;
-            slot = i;
-        }
-    }
-    if (slot < 0) return -1;
-    uint32_t *pixels = (uint32_t *)malloc((size_t)width * (size_t)height * sizeof(uint32_t));
-    if (!pixels) return -1;
-
-    for (int y = 0; y < height; ++y) {
-        const uint8_t *src = rgb + (size_t)y * (size_t)stride;
-        uint32_t *dst = pixels + (size_t)y * (size_t)width;
-        for (int x = 0; x < width; ++x)
-            dst[x] = ((uint32_t)src[x * 3] << 16) |
-                     ((uint32_t)src[x * 3 + 1] << 8) |
-                     (uint32_t)src[x * 3 + 2];
-    }
-
-    free(ui->covers[slot].pixels);
-    snprintf(ui->covers[slot].id, sizeof(ui->covers[slot].id), "%s", id);
-    ui->covers[slot].pixels = pixels;
-    ui->covers[slot].image.px = pixels;
-    ui->covers[slot].image.w = width;
-    ui->covers[slot].image.h = height;
-    ui->covers[slot].image.stride = width;
-    ui->covers[slot].image.fmt = XUI_FMT_XRGB;
-    ui->covers[slot].last_used = ++ui->cover_tick;
-    ui->home.cover = find_cover;
-    ui->home.hero = find_cover;
-    ui->home.u = ui;
-    ui->home.img_gen++;
+void orbita_ui_sdl_set_image_generation(orbita_ui_sdl_t *ui, unsigned generation) {
+    if (!ui || ui->home.img_gen == generation) return;
+    ui->home.img_gen = generation;
     xui_view_invalidate(ui->view);
-    return 0;
 }
 
 void orbita_ui_sdl_set_focus(orbita_ui_sdl_t *ui, int row, int column) {
-    if (!ui) return;
+    if (!ui || ui->row_count <= 0) return;
     if (row < 0) row = 0;
-    if (row >= ui->home.nrows) row = ui->home.nrows - 1;
+    if (row >= ui->row_count) row = ui->row_count - 1;
+    int count = ui->rows[row].n;
     if (column < 0) column = 0;
-    if (ui->item_count && column >= ui->item_count) column = ui->item_count - 1;
+    if (count > 0 && column >= count) column = count - 1;
     ui->home.row = row;
     ui->home.col = column;
     xui_view_invalidate(ui->view);
@@ -166,6 +142,16 @@ void orbita_ui_sdl_get_focus(const orbita_ui_sdl_t *ui, int *row, int *column) {
     if (!ui) return;
     if (row) *row = ui->home.row;
     if (column) *column = ui->home.col;
+}
+
+int orbita_ui_sdl_get_visible(const orbita_ui_sdl_t *ui,
+                              const char **products, int max_products) {
+    if (!ui || !products || max_products <= 0) return 0;
+    const xui_item_t *visible[XUI_MAX_ITEMS];
+    int n = xui_home_visible(ui->view, &ui->home, visible, XUI_MAX_ITEMS);
+    if (n > max_products) n = max_products;
+    for (int i = 0; i < n; ++i) products[i] = visible[i] ? visible[i]->id : NULL;
+    return n;
 }
 
 void orbita_ui_sdl_set_network(orbita_ui_sdl_t *ui, int kind) {
@@ -201,8 +187,7 @@ void orbita_ui_sdl_destroy(orbita_ui_sdl_t *ui) {
     if (!ui) return;
     if (ui->texture) SDL_DestroyTexture(ui->texture);
     if (ui->view) xui_view_free(ui->view);
-    for (int i = 0; i < 24; ++i) free(ui->covers[i].pixels);
+    for (int r = 0; r < XUI_MAX_ROWS; ++r) free(ui->items[r]);
     free(ui->pixels);
-    free(ui->items);
     free(ui);
 }
