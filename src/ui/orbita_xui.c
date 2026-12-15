@@ -430,7 +430,7 @@ int orbita_xui_init(SDL_Renderer *renderer) {
     }
     SDL_SetTextureBlendMode(g_texture,SDL_BLENDMODE_NONE);
     memset(&g_home,0,sizeof(g_home));
-    g_home.version="v2.0 DEV";
+    g_home.version="v2.3 SAFE API";
     /* XUI accepts only short A/B/X/Y/Start hints and overlaps long legacy
        labels. Keep the home hint compact; the real navigation is in the hub. */
     unsigned char saved_theme=0;
@@ -440,7 +440,7 @@ int orbita_xui_init(SDL_Renderer *renderer) {
     if(g_language_index>1)g_language_index=0;
     (void)xc_store_load("ui/menu-sounds.dat",&g_menu_sounds_enabled,sizeof(g_menu_sounds_enabled));
     if(g_menu_sounds_enabled>1)g_menu_sounds_enabled=1;
-    g_home.hint=g_language_index?"B:Details|A:Back":"B:Detalhes|A:Voltar";
+    g_home.hint=g_language_index?"B:Action|A:Back":"B:Acao|A:Voltar";
     (void)xc_store_load("stream/bitrate.dat",&g_stream_bitrate_index,sizeof(g_stream_bitrate_index));
     (void)xc_store_load("stream/fps.dat",&g_stream_fps_index,sizeof(g_stream_fps_index));
     /* bitrate.dat is retained as the profile index for backward compatibility. */
@@ -1093,15 +1093,20 @@ static const xui_image_t *hub_detail_art(void) {
     const xui_image_t *hero=get_hero(NULL,g_detail_game.product);
     return hero?hero:get_cover(NULL,g_detail_game.product);
 }
+static orbita_cloud_entitlement_t hub_game_entitlement(const oc_game_t *game) {
+    if(!game)return ORBITA_CLOUD_ENTITLEMENT_UNKNOWN;
+    return xbox_services_cloud_entitlement(game->product,NULL);
+}
+static int hub_game_is_explicitly_not_owned(const oc_game_t *game) {
+    return orbita_cloud_entitlement_may_show_store_qr(hub_game_entitlement(game));
+}
 static int hub_game_can_attempt_cloud(const oc_game_t *game) {
     if(!game)return 0;
-    xbs_cloud_game_t account;
-    int account_entitled=xbox_services_cloud_game_find(game->product,&account) &&
-        (account.flags&XBS_GAME_CLOUD) && account.title_id[0];
-    /* Only an explicitly console-only title is stopped locally. Other catalog
-       entries go through the live GSSV resolver for OWN, Game Pass and F2P. */
-    if(game->is_console && !game->is_cloud)return account_entitled;
-    return 1;
+    orbita_cloud_entitlement_t state=hub_game_entitlement(game);
+    if(state==ORBITA_CLOUD_ENTITLEMENT_NOT_OWNED)return 0;
+    if(game->is_console && !game->is_cloud &&
+       state!=ORBITA_CLOUD_ENTITLEMENT_AVAILABLE)return 0;
+    return orbita_cloud_entitlement_may_try_cloud(state);
 }
 static void hub_draw_detail(void) {
     if(!g_detail_valid) {
@@ -1138,10 +1143,17 @@ static void hub_draw_detail(void) {
     const char *synopsis=g_detail_game.description[0]?g_detail_game.description:
         "A Microsoft não forneceu uma sinopse para este título no catálogo regional.";
     xui_text_wrap(&g_canvas,XUI_F_BODY,78,592,800,24,3,0,XUI_C_TEXT,synopsis);
-    int can_launch=hub_game_can_attempt_cloud(&g_detail_game);
-    xui_text(&g_canvas,XUI_F_LABEL,72,686,XUI_C_DIM,
-             can_launch?"B: jogar agora   A: voltar   L/R: trocar imagens":
-                        "B: obter na Store   A: voltar   L/R: trocar imagens",0,0);
+    orbita_cloud_entitlement_t access=hub_game_entitlement(&g_detail_game);
+    const char *action_hint=
+        access==ORBITA_CLOUD_ENTITLEMENT_NOT_OWNED?
+            "B fisico: obter Store   A fisico: voltar":
+        (g_detail_game.is_console&&!g_detail_game.is_cloud&&
+         access!=ORBITA_CLOUD_ENTITLEMENT_AVAILABLE)?
+            "B fisico: indisponivel   A fisico: voltar":
+        (access==ORBITA_CLOUD_ENTITLEMENT_AVAILABLE)?
+            "B fisico: jogar   A fisico: voltar":
+            "B fisico: verificar Cloud   A fisico: voltar";
+    xui_text(&g_canvas,XUI_F_LABEL,72,686,XUI_C_DIM,action_hint,0,0);
 }
 static void hub_draw_preparing(unsigned now_ms) {
     hub_draw_header("Iniciando sessão","Conectando aos serviços Xbox Cloud Gaming.");
@@ -1398,10 +1410,16 @@ static void show_notice(const char *s) {
 static void hub_play_game(const oc_game_t *game) {
     if(!game)return;
     if(!hub_game_can_attempt_cloud(game)) {
-        show_notice("Este titulo esta marcado como somente Console e nao possui acesso Cloud.");
+        if(hub_game_is_explicitly_not_owned(game))hub_open_obtain();
+        else show_notice("A disponibilidade Cloud nao foi confirmada. A ausencia na biblioteca nao prova que voce nao possui o jogo; nenhum QR de compra foi aberto.");
         g_hub_dirty=1;
         return;
     }
+#if !ORBITA_HAS_APPROVED_CLOUD_PROVIDER
+    show_notice("O ORBITA 2.3 nao tem API publica aprovada para iniciar jogos no Xbox Cloud. Nenhuma compra foi presumida.");
+    g_hub_dirty=1;
+    return;
+#endif
     /* The cached library is a UI hint, not the final authority: the F2P
        endpoint can be temporarily unavailable. xs_resolve_title performs
        the live GSSV entitlement check and chooses the correct offering before
@@ -1512,9 +1530,12 @@ void orbita_xui_button(SDL_GameControllerButton button) {
                 } else if(g_hub_page==HUB_FRIENDS) {
                     g_social_detail=1; g_hub_dirty=1;
                 } else if(g_hub_page==HUB_DETAIL) {
-                    if(hub_game_can_attempt_cloud(&g_detail_game))
+                    if(hub_game_is_explicitly_not_owned(&g_detail_game))
+                        hub_open_obtain();
+                    else if(hub_game_can_attempt_cloud(&g_detail_game))
                         hub_play_game(&g_detail_game);
-                    else hub_open_obtain();
+                    else
+                        show_notice("Acesso Cloud desconhecido/indisponivel. QR so aparece apos confirmacao explicita de ausencia de licenca.");
                 } else if(g_hub_page==HUB_OBTAIN) {
                     /* QR handoff is intentionally read-only; purchases remain in Store. */
                     show_notice("Conclua a obtencao na Microsoft Store.");
