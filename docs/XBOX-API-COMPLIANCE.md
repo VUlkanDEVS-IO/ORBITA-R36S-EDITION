@@ -35,3 +35,17 @@ References:
 - https://learn.microsoft.com/en-us/gaming/gdk/docs/store/commerce/service-to-service/xstore-query-user-entitlements?view=gdk-2604
 - https://learn.microsoft.com/en-us/gaming/gdk/docs/store/commerce/service-to-service/xstore-detecting-game-pass?view=gdk-2510
 - https://learn.microsoft.com/en-us/gaming/gdk/docs/services/fundamentals/s2s-auth-calls/service-authentication/live-title-service-authentication?view=gdk-2510
+
+
+## ORBITA 2.3 client registration boundary
+
+The previous R36S client embedded the Microsoft Xbox.com application ID `1f907974-e22b-4810-a9de-d9647380c97e` and used a device-code flow. ORBITA 2.3 no longer falls back to that ID. It is not an ORBITA-owned application registration and must not be impersonated.
+
+Microsoft's documented Xbox-services website sign-in path requires the website/app to be registered with Microsoft Entra in the publisher's tenant for personal Microsoft accounts. The documented exchange uses the `xboxlive.signin` and optional `xboxlive.offline_access` scopes, then obtains an Xbox User Token and XSTS token. A client secret is used for the authorization-code token exchange and must remain on the publisher's server; it must never be embedded in the R36S application.
+
+Because ORBITA does not yet have its own approved registration and server-side OAuth callback, 2.3 disables Xbox account sign-in and profile/social/presence requests. It does not read, overwrite, or delete the user's existing refresh-token file. Future enablement must be backed by an ORBITA-controlled HTTPS service and Microsoft's approval for the relevant Xbox services.
+
+Relevant Microsoft docs:
+- Xbox services sign-in for title websites: https://learn.microsoft.com/en-us/gaming/gdk/docs/services/fundamentals/s2s-auth-calls/service-authentication/live-website-authentication?view=gdk-2604
+- Xbox profile REST API platform scope: https://learn.microsoft.com/en-us/gaming/gdk/docs/reference/live/rest/uri/profilev2/atoc-reference-profiles?view=gdk-2610
+- Xbox presence REST API platform scope: https://learn.microsoft.com/en-us/gaming/gdk/docs/reference/live/rest/uri/presence/atoc-reference-presence?view=gdk-2610
