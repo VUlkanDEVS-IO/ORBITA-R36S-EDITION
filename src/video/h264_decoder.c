@@ -338,7 +338,7 @@ orbita_h264_decoder_t *orbita_h264_open(int preferred_width, int preferred_heigh
         if (d->avpkt) av_packet_free(&d->avpkt);
         if (d->avframe) av_frame_free(&d->avframe);
 #ifdef ORBITA_HAVE_MPP
-        if (d->mpp_ctx) { mpp_deinit(d->mpp_ctx); mpp_destroy(d->mpp_ctx); }
+        if (d->mpp_ctx) { mpp_destroy(d->mpp_ctx); }
 #endif
         pthread_cond_destroy(&d->ready);
         pthread_mutex_destroy(&d->lock);
