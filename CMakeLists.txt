@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(orbita_r36s VERSION 2.0.0 LANGUAGES C)
+project(orbita_r36s VERSION 2.3.0 LANGUAGES C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 include(CTest)
@@ -103,6 +103,8 @@ target_include_directories(orbita-r36s PRIVATE
 target_link_libraries(orbita-r36s PRIVATE
   PkgConfig::SDL2 orbita-portable orbita-linux-platform orbita-auth orbita-upstream-engine orbita-audio orbita-video m)
 target_compile_options(orbita-r36s PRIVATE -Wall -Wextra -Wpedantic -O2)
+# Native third-party Xbox Cloud launch remains disabled without an approved provider.
+target_compile_definitions(orbita-r36s PRIVATE ORBITA_HAS_APPROVED_CLOUD_PROVIDER=0)
 if(EXISTS "${ORBITA_WEBRTC_ROOT}/lib/libpeer-xc.a")
   target_compile_definitions(orbita-r36s PRIVATE MBEDTLS_CONFIG_FILE=\"xc360_mbedtls_webrtc_config.h\")
   target_link_libraries(orbita-r36s PRIVATE
@@ -156,7 +158,7 @@ if(BUILD_TESTING)
   add_test(NAME orbita-yuv420-fast-smoke COMMAND orbita-yuv420-fast-smoke)
   add_executable(orbita-r36s-input-smoke tests/r36s_input_smoke.c)
   target_include_directories(orbita-r36s-input-smoke PRIVATE src/platform/linux third_party/orbita/source/webrtc)
-  target_link_libraries(orbita-r36s-input-smoke PRIVATE orbita-portable)
+  target_link_libraries(orbita-r36s-input-smoke PRIVATE orbita-portable PkgConfig::SDL2)
   add_test(NAME orbita-r36s-input-smoke COMMAND orbita-r36s-input-smoke)
   add_executable(orbita-xbox-services-smoke tests/xbox_services_smoke.c src/xbox/xbox_services.c)
   target_include_directories(orbita-xbox-services-smoke PRIVATE src/xbox third_party/orbita/source/login/cjson)
