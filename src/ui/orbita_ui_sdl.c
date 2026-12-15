@@ -16,6 +16,13 @@ struct orbita_ui_sdl {
     xui_canvas_t canvas;
     xui_view_t *view;
     xui_item_t *items;
+    struct {
+        char id[48];
+        uint32_t *pixels;
+        xui_image_t image;
+        unsigned last_used;
+    } covers[24];
+    unsigned cover_tick;
     xui_row_t row;
     xui_home_data_t home;
     int item_count;
@@ -43,6 +50,9 @@ orbita_ui_sdl_t *orbita_ui_sdl_create(SDL_Renderer *renderer, int output_width, 
     ui->home.version = "ARKOS GPL PORT";
     ui->home.hint = "A Jogar   B Voltar   Y Buscar";
     ui->home.net_kind = 0;
+    ui->home.cover = NULL;
+    ui->home.hero = NULL;
+    ui->home.u = ui;
     ui->row.title = "Jogos na nuvem";
     ui->row.items = NULL;
     ui->row.n = 0;
@@ -71,6 +81,76 @@ void orbita_ui_sdl_set_games(orbita_ui_sdl_t *ui, const orbita_ui_game_t *games,
     xui_view_invalidate(ui->view);
 }
 
+static const xui_image_t *find_cover(void *user, const char *id) {
+    orbita_ui_sdl_t *ui = (orbita_ui_sdl_t *)user;
+    if (!ui || !id) return NULL;
+    for (int i = 0; i < 24; ++i) {
+        if (ui->covers[i].pixels && strcmp(ui->covers[i].id, id) == 0) {
+            ui->covers[i].last_used = ++ui->cover_tick;
+            return &ui->covers[i].image;
+        }
+    }
+    return NULL;
+}
+
+void orbita_ui_sdl_clear_covers(orbita_ui_sdl_t *ui) {
+    if (!ui) return;
+    for (int i = 0; i < 24; ++i) {
+        free(ui->covers[i].pixels);
+        memset(&ui->covers[i], 0, sizeof(ui->covers[i]));
+    }
+    ui->home.img_gen++;
+    xui_view_invalidate(ui->view);
+}
+
+int orbita_ui_sdl_set_cover_rgb(orbita_ui_sdl_t *ui, const char *id,
+                                const uint8_t *rgb, int width, int height, int stride) {
+    if (!ui || !id || !*id || !rgb || width <= 0 || height <= 0 ||
+        stride < width * 3 || width > 512 || height > 768) return -1;
+
+    int slot = -1;
+    uint64_t oldest = UINT64_MAX;
+    for (int i = 0; i < 24; ++i) {
+        if (ui->covers[i].pixels && strcmp(ui->covers[i].id, id) == 0) {
+            slot = i;
+            break;
+        }
+        if (!ui->covers[i].pixels) { slot = i; break; }
+        if (ui->covers[i].last_used < oldest) {
+            oldest = ui->covers[i].last_used;
+            slot = i;
+        }
+    }
+    if (slot < 0) return -1;
+    uint32_t *pixels = (uint32_t *)malloc((size_t)width * (size_t)height * sizeof(uint32_t));
+    if (!pixels) return -1;
+
+    for (int y = 0; y < height; ++y) {
+        const uint8_t *src = rgb + (size_t)y * (size_t)stride;
+        uint32_t *dst = pixels + (size_t)y * (size_t)width;
+        for (int x = 0; x < width; ++x)
+            dst[x] = ((uint32_t)src[x * 3] << 16) |
+                     ((uint32_t)src[x * 3 + 1] << 8) |
+                     (uint32_t)src[x * 3 + 2];
+    }
+
+    free(ui->covers[slot].pixels);
+    snprintf(ui->covers[slot].id, sizeof(ui->covers[slot].id), "%s", id);
+    ui->covers[slot].pixels = pixels;
+    ui->covers[slot].image.px = pixels;
+    ui->covers[slot].image.w = width;
+    ui->covers[slot].image.h = height;
+    ui->covers[slot].image.stride = width;
+    ui->covers[slot].image.fmt = XUI_FMT_XRGB;
+    ui->covers[slot].last_used = ++ui->cover_tick;
+    ui->home.cover = find_cover;
+    ui->home.hero = find_cover;
+    ui->home.u = ui;
+    ui->home.img_gen++;
+    xui_view_invalidate(ui->view);
+    return 0;
+}
+
 void orbita_ui_sdl_set_focus(orbita_ui_sdl_t *ui, int row, int column) {
     if (!ui) return;
     if (row < 0) row = 0;
@@ -79,6 +159,13 @@ void orbita_ui_sdl_set_focus(orbita_ui_sdl_t *ui, int row, int column) {
     if (ui->item_count && column >= ui->item_count) column = ui->item_count - 1;
     ui->home.row = row;
     ui->home.col = column;
+    xui_view_invalidate(ui->view);
+}
+
+void orbita_ui_sdl_get_focus(const orbita_ui_sdl_t *ui, int *row, int *column) {
+    if (!ui) return;
+    if (row) *row = ui->home.row;
+    if (column) *column = ui->home.col;
 }
 
 void orbita_ui_sdl_set_network(orbita_ui_sdl_t *ui, int kind) {
@@ -114,6 +201,7 @@ void orbita_ui_sdl_destroy(orbita_ui_sdl_t *ui) {
     if (!ui) return;
     if (ui->texture) SDL_DestroyTexture(ui->texture);
     if (ui->view) xui_view_free(ui->view);
+    for (int i = 0; i < 24; ++i) free(ui->covers[i].pixels);
     free(ui->pixels);
     free(ui->items);
     free(ui);
