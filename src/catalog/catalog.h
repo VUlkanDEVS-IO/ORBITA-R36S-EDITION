@@ -17,6 +17,7 @@ typedef struct {
  int recent_rank;
 } oc_game_t;
 int oc_init(void);
+unsigned oc_catalog_generation(void);
 int oc_refresh_async(void);
 void oc_poll(void);
 int oc_busy(void);

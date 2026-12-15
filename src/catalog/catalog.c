@@ -31,6 +31,7 @@ static int g_thread_valid=0;
 static atomic_int g_busy=0;
 static char g_message[128]="CACHE LOCAL";
 static atomic_int g_shutdown=0;
+static atomic_uint g_catalog_generation=0;
 
 static size_t write_cb(char *p,size_t s,size_t n,void *u){
  buf_t*b=u;if(s&&n>SIZE_MAX/s)return 0;size_t z=s*n;
@@ -120,7 +121,11 @@ static int fetch_sigl_v2(const char*id,char ids[][24],int cap){
  char url[512],*body=NULL;snprintf(url,sizeof(url),"https://catalog.gamepass.com/sigls/v2?id=%s&market=BR&language=pt-BR",id);
  if(get_url(url,&body,NULL))return 0;int n=parse_sigl(body,ids,cap);free(body);return n;
 }
-static int hydrate(char ids[][24],int n){
+static int hydrate(char ids[][24],int n,
+                   char pop[][24],int np,
+                   char fresh[][24],int nn,
+                   char cloud[][24],int ncloud,
+                   char console[][24],int nconsole){
  for(int off=0;off<n;off+=20){
   char path[1024],*body=NULL;size_t used=0;used+=(size_t)snprintf(path+used,sizeof(path)-used,"https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=");
   int end=off+20<n?off+20:n;for(int i=off;i<end;i++)used+=(size_t)snprintf(path+used,sizeof(path)-used,"%s%s",i==off?"":",",ids[i]);
@@ -152,7 +157,23 @@ static int hydrate(char ids[][24],int n){
     if(rank<best){best=rank;uri=u->valuestring;}if(hrank<hero_best){hero_best=hrank;hero_uri=u->valuestring;}}
    if(uri){if(uri[0]=='/')snprintf(g_games[idx].cover_url,sizeof(g_games[idx].cover_url),"https:%s",uri);else snprintf(g_games[idx].cover_url,sizeof(g_games[idx].cover_url),"%s",uri);}
    if(hero_uri){if(hero_uri[0]=='/')snprintf(g_games[idx].hero_url,sizeof(g_games[idx].hero_url),"https:%s",hero_uri);else snprintf(g_games[idx].hero_url,sizeof(g_games[idx].hero_url),"%s",hero_uri);}
-  }pthread_mutex_unlock(&g_lock);cJSON_Delete(j);
+  }
+  /* Classify this batch and publish it immediately. The UI can render these
+     titles while the remaining Microsoft catalogue pages are still loading. */
+  for(int i=off;i<end;i++){
+   int idx=find_game(ids[i]);
+   if(idx<0)continue;
+   g_games[idx].is_new=id_in(fresh,nn,g_games[idx].product);
+   g_games[idx].is_popular=id_in(pop,np,g_games[idx].product);
+   if(ncloud>0)g_games[idx].is_cloud=id_in(cloud,ncloud,g_games[idx].product);
+   else if(np>0||nn>0)
+    g_games[idx].is_cloud=id_in(pop,np,g_games[idx].product)||
+                          id_in(fresh,nn,g_games[idx].product);
+   g_games[idx].is_console=id_in(console,nconsole,g_games[idx].product);
+  }
+  pthread_mutex_unlock(&g_lock);
+  cJSON_Delete(j);
+  atomic_fetch_add_explicit(&g_catalog_generation,1u,memory_order_release);
  }
  return g_n;
 }
@@ -160,12 +181,7 @@ static void download_covers(void){
  for(int i=0;i<g_n&&!atomic_load(&g_shutdown);i++){
   oc_game_t game;pthread_mutex_lock(&g_lock);if(i>=g_n){pthread_mutex_unlock(&g_lock);break;}game=g_games[i];pthread_mutex_unlock(&g_lock);
   if(i<180&&game.cover_url[0]){
-   char file[72];snprintf(file,sizeof(file),"catalog/covers-uhq/%s.jpg",game.product);unsigned char test[1];
-   if(xc_store_load(file,test,sizeof(test))<0){
-    char url[700];snprintf(url,sizeof(url),"%s?w=512&h=768&q=92&mode=crop&format=jpg",game.cover_url);
-    char*body=NULL;size_t n=0;if(get_url(url,&body,&n)==0){xc_store_save(file,body,n);free(body);}
-   }
-   snprintf(file,sizeof(file),"catalog/covers-hq/%s.jpg",game.product);
+   char file[72];snprintf(file,sizeof(file),"catalog/covers-hq/%s.jpg",game.product);unsigned char test[1];
    if(xc_store_load(file,test,sizeof(test))<0){
     char url[700];snprintf(url,sizeof(url),"%s?w=256&h=384&q=88&mode=crop&format=jpg",game.cover_url);
     char*body=NULL;size_t n=0;if(get_url(url,&body,&n)==0){xc_store_save(file,body,n);free(body);}
@@ -191,13 +207,15 @@ static void*worker(void*unused){
  int nconsole=fetch_sigl_v2(OC_ALL_CONSOLE,console,OC_SIGL_MAX);
  char ids[OC_MAX][24];int n=0;
  for(int i=0;i<nn&&i<30;i++)append_id(ids,&n,OC_MAX,fresh[i]);
- for(int i=0;i<ncloud;i++)append_id(ids,&n,OC_MAX,cloud[i]);
+ /* Put the popular list ahead of the long Cloud catalogue so Store tiles
+    become useful after the first few metadata batches. */
  for(int i=0;i<np;i++)append_id(ids,&n,OC_MAX,pop[i]);
+ for(int i=0;i<ncloud;i++)append_id(ids,&n,OC_MAX,cloud[i]);
  for(int i=0;i<nconsole;i++)append_id(ids,&n,OC_MAX,console[i]);
  if(n){
   oc_game_t old[OC_MAX];int old_n;
   pthread_mutex_lock(&g_lock);old_n=g_n;memcpy(old,g_games,(size_t)old_n*sizeof(oc_game_t));g_n=0;pthread_mutex_unlock(&g_lock);
-  int hydrated=hydrate(ids,n);
+  int hydrated=hydrate(ids,n,pop,np,fresh,nn,cloud,ncloud,console,nconsole);
   pthread_mutex_lock(&g_lock);
   if(hydrated==0){g_n=old_n;memcpy(g_games,old,(size_t)old_n*sizeof(oc_game_t));}
   else {
@@ -213,12 +231,21 @@ static void*worker(void*unused){
    }
   }
   pthread_mutex_unlock(&g_lock);
-  if(hydrated>0){load_flags();save_cache();set_message("CATALOGO CLOUD E CONSOLE ATUALIZADO");download_covers();}
+  if(hydrated>0){
+   load_flags();
+   save_cache();
+   /* Let the UI publish game rows before sequential artwork downloads finish. */
+   atomic_fetch_add_explicit(&g_catalog_generation,1u,memory_order_release);
+   set_message("CATALOGO CLOUD E CONSOLE ATUALIZADO");
+   download_covers();
+   atomic_fetch_add_explicit(&g_catalog_generation,1u,memory_order_release);
+  }
   else set_message("FALHA NOS DETALHES - CACHE MANTIDO");
  }else set_message("SEM REDE - USANDO CACHE");
  curl_global_cleanup();atomic_store(&g_busy,0);return NULL;
 }
 int oc_init(void){curl_global_init(CURL_GLOBAL_DEFAULT);int n=load_cache();curl_global_cleanup();if(n>0)set_message("CACHE OFFLINE DISPONIVEL");return n>0?n:0;}
+unsigned oc_catalog_generation(void){return atomic_load_explicit(&g_catalog_generation,memory_order_acquire);}
 int oc_refresh_async(void){int expected=0;if(!atomic_compare_exchange_strong(&g_busy,&expected,1))return -1;g_shutdown=0;
  if(g_thread_valid){pthread_join(g_thread,NULL);g_thread_valid=0;}
  if(pthread_create(&g_thread,NULL,worker,NULL)!=0){atomic_store(&g_busy,0);return -1;}g_thread_valid=1;return 0;}
@@ -244,7 +271,8 @@ int oc_toggle_favorite(const char*p){pthread_mutex_lock(&g_lock);int i=find_game
 int oc_touch_recent(const char*p){pthread_mutex_lock(&g_lock);int i=find_game(p);if(i<0){pthread_mutex_unlock(&g_lock);return -1;}for(int k=0;k<g_n;k++)if(g_games[k].recent)g_games[k].recent_rank++;g_games[i].recent=1;g_games[i].recent_rank=0;for(int k=0;k<g_n;k++)if(g_games[k].recent&&g_games[k].recent_rank>=12){g_games[k].recent=0;g_games[k].recent_rank=0;}save_flags(OC_RECENT,1);pthread_mutex_unlock(&g_lock);return 0;}
 int oc_cover_read(const char*p,unsigned char**data,size_t*size){
  if(!p||!data||!size)return -1;
- const char *dirs[]={"catalog/covers-uhq","catalog/covers-hq"};
+ /* Prefer compact 256x384 covers; retain UHQ only as a legacy fallback. */
+ const char *dirs[]={"catalog/covers-hq","catalog/covers-uhq"};
  size_t cap=2u*1024u*1024u;unsigned char*b=malloc(cap);if(!b)return -1;
  int n=-1;char path[80];
  for(int i=0;i<2&&n<=0;i++){snprintf(path,sizeof(path),"%s/%s.jpg",dirs[i],p);n=xc_store_load(path,b,cap);}
