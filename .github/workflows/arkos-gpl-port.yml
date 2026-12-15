@@ -1,9 +1,6 @@
 name: ORBITA-ARKOS GPL port
 
 on:
-  push:
-    branches:
-      - port/arkos-gpl-upstream
   pull_request:
     branches:
       - main
@@ -11,6 +8,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: orbita-arkos-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   linux-host-portability:
