@@ -49,18 +49,47 @@ target_include_directories(orbita-upstream-core PUBLIC
   ${ORBITA_UPSTREAM}/app/h264play/source/webrtc)
 target_compile_options(orbita-upstream-core PRIVATE -Wall -Wextra -Wpedantic -O2)
 
+if(ORBITA_BUILD_STREAM_STACK)
+  find_library(ORBITA_PEER_LIBRARY NAMES peer PATHS "${ORBITA_WEBRTC_PREFIX}/lib" NO_DEFAULT_PATH)
+  find_library(ORBITA_SRTP_LIBRARY NAMES srtp2 PATHS "${ORBITA_WEBRTC_PREFIX}/lib" NO_DEFAULT_PATH)
+  find_library(ORBITA_USRSCTP_LIBRARY NAMES usrsctp PATHS "${ORBITA_WEBRTC_PREFIX}/lib" NO_DEFAULT_PATH)
+  find_library(ORBITA_MBEDTLS_LIBRARY NAMES mbedtls PATHS "${ORBITA_WEBRTC_PREFIX}/lib" NO_DEFAULT_PATH)
+  find_library(ORBITA_MBEDX509_LIBRARY NAMES mbedx509 PATHS "${ORBITA_WEBRTC_PREFIX}/lib" NO_DEFAULT_PATH)
+  find_library(ORBITA_MBEDCRYPTO_LIBRARY NAMES mbedcrypto PATHS "${ORBITA_WEBRTC_PREFIX}/lib" NO_DEFAULT_PATH)
+  foreach(name PEER SRTP USRSCTP MBEDTLS MBEDX509 MBEDCRYPTO)
+    if(NOT ORBITA_${name}_LIBRARY)
+      message(FATAL_ERROR "Missing WebRTC library ORBITA_${name}_LIBRARY in ${ORBITA_WEBRTC_PREFIX}/lib. Run scripts/build_webrtc_linux.sh.")
+    endif()
+  endforeach()
+endif()
+
 add_library(orbita-upstream-session STATIC
   ${ORBITA_UPSTREAM}/app/h264play/source/session/xc_session.c
   ${ORBITA_UPSTREAM}/app/h264play/source/session/xs_machine.c
-  src/platform/arkos/xs_port_posix.c)
+  ${ORBITA_UPSTREAM}/app/h264play/source/login/xbox_auth.c
+  ${ORBITA_UPSTREAM}/app/h264play/source/login/https.c
+  ${ORBITA_UPSTREAM}/app/h264play/source/login/http_parse.c
+  ${ORBITA_UPSTREAM}/app/h264play/source/login/dns_msg.c
+  ${ORBITA_UPSTREAM}/app/h264play/source/login/ca_roots.c
+  ${ORBITA_UPSTREAM}/app/h264play/source/login/cjson/cJSON.c
+  src/platform/arkos/xs_port_posix.c
+  src/platform/arkos/xs_task_posix.c)
 target_include_directories(orbita-upstream-session PRIVATE
   ${ORBITA_UPSTREAM}/app/h264play/source
   ${ORBITA_UPSTREAM}/app/h264play/source/session
   ${ORBITA_UPSTREAM}/app/h264play/source/login
   ${ORBITA_UPSTREAM}/app/h264play/source/login/cjson
   ${ORBITA_UPSTREAM}/app/h264play/source/webrtc
-  ${ORBITA_UPSTREAM}/app/h264play/source/catalog)
-target_link_libraries(orbita-upstream-session PRIVATE Threads::Threads)
+  ${ORBITA_UPSTREAM}/app/h264play/source/catalog
+  ${ORBITA_UPSTREAM}/deps/webrtc-xenon/mbedtls
+  ${ORBITA_WEBRTC_PREFIX}/include)
+target_compile_definitions(orbita-upstream-session PRIVATE
+  MBEDTLS_CONFIG_FILE="xc360_mbedtls_webrtc_config.h")
+target_link_libraries(orbita-upstream-session PRIVATE
+  Threads::Threads
+  ${ORBITA_MBEDTLS_LIBRARY}
+  ${ORBITA_MBEDX509_LIBRARY}
+  ${ORBITA_MBEDCRYPTO_LIBRARY})
 target_compile_options(orbita-upstream-session PRIVATE -Wall -Wextra -Wpedantic -O2)
 
 add_library(orbita-upstream-webrtc-platform STATIC src/platform/arkos/xcw_port_posix.c)
@@ -123,21 +152,6 @@ if(NOT ORBITA_HAVE_MPP)
 endif()
 
 if(ORBITA_BUILD_STREAM_STACK)
-  foreach(lib peer srtp2 usrsctp mbedtls mbedx509 mbedcrypto)
-    unset(ORBITA_${lib}_LIBRARY CACHE)
-  endforeach()
-  find_library(ORBITA_PEER_LIBRARY NAMES peer PATHS "${ORBITA_WEBRTC_PREFIX}/lib" NO_DEFAULT_PATH)
-  find_library(ORBITA_SRTP_LIBRARY NAMES srtp2 PATHS "${ORBITA_WEBRTC_PREFIX}/lib" NO_DEFAULT_PATH)
-  find_library(ORBITA_USRSCTP_LIBRARY NAMES usrsctp PATHS "${ORBITA_WEBRTC_PREFIX}/lib" NO_DEFAULT_PATH)
-  find_library(ORBITA_MBEDTLS_LIBRARY NAMES mbedtls PATHS "${ORBITA_WEBRTC_PREFIX}/lib" NO_DEFAULT_PATH)
-  find_library(ORBITA_MBEDX509_LIBRARY NAMES mbedx509 PATHS "${ORBITA_WEBRTC_PREFIX}/lib" NO_DEFAULT_PATH)
-  find_library(ORBITA_MBEDCRYPTO_LIBRARY NAMES mbedcrypto PATHS "${ORBITA_WEBRTC_PREFIX}/lib" NO_DEFAULT_PATH)
-  foreach(name PEER SRTP USRSCTP MBEDTLS MBEDX509 MBEDCRYPTO)
-    if(NOT ORBITA_${name}_LIBRARY)
-      message(FATAL_ERROR "Missing WebRTC library ORBITA_${name}_LIBRARY in ${ORBITA_WEBRTC_PREFIX}/lib. Run scripts/build_webrtc_linux.sh.")
-    endif()
-  endforeach()
-
   add_library(orbita-upstream-webrtc STATIC
     ${ORBITA_UPSTREAM}/app/h264play/source/webrtc/xc_webrtc.c
     ${ORBITA_UPSTREAM}/app/h264play/source/webrtc/xc_webrtc_mt.c
@@ -161,7 +175,38 @@ if(ORBITA_BUILD_STREAM_STACK)
     ${ORBITA_MBEDX509_LIBRARY}
     ${ORBITA_MBEDCRYPTO_LIBRARY}
     Threads::Threads m)
+  target_compile_definitions(orbita-upstream-webrtc PRIVATE
+    MBEDTLS_CONFIG_FILE="xc360_mbedtls_webrtc_config.h")
+  target_include_directories(orbita-upstream-webrtc PRIVATE
+    ${ORBITA_UPSTREAM}/deps/webrtc-xenon/mbedtls)
   target_compile_options(orbita-upstream-webrtc PRIVATE -Wall -Wextra -Wpedantic -O2)
+
+  add_library(orbita-upstream-native STATIC
+    ${ORBITA_UPSTREAM}/app/h264play/source/native/xc_native.c
+    src/platform/arkos/xc_perf_posix.c)
+  target_include_directories(orbita-upstream-native PUBLIC
+    ${ORBITA_UPSTREAM}/app/h264play/source
+    ${ORBITA_UPSTREAM}/app/h264play/source/native
+    ${ORBITA_UPSTREAM}/app/h264play/source/session
+    ${ORBITA_UPSTREAM}/app/h264play/source/login
+    ${ORBITA_UPSTREAM}/app/h264play/source/webrtc
+    ${ORBITA_UPSTREAM}/deps/webrtc-xenon/port
+    ${ORBITA_UPSTREAM}/deps/webrtc-xenon/mbedtls
+    ${ORBITA_WEBRTC_PREFIX}/include)
+  target_link_libraries(orbita-upstream-native PUBLIC
+    orbita-upstream-webrtc
+    orbita-upstream-session)
+  target_compile_options(orbita-upstream-native PRIVATE -Wall -Wextra -Wpedantic -O2)
+
+  add_library(orbita-native-runtime STATIC src/runtime/orbita_runtime.c)
+  target_include_directories(orbita-native-runtime PUBLIC src/runtime)
+  target_link_libraries(orbita-native-runtime PUBLIC
+    orbita-upstream-native
+    orbita-video
+    orbita-audio
+    orbita-input
+    orbita-upstream-webrtc)
+  target_compile_options(orbita-native-runtime PRIVATE -Wall -Wextra -Wpedantic -O2)
 endif()
 
 add_executable(orbita-r36s src/main.c src/orbita_core.c src/catalog/catalog.c src/catalog/stb_image_impl.c)
@@ -171,7 +216,7 @@ target_link_libraries(orbita-r36s PRIVATE
   orbita-ui-sdl orbita-input orbita-audio orbita-video
   orbita-upstream-session orbita-upstream-core)
 if(ORBITA_BUILD_STREAM_STACK)
-  target_link_libraries(orbita-r36s PRIVATE orbita-upstream-webrtc)
+  target_link_libraries(orbita-r36s PRIVATE orbita-native-runtime)
 endif()
 target_compile_options(orbita-r36s PRIVATE -Wall -Wextra -Wpedantic -O2)
 
@@ -220,5 +265,10 @@ if(BUILD_TESTING)
     add_executable(orbita-webrtc-link-smoke tests/webrtc_link_smoke.c)
     target_link_libraries(orbita-webrtc-link-smoke PRIVATE orbita-upstream-webrtc)
     add_test(NAME orbita-webrtc-link-smoke COMMAND orbita-webrtc-link-smoke)
+
+    add_executable(orbita-runtime-smoke tests/runtime_smoke.c)
+    target_link_libraries(orbita-runtime-smoke PRIVATE orbita-native-runtime)
+    add_test(NAME orbita-runtime-smoke COMMAND orbita-runtime-smoke)
+    set_tests_properties(orbita-runtime-smoke PROPERTIES ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy")
   endif()
 endif()
