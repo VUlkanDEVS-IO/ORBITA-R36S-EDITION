@@ -15,8 +15,9 @@ permissions:
 jobs:
   linux-host-portability:
     runs-on: ubuntu-24.04
+    timeout-minutes: 90
     steps:
-      - name: Checkout ORBITA-ARKOS and pinned GPL upstream
+      - name: Checkout ORBITA-ARKOS and pinned sources
         uses: actions/checkout@v4
         with:
           submodules: recursive
@@ -26,22 +27,42 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            build-essential cmake pkg-config \
-            libsdl2-dev libcurl4-openssl-dev
+            build-essential cmake pkg-config git python3 \
+            libsdl2-dev libcurl4-openssl-dev libopus-dev \
+            libavcodec-dev libavutil-dev libswscale-dev \
+            libasound2-dev libdrm-dev
 
-      - name: Verify upstream source and license
+      - name: Verify pinned source revisions and licenses
         shell: bash
         run: |
-          test -f vendor/orbita-upstream/LICENSE
-          grep -q "GNU GENERAL PUBLIC LICENSE" vendor/orbita-upstream/LICENSE
           test "$(git -C vendor/orbita-upstream rev-parse HEAD)" = "8300c3728c58c8fb7a6b648824006dcb78b08891"
-          echo "Upstream GPL source pinned and verified."
+          test "$(git -C vendor/green-nx rev-parse HEAD)" = "3741335d5e46d3cd034f4e18a7c2f243f95c1387"
+          test "$(git -C vendor/libpeer rev-parse HEAD)" = "9319aa434cb9e893faed0293ba9d2a21eca59c8b"
+          test "$(git -C vendor/rockchip-mpp rev-parse HEAD)" = "9b56348cc61393c84662e6d6dd78feae67773a36"
+          grep -q "GNU GENERAL PUBLIC LICENSE" vendor/orbita-upstream/LICENSE
+          grep -q "GNU GENERAL PUBLIC LICENSE" vendor/green-nx/LICENSE
+          echo "All upstream source revisions and GPL licenses verified."
 
-      - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+      - name: Build libpeer, usrsctp, libsrtp and DTLS
+        run: scripts/build_webrtc_linux.sh
 
-      - name: Compile current Linux app and upstream-portable modules
+      - name: Build Rockchip MPP
+        run: scripts/build_rockchip_mpp.sh
+
+      - name: Configure full ORBITA multimedia stack
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON \
+            -DORBITA_BUILD_STREAM_STACK=ON \
+            -DORBITA_WEBRTC_PREFIX="$PWD/build/deps/webrtc" \
+            -DORBITA_MPP_PREFIX="$PWD/build/deps/mpp"
+
+      - name: Compile app and all original/media subsystems
         run: cmake --build build --parallel 2
 
       - name: Run host tests
+        env:
+          SDL_AUDIODRIVER: dummy
+          SDL_VIDEODRIVER: dummy
         run: ctest --test-dir build --output-on-failure
