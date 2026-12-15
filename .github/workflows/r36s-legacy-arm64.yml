@@ -100,6 +100,18 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Point v2.3.0 to the exact safe source being built
+        if: github.ref == 'refs/heads/release/orbita-2.3-safe-api'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -fsS -X PATCH \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GITHUB_TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/git/refs/tags/v2.3.0" \
+            -d "{\"sha\":\"$GITHUB_SHA\",\"force\":true}" >/dev/null
+
       - name: Publish public ORBITA 2.3 safe API preview
         if: github.ref == 'refs/heads/release/orbita-2.3-safe-api'
         uses: softprops/action-gh-release@v2
@@ -121,6 +133,7 @@ jobs:
             Prerelease. CI and smoke tests are not a substitute for physical R36S validation.
           prerelease: true
           make_latest: false
+          overwrite_files: true
           files: |
             ORBITA-R36S-2.3-ARM64.zip
             ORBITA-R36S-2.3-ARM64.zip.sha256
