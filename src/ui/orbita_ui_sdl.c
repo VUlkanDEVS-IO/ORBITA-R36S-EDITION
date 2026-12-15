@@ -183,6 +183,35 @@ int orbita_ui_sdl_render(orbita_ui_sdl_t *ui, uint32_t now_ms, int *animating) {
     return 1;
 }
 
+int orbita_ui_sdl_render_status(orbita_ui_sdl_t *ui, const xui_status_t *status,
+                                uint32_t now_ms, int *animating) {
+    if (!ui || !status || !ui->renderer || !ui->texture || !ui->view) return -1;
+    xui_rect_t dirty = xui_status_frame(ui->view, &ui->canvas, status, &ui->home,
+                                        now_ms, animating);
+    if (xui_rect_empty(dirty)) return 0;
+
+    SDL_Rect update = { dirty.x, dirty.y, dirty.w, dirty.h };
+    const uint8_t *pixels = (const uint8_t *)(ui->pixels +
+        (size_t)dirty.y * XUI_WIDTH + (size_t)dirty.x);
+    if (SDL_UpdateTexture(ui->texture, &update, pixels,
+                          XUI_WIDTH * (int)sizeof(uint32_t)) != 0)
+        return -1;
+    if (SDL_SetRenderDrawColor(ui->renderer, 0, 0, 0, 255) != 0) return -1;
+    if (SDL_RenderClear(ui->renderer) != 0) return -1;
+
+    int draw_w = ui->output_width;
+    int draw_h = draw_w * 9 / 16;
+    if (draw_h > ui->output_height) {
+        draw_h = ui->output_height;
+        draw_w = draw_h * 16 / 9;
+    }
+    SDL_Rect target = { (ui->output_width - draw_w) / 2,
+                        (ui->output_height - draw_h) / 2, draw_w, draw_h };
+    if (SDL_RenderCopy(ui->renderer, ui->texture, NULL, &target) != 0) return -1;
+    SDL_RenderPresent(ui->renderer);
+    return 1;
+}
+
 void orbita_ui_sdl_destroy(orbita_ui_sdl_t *ui) {
     if (!ui) return;
     if (ui->texture) SDL_DestroyTexture(ui->texture);
