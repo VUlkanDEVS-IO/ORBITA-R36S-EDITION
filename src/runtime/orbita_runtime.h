@@ -18,6 +18,9 @@ typedef struct {
     int video_height;
     uint32_t audio_packets;
     uint32_t audio_underruns;
+    uint32_t audio_decode_errors;
+    uint32_t audio_fec_recovered;
+    int audio_buffer_ms;
 } orbita_runtime_stats_t;
 
 /* Creates Rockchip MPP/FFmpeg decoder, original Opus engine and SDL input,
