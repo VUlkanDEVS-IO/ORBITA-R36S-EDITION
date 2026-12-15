@@ -133,6 +133,21 @@ int orbita_runtime_play(const char *title_id, const char *name, int f2p) {
     return rc;
 }
 
+int orbita_runtime_resume(const char *title_id) {
+    if (!g_native_ready || !title_id || !*title_id) return XN_EINIT;
+    orbita_audio_reset();
+    int rc = xn_resume(title_id);
+    if (rc == XN_OK) atomic_store_explicit(&g_playing, 1, memory_order_release);
+    return rc;
+}
+
+int orbita_runtime_pause(void) {
+    if (!g_native_ready) return XN_EINIT;
+    int rc = xn_pause();
+    if (rc == XN_OK) atomic_store_explicit(&g_playing, 0, memory_order_release);
+    return rc;
+}
+
 void orbita_runtime_stop(void) {
     if (!g_native_ready) return;
     xn_stop();
