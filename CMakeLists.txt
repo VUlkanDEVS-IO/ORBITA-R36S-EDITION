@@ -125,6 +125,9 @@ target_compile_options(orbita-r36s-video-bench PRIVATE -Wall -Wextra -Wpedantic 
 
 install(TARGETS orbita-r36s DARKexec orbita-r36s-video-bench RUNTIME DESTINATION orbita/bin)
 if(BUILD_TESTING)
+  add_test(NAME orbita-r36s-video-bench-nv12 COMMAND orbita-r36s-video-bench 30 nv12)
+  add_test(NAME orbita-r36s-video-bench-nv21 COMMAND orbita-r36s-video-bench 30 nv21)
+  add_test(NAME orbita-r36s-video-bench-planar COMMAND orbita-r36s-video-bench 30 planar)
   add_executable(orbita-upstream-session-regression
     third_party/orbita/hosttest/session/session_test.c
     third_party/orbita/hosttest/session/mock_port.c
