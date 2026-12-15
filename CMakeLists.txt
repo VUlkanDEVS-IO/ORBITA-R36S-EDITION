@@ -69,6 +69,13 @@ target_include_directories(orbita-upstream-session PRIVATE
 target_link_libraries(orbita-upstream-session PRIVATE Threads::Threads)
 target_compile_options(orbita-upstream-session PRIVATE -Wall -Wextra -Wpedantic -O2)
 
+add_library(orbita-upstream-webrtc-platform STATIC
+  src/platform/arkos/xcw_port_posix.c)
+target_include_directories(orbita-upstream-webrtc-platform PUBLIC
+  ${ORBITA_UPSTREAM}/app/h264play/source/webrtc)
+target_link_libraries(orbita-upstream-webrtc-platform PUBLIC Threads::Threads)
+target_compile_options(orbita-upstream-webrtc-platform PRIVATE -Wall -Wextra -Wpedantic -O2)
+
 if(BUILD_TESTING)
   add_executable(orbita-core-smoke tests/core_smoke.c)
   target_link_libraries(orbita-core-smoke PRIVATE orbita-portable orbita-linux-platform)
@@ -82,4 +89,8 @@ if(BUILD_TESTING)
   add_executable(orbita-upstream-core-smoke tests/upstream_core_smoke.c)
   target_link_libraries(orbita-upstream-core-smoke PRIVATE orbita-upstream-core)
   add_test(NAME orbita-upstream-core-smoke COMMAND orbita-upstream-core-smoke)
+
+  add_executable(orbita-webrtc-platform-smoke tests/webrtc_platform_smoke.c)
+  target_link_libraries(orbita-webrtc-platform-smoke PRIVATE orbita-upstream-webrtc-platform)
+  add_test(NAME orbita-webrtc-platform-smoke COMMAND orbita-webrtc-platform-smoke)
 endif()
