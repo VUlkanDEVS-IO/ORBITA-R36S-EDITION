@@ -16,6 +16,7 @@ typedef struct {
     aud_engine_t *engine;
     pthread_t worker;
     pthread_mutex_t lifecycle_lock;
+    pthread_mutex_t stats_lock;
     atomic_int running;
     atomic_int reset_requested;
     int audio_subsystem_owned;
@@ -23,7 +24,8 @@ typedef struct {
 
 static audio_state_t g_audio = {
     .device = 0,
-    .lifecycle_lock = PTHREAD_MUTEX_INITIALIZER
+    .lifecycle_lock = PTHREAD_MUTEX_INITIALIZER,
+    .stats_lock = PTHREAD_MUTEX_INITIALIZER
 };
 
 static uint64_t audio_now_us(void) {
@@ -48,13 +50,19 @@ static void *audio_worker(void *arg) {
     struct timespec pause = {0, 1000000L}; /* 1 ms service cadence */
     while (atomic_load_explicit(&a->running, memory_order_acquire)) {
         if (atomic_exchange_explicit(&a->reset_requested, 0, memory_order_acq_rel)) {
+            pthread_mutex_lock(&a->stats_lock);
             aud_reset(a->engine, &a->ring);
+            pthread_mutex_unlock(&a->stats_lock);
             SDL_ClearQueuedAudio(a->device);
         }
+        pthread_mutex_lock(&a->stats_lock);
         (void)aud_service(a->engine, &a->ring);
+        pthread_mutex_unlock(&a->stats_lock);
         nanosleep(&pause, NULL);
     }
+    pthread_mutex_lock(&a->stats_lock);
     aud_stop(a->engine);
+    pthread_mutex_unlock(&a->stats_lock);
     return NULL;
 }
 
@@ -148,10 +156,19 @@ void orbita_audio_reset(void) {
         atomic_store_explicit(&g_audio.reset_requested, 1, memory_order_release);
 }
 
-void orbita_audio_get_stats(void *stats_out) {
-    if (!stats_out || !g_audio.engine) return;
-    /* The upstream stats structure is a snapshot; caller should poll at low rate. */
-    aud_get_stats(g_audio.engine, (aud_stats_t *)stats_out);
+void orbita_audio_get_stats(orbita_audio_stats_t *out) {
+    if (!out || !g_audio.engine) return;
+    aud_stats_t stats;
+    pthread_mutex_lock(&g_audio.stats_lock);
+    aud_get_stats(g_audio.engine, &stats);
+    pthread_mutex_unlock(&g_audio.stats_lock);
+    memset(out, 0, sizeof(*out));
+    out->packets = stats.pkts;
+    out->underruns = stats.under;
+    out->decode_errors = stats.dec_err;
+    out->fec_recovered = stats.fec;
+    out->buffer_ms = stats.buf_ms;
+    out->playing = stats.playing;
 }
 
 void orbita_audio_shutdown(void) {
