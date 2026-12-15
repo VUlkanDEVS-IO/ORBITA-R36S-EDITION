@@ -7,6 +7,7 @@
 #include "login_task.h"
 #include "login_flow.h"
 #include "xc_port.h"
+#include "https.h"
 #include "catalog/xcc_port.h"
 
 #include <pthread.h>
