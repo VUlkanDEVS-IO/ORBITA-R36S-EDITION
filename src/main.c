@@ -28,7 +28,8 @@ static orbita_ui_sdl_t *g_ui;
 static uint8_t *g_video_rgb;
 static size_t g_video_capacity = VIDEO_BYTES;
 static uint64_t g_video_serial;
-static int g_video_width, g_video_height, g_video_stride;
+static int g_video_width, g_video_height, g_video_y_stride, g_video_c_stride;
+static uint32_t g_last_keyframe_request;
 static int g_runtime_ready;
 static int g_streaming;
 static int g_login_started;
@@ -135,6 +136,14 @@ static void draw_video(void) {
             (void)SDL_UpdateYUVTexture(g_video_texture, NULL,
                 y, y_stride, u, c_stride, v, c_stride);
         }
+    }
+
+    orbita_runtime_stats_t stats;
+    orbita_runtime_stats(&stats);
+    uint32_t now = SDL_GetTicks();
+    if (stats.video_need_keyframe && now - g_last_keyframe_request >= 500) {
+        xn_request_keyframe(0);
+        g_last_keyframe_request = now;
     }
 
     SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, 255);
