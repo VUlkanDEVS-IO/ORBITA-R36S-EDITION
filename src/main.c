@@ -1,3 +1,4 @@
+#define _DEFAULT_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #include <SDL.h>
 #include <ifaddrs.h>
@@ -45,6 +46,12 @@ static xcc_rows_t g_rows;
 static orbita_ui_game_t g_ui_games[XCC_NROWS][XCC_ALL_MAX];
 static orbita_ui_row_t g_ui_rows[XCC_NROWS];
 static xui_image_t g_ui_images[2];
+
+/* Native ORBITA hook: login/catalogue workers share the non-streaming
+   background slot; POSIX still needs to report them to the session manager. */
+int xc_hw3_other_owner(void) {
+    return lt_login_running() || xcc_bg_running();
+}
 
 static void log_line(const char *text) {
     fprintf(stderr, "[ORBITA-ARKOS] %s\n", text ? text : "");
