@@ -37,6 +37,8 @@ struct orbita_h264_decoder {
     unsigned q_head, q_tail, q_count;
     uint8_t *rgb;
     size_t rgb_capacity;
+    uint8_t *scratch_rgb;
+    size_t scratch_capacity;
     int rgb_width, rgb_height, rgb_stride;
     uint64_t frame_serial;
     uint64_t packets_submitted, packets_dropped, frames_decoded, decode_errors;
@@ -93,26 +95,31 @@ static void store_rgb_frame(orbita_h264_decoder_t *d,
                                   NULL, NULL, NULL);
     if (!d->sws) { record_decode_error(d); return; }
 
-    uint8_t *rgb = (uint8_t *)malloc(need);
-    if (!rgb) { record_decode_error(d); return; }
-    uint8_t *dst_data[4] = { rgb, NULL, NULL, NULL };
+    /* The decode worker is the sole writer. Reuse a preallocated conversion
+       surface instead of malloc/free on every frame (important at 30/60 FPS). */
+    if (need > d->scratch_capacity) {
+        uint8_t *replacement = (uint8_t *)realloc(d->scratch_rgb, need);
+        if (!replacement) { record_decode_error(d); return; }
+        d->scratch_rgb = replacement;
+        d->scratch_capacity = need;
+    }
+    uint8_t *dst_data[4] = { d->scratch_rgb, NULL, NULL, NULL };
     int dst_linesize[4] = { stride, 0, 0, 0 };
     int rows = sws_scale(d->sws, src_data, src_linesize, 0, source_height, dst_data, dst_linesize);
-    if (rows <= 0) { free(rgb); record_decode_error(d); return; }
+    if (rows <= 0) { record_decode_error(d); return; }
 
     pthread_mutex_lock(&d->lock);
     if (need > d->rgb_capacity) {
         uint8_t *replacement = (uint8_t *)realloc(d->rgb, need);
         if (!replacement) {
             pthread_mutex_unlock(&d->lock);
-            free(rgb);
             record_decode_error(d);
             return;
         }
         d->rgb = replacement;
         d->rgb_capacity = need;
     }
-    memcpy(d->rgb, rgb, need);
+    memcpy(d->rgb, d->scratch_rgb, need);
     d->rgb_width = out_w;
     d->rgb_height = out_h;
     d->rgb_stride = stride;
@@ -431,6 +438,7 @@ void orbita_h264_close(orbita_h264_decoder_t *d) {
     }
 #endif
     free(d->rgb);
+    free(d->scratch_rgb);
     pthread_cond_destroy(&d->ready);
     pthread_mutex_destroy(&d->lock);
     free(d);
