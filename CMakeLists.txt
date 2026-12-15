@@ -93,6 +93,32 @@ target_link_libraries(orbita-upstream-session PRIVATE
   ${ORBITA_MBEDCRYPTO_LIBRARY})
 target_compile_options(orbita-upstream-session PRIVATE -Wall -Wextra -Wpedantic -O2)
 
+add_library(orbita-upstream-catalog STATIC
+  ${ORBITA_UPSTREAM}/app/h264play/source/login/login_flow.c
+  ${ORBITA_UPSTREAM}/app/h264play/source/catalog/xc_catalog.c
+  ${ORBITA_UPSTREAM}/app/h264play/source/catalog/xcc_parse.c
+  ${ORBITA_UPSTREAM}/app/h264play/source/catalog/xcc_image.c
+  ${ORBITA_UPSTREAM}/app/h264play/source/catalog/xcc_net.c
+  ${ORBITA_UPSTREAM}/app/h264play/source/xc_wdog.c
+  src/platform/arkos/login_task_posix.c
+  src/platform/arkos/xcc_port_posix.c)
+target_include_directories(orbita-upstream-catalog PUBLIC
+  ${ORBITA_UPSTREAM}/app/h264play/source
+  ${ORBITA_UPSTREAM}/app/h264play/source/login
+  ${ORBITA_UPSTREAM}/app/h264play/source/login/cjson
+  ${ORBITA_UPSTREAM}/app/h264play/source/catalog
+  ${ORBITA_UPSTREAM}/app/h264play/source/session
+  ${ORBITA_UPSTREAM}/app/h264play/source/webrtc
+  ${ORBITA_UPSTREAM}/deps/webrtc-xenon/mbedtls
+  ${ORBITA_UPSTREAM}/deps/webrtc-xenon/port
+  ${ORBITA_WEBRTC_PREFIX}/include)
+target_compile_definitions(orbita-upstream-catalog PRIVATE
+  MBEDTLS_CONFIG_FILE="xc360_mbedtls_webrtc_config.h")
+target_link_libraries(orbita-upstream-catalog PUBLIC
+  orbita-upstream-session
+  Threads::Threads m)
+target_compile_options(orbita-upstream-catalog PRIVATE -Wall -Wextra -Wpedantic -O2)
+
 add_library(orbita-upstream-webrtc-platform STATIC src/platform/arkos/xcw_port_posix.c)
 target_include_directories(orbita-upstream-webrtc-platform PUBLIC
   ${ORBITA_UPSTREAM}/deps/webrtc-xenon/port)
@@ -215,7 +241,7 @@ target_include_directories(orbita-r36s PRIVATE src/catalog)
 target_link_libraries(orbita-r36s PRIVATE
   PkgConfig::SDL2 orbita-portable orbita-linux-platform orbita-auth
   orbita-ui-sdl orbita-input orbita-audio orbita-video
-  orbita-upstream-session orbita-upstream-core)
+  orbita-upstream-catalog orbita-upstream-session orbita-upstream-core)
 if(ORBITA_BUILD_STREAM_STACK)
   target_link_libraries(orbita-r36s PRIVATE orbita-native-runtime)
 endif()
