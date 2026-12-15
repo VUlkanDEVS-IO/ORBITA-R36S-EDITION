@@ -25,7 +25,7 @@
 #define ORBITA_OUTPUT_WIDTH 1280
 #define ORBITA_OUTPUT_HEIGHT 720
 
-typedef struct { uint8_t *data; size_t size; } packet_slot_t;
+typedef struct { uint8_t *data; size_t size; int idr; } packet_slot_t;
 
 struct orbita_h264_decoder {
     pthread_mutex_t lock;
@@ -148,7 +148,6 @@ static void store_yuv_frame(orbita_h264_decoder_t *d,
         d->fps_frames = 0;
         d->fps_start_us = now;
     }
-    d->need_keyframe = 0;
     pthread_mutex_unlock(&d->lock);
 }
 
@@ -285,9 +284,17 @@ static void *decoder_worker(void *arg) {
         packet_slot_t item = d->queue[d->q_tail];
         d->queue[d->q_tail].data = NULL;
         d->queue[d->q_tail].size = 0;
+        d->queue[d->q_tail].idr = 0;
         d->q_tail = (d->q_tail + 1u) % ORBITA_H264_QUEUE;
         d->q_count--;
+        int wait_for_idr = d->need_keyframe && !item.idr;
+        if (wait_for_idr) d->packets_dropped++;
         pthread_mutex_unlock(&d->lock);
+
+        if (wait_for_idr) {
+            free(item.data);
+            continue;
+        }
 
         int ret = -1;
 #ifdef ORBITA_HAVE_MPP
@@ -312,12 +319,15 @@ static void *decoder_worker(void *arg) {
         {
             ret = decode_ffmpeg(d, item.data, item.size);
         }
+        pthread_mutex_lock(&d->lock);
         if (ret != 0) {
-            record_decode_error(d);
-            pthread_mutex_lock(&d->lock);
+            d->decode_errors++;
             d->need_keyframe = 1;
-            pthread_mutex_unlock(&d->lock);
+        } else if (item.idr) {
+            /* A complete IDR AU is the only safe recovery point after loss. */
+            d->need_keyframe = 0;
         }
+        pthread_mutex_unlock(&d->lock);
         free(item.data);
     }
     return NULL;
@@ -369,8 +379,16 @@ orbita_h264_decoder_t *orbita_h264_open(int preferred_width, int preferred_heigh
 }
 
 int orbita_h264_submit_annexb(orbita_h264_decoder_t *d,
-                              const uint8_t *access_unit, size_t length) {
-    if (!d || !access_unit || length == 0 || length > 2u * 1024u * 1024u) return -1;
+                              const uint8_t *access_unit, size_t length, int is_idr) {
+    if (!d || !access_unit || length == 0 || length > 2u * 1024u * 1024u) {
+        if (d) {
+            pthread_mutex_lock(&d->lock);
+            d->need_keyframe = 1;
+            d->packets_dropped++;
+            pthread_mutex_unlock(&d->lock);
+        }
+        return -1;
+    }
     uint8_t *copy = (uint8_t *)malloc(length);
     if (!copy) return -1;
     memcpy(copy, access_unit, length);
@@ -386,6 +404,7 @@ int orbita_h264_submit_annexb(orbita_h264_decoder_t *d,
     packet_slot_t *slot = &d->queue[d->q_head];
     slot->data = copy;
     slot->size = length;
+    slot->idr = is_idr != 0;
     d->q_head = (d->q_head + 1u) % ORBITA_H264_QUEUE;
     d->q_count++;
     d->packets_submitted++;
