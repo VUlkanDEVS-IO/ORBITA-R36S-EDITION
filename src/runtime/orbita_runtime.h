@@ -28,6 +28,8 @@ typedef struct {
    then initializes the upstream native session/WebRTC state machine. */
 int orbita_runtime_init(int video_kbps);
 int orbita_runtime_play(const char *title_id, const char *name, int f2p);
+int orbita_runtime_resume(const char *title_id);
+int orbita_runtime_pause(void);
 void orbita_runtime_stop(void);
 
 /* Call network_tick from a dedicated thread at approximately 1 ms cadence.
