@@ -86,6 +86,7 @@ target_include_directories(orbita-upstream-session PRIVATE
 target_compile_definitions(orbita-upstream-session PRIVATE
   MBEDTLS_CONFIG_FILE="xc360_mbedtls_webrtc_config.h")
 target_link_libraries(orbita-upstream-session PRIVATE
+  orbita-linux-platform
   Threads::Threads
   ${ORBITA_MBEDTLS_LIBRARY}
   ${ORBITA_MBEDX509_LIBRARY}
