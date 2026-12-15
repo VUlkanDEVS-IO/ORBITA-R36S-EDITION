@@ -128,6 +128,8 @@ int orbita_runtime_play(const char *title_id, const char *name, int f2p) {
     orbita_h264_stats_t video_stats;
     (void)video_stats;
     orbita_audio_reset();
+    if (g_video) orbita_h264_reset(g_video);
+    atomic_store_explicit(&g_last_video_serial, 0, memory_order_release);
     int rc = xn_play(title_id, name ? name : title_id, f2p);
     if (rc == XN_OK) atomic_store_explicit(&g_playing, 1, memory_order_release);
     return rc;
@@ -136,6 +138,8 @@ int orbita_runtime_play(const char *title_id, const char *name, int f2p) {
 int orbita_runtime_resume(const char *title_id) {
     if (!g_native_ready || !title_id || !*title_id) return XN_EINIT;
     orbita_audio_reset();
+    if (g_video) orbita_h264_reset(g_video);
+    atomic_store_explicit(&g_last_video_serial, 0, memory_order_release);
     int rc = xn_resume(title_id);
     if (rc == XN_OK) atomic_store_explicit(&g_playing, 1, memory_order_release);
     return rc;
