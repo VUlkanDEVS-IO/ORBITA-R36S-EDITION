@@ -30,6 +30,7 @@ typedef struct {
 /* Produces YUV420P up to 1280x720. MPP is preferred on RK3326; FFmpeg
    software decode is the fallback. YUV is retained for SDL IYUV upload. */
 orbita_h264_decoder_t *orbita_h264_open(int preferred_width, int preferred_height);
+void orbita_h264_reset(orbita_h264_decoder_t *decoder);
 int orbita_h264_submit_annexb(orbita_h264_decoder_t *decoder,
                               const uint8_t *access_unit, size_t length, int is_idr);
 /* Copies a new contiguous Y|U|V frame. Required bytes are:
