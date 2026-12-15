@@ -31,7 +31,7 @@ typedef struct {
    software decode is the fallback. YUV is retained for SDL IYUV upload. */
 orbita_h264_decoder_t *orbita_h264_open(int preferred_width, int preferred_height);
 int orbita_h264_submit_annexb(orbita_h264_decoder_t *decoder,
-                              const uint8_t *access_unit, size_t length);
+                              const uint8_t *access_unit, size_t length, int is_idr);
 /* Copies a new contiguous Y|U|V frame. Required bytes are:
    y_stride*height + 2*c_stride*ceil(height/2).
    Returns 1 new frame, 0 no new frame, -1 buffer too small. */
