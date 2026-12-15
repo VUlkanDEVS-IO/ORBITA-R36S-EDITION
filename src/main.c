@@ -274,7 +274,7 @@ static int launch_selected_game(void) {
             g_streaming = 1;
             return 0;
         }
-        xn_stop();
+        orbita_runtime_stop();
         return -1;
     }
     if (current == XN_SESS_PAUSED && strcmp(session_id, game->id) != 0)
@@ -478,7 +478,7 @@ int main(int argc, char **argv) {
 
     /* Try the saved Microsoft refresh token first; upstream requests a new
        device code only if the token is absent or expired. */
-    if (lt_start() == 0) g_login_started = 1;
+    (void)lt_start();
 
     log_line("ORBITA SDL2 / XUI original / WebRTC Linux iniciado.");
     int running = 1;
