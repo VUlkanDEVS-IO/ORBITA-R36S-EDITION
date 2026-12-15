@@ -18,14 +18,13 @@ int msa_auth_start(void);
 void msa_auth_get_status(msa_status_t *out);
 void msa_auth_cancel(void);
 void msa_auth_shutdown(void);
-/* Returns heap copies of the signed-in cloud GSSV token and refresh token.
- * Caller must securely clear/free both strings. Never log either value. */
+/* Legacy GSSV credential functions are retained for ABI compatibility and
+ * always fail in the safe API build. Do not use private Cloud Gaming tokens. */
 int msa_auth_copy_cloud_credentials(char **gssv_token, char **refresh_token,
                                     char *region_host, size_t host_capacity);
-/* Returns a heap copy of the GSSV-relying-party XSTS token. Never log it. */
+/* Legacy GSSV XSTS accessor; always fails in the safe API build. */
 int msa_auth_copy_gssv_xsts(char **xsts_token);
-/* Synchronously renew the cloud Xbox credentials after a GSSV HTTP 401.
- * Keeps the existing refresh token unless Microsoft returns and we persist a rotated one. */
+/* Legacy GSSV refresh hook; always fails in the safe API build. */
 int msa_auth_refresh_cloud_credentials(void);
 /* Returns a heap copy of the XSTS token for Xbox Live REST services.
  * The XUID and user hash are identity claims, not secrets. */
