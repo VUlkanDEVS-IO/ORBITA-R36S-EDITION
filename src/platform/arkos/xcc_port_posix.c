@@ -17,6 +17,7 @@
 static pthread_mutex_t g_catalog_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_spawn_lock = PTHREAD_MUTEX_INITIALIZER;
 static atomic_int g_worker_busy;
+static https_conn_t *g_connections[3];
 
 void xccp_lock(void) { (void)pthread_mutex_lock(&g_catalog_lock); }
 void xccp_unlock(void) { (void)pthread_mutex_unlock(&g_catalog_lock); }
@@ -58,28 +59,24 @@ int xcc_net_fetch(const char *host, const char *path, size_t max_body,
     *body = NULL;
     *len = 0;
 
-    static const int slots = 3;
-    static https_conn_t *connections[3];
-    (void)slots;
-
     int slot = -1;
     for (int i = 0; i < 3; ++i) {
-        if (connections[i] && strcmp(https_conn_host(connections[i]), host) == 0) {
+        if (g_connections[i] && strcmp(https_conn_host(g_connections[i]), host) == 0) {
             slot = i;
             break;
         }
     }
     if (slot < 0) {
         for (int i = 0; i < 3; ++i)
-            if (!connections[i]) { slot = i; break; }
+            if (!g_connections[i]) { slot = i; break; }
         if (slot < 0) {
-            https_conn_free(connections[0]);
-            connections[0] = NULL;
+            https_conn_free(g_connections[0]);
+            g_connections[0] = NULL;
             slot = 0;
         }
-        connections[slot] = https_conn_new(host);
+        g_connections[slot] = https_conn_new(host);
     }
-    https_conn_t *connection = connections[slot];
+    https_conn_t *connection = g_connections[slot];
     if (!connection) return -1;
 
     https_resp_t response;
@@ -91,7 +88,7 @@ int xcc_net_fetch(const char *host, const char *path, size_t max_body,
     if (rc != 0) {
         xc_log("[catalogo] %s: %s", host, error.msg);
         https_conn_free(connection);
-        connections[slot] = NULL;
+        g_connections[slot] = NULL;
         return -1;
     }
     *status = response.status;
@@ -101,6 +98,10 @@ int xcc_net_fetch(const char *host, const char *path, size_t max_body,
 }
 
 void xcc_net_close_all(void) {
-    /* xcc worker is the sole owner of the HTTP connection cache. */
-    /* Connections are cleaned when a request fails; no worker reuse after stop. */
+    for (int i = 0; i < 3; ++i) {
+        if (g_connections[i]) {
+            https_conn_free(g_connections[i]);
+            g_connections[i] = NULL;
+        }
+    }
 }
