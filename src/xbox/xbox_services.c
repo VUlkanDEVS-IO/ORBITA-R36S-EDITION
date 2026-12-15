@@ -317,6 +317,19 @@ static void *xbs_worker(void *unused) {
     xbs_status_t next;
     memset(&next,0,sizeof(next));
     next.state=XBS_LOADING;
+#if !ORBITA_HAS_APPROVED_XBOX_SERVICES_PROVIDER
+    xbs_copy(next.error,sizeof(next.error),
+        "Perfil, amigos e presença Xbox estão desativados: estes endpoints exigem plataforma/registro autorizado compatível com ArkOS.");
+    next.state=XBS_FAILED;
+    pthread_mutex_lock(&g_xbs_lock);
+    next.generation=g_xbs_status.generation+1;
+    g_xbs_cloud_game_count=0;
+    memset(g_xbs_cloud_games,0,sizeof(g_xbs_cloud_games));
+    g_xbs_status=next;
+    pthread_mutex_unlock(&g_xbs_lock);
+    atomic_store(&g_xbs_busy,0);
+    return NULL;
+#endif
     xbs_cloud_game_t cloud_games[XBS_CLOUD_GAME_LIMIT];
     memset(cloud_games,0,sizeof(cloud_games));
     int cloud_count=0;
