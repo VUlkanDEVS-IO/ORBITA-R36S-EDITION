@@ -58,8 +58,9 @@ int orbita_runtime_init(int video_kbps) {
     if (g_native_ready) return 0;
     g_video_kbps = video_kbps >= 500 ? video_kbps : 2500;
 
-    /* The R36S panel is 640x480; keep a 16:9 640x360 decode surface. */
-    g_video = orbita_h264_open(640, 360);
+    /* Decode up to 720p. The GPU/SDL renderer scales to the 640x480 panel,
+       avoiding a per-frame RGB conversion and CPU downscale. */
+    g_video = orbita_h264_open(1280, 720);
     if (!g_video) {
         fprintf(stderr, "[ORBITA-ARKOS] H.264 decoder initialization failed\n");
         return -1;
@@ -170,11 +171,13 @@ void orbita_runtime_input_tick(void) {
     xn_pad_frame(wire, sizeof(wire));
 }
 
-int orbita_runtime_copy_video(uint8_t *dst, size_t capacity,
-                              int *width, int *height, int *stride,
-                              uint64_t *frame_serial) {
+int orbita_runtime_copy_video_yuv(uint8_t *dst, size_t capacity,
+                                  int *width, int *height,
+                                  int *y_stride, int *c_stride,
+                                  uint64_t *frame_serial) {
     if (!g_video) return -1;
-    return orbita_h264_copy_latest_rgb(g_video, dst, capacity, width, height, stride, frame_serial);
+    return orbita_h264_copy_latest_yuv420p(g_video, dst, capacity, width, height,
+                                           y_stride, c_stride, frame_serial);
 }
 
 void orbita_runtime_stats(orbita_runtime_stats_t *out) {

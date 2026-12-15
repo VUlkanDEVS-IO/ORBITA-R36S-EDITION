@@ -27,17 +27,19 @@ typedef struct {
     int need_keyframe;
 } orbita_h264_stats_t;
 
-/* Produces a 640-wide (or smaller) RGB24 frame with aspect ratio preserved.
-   MPP is preferred on RK3326; FFmpeg software decode is the fallback. */
+/* Produces YUV420P up to 1280x720. MPP is preferred on RK3326; FFmpeg
+   software decode is the fallback. YUV is retained for SDL IYUV upload. */
 orbita_h264_decoder_t *orbita_h264_open(int preferred_width, int preferred_height);
 int orbita_h264_submit_annexb(orbita_h264_decoder_t *decoder,
                               const uint8_t *access_unit, size_t length);
-/* Copies a new frame when available. Returns 1 new frame, 0 no new frame,
-   -1 destination buffer too small. last_serial may be NULL. */
-int orbita_h264_copy_latest_rgb(orbita_h264_decoder_t *decoder,
-                                uint8_t *dst, size_t capacity,
-                                int *width, int *height, int *stride,
-                                uint64_t *last_serial);
+/* Copies a new contiguous Y|U|V frame. Required bytes are:
+   y_stride*height + 2*c_stride*ceil(height/2).
+   Returns 1 new frame, 0 no new frame, -1 buffer too small. */
+int orbita_h264_copy_latest_yuv420p(orbita_h264_decoder_t *decoder,
+                                    uint8_t *dst, size_t capacity,
+                                    int *width, int *height,
+                                    int *y_stride, int *c_stride,
+                                    uint64_t *last_serial);
 void orbita_h264_get_stats(orbita_h264_decoder_t *decoder, orbita_h264_stats_t *out);
 void orbita_h264_close(orbita_h264_decoder_t *decoder);
 

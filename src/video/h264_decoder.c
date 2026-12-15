@@ -22,8 +22,8 @@
 #endif
 
 #define ORBITA_H264_QUEUE 8
-#define ORBITA_OUTPUT_WIDTH 640
-#define ORBITA_OUTPUT_HEIGHT 480
+#define ORBITA_OUTPUT_WIDTH 1280
+#define ORBITA_OUTPUT_HEIGHT 720
 
 typedef struct { uint8_t *data; size_t size; } packet_slot_t;
 
@@ -35,11 +35,11 @@ struct orbita_h264_decoder {
     int stop;
     packet_slot_t queue[ORBITA_H264_QUEUE];
     unsigned q_head, q_tail, q_count;
-    uint8_t *rgb;
-    size_t rgb_capacity;
-    uint8_t *scratch_rgb;
+    uint8_t *yuv;
+    size_t yuv_capacity;
+    uint8_t *scratch_yuv;
     size_t scratch_capacity;
-    int rgb_width, rgb_height, rgb_stride;
+    int yuv_width, yuv_height, y_stride, c_stride;
     uint64_t frame_serial;
     uint64_t packets_submitted, packets_dropped, frames_decoded, decode_errors;
     uint64_t fps_start_us;
@@ -69,7 +69,7 @@ static void record_decode_error(orbita_h264_decoder_t *d) {
     pthread_mutex_unlock(&d->lock);
 }
 
-static void store_rgb_frame(orbita_h264_decoder_t *d,
+static void store_yuv_frame(orbita_h264_decoder_t *d,
                             const uint8_t *const src_data[4],
                             const int src_linesize[4],
                             enum AVPixelFormat source_format,
@@ -85,44 +85,58 @@ static void store_rgb_frame(orbita_h264_decoder_t *d,
         out_h = max_h;
         out_w = (int)(((int64_t)source_width * out_h + source_height / 2) / source_height);
     }
-    if (out_w < 1) out_w = 1;
-    if (out_h < 1) out_h = 1;
-    int stride = out_w * 3;
-    size_t need = (size_t)stride * (size_t)out_h;
+    if (out_w < 2) out_w = 2;
+    if (out_h < 2) out_h = 2;
+
+    /* Packed contiguous Y, U, V planes; pitch is tight so SDL can upload it
+       directly as IYUV without an RGB conversion on the RK3326 CPU. */
+    int y_stride = out_w;
+    int c_stride = (out_w + 1) / 2;
+    int c_height = (out_h + 1) / 2;
+    size_t y_bytes = (size_t)y_stride * (size_t)out_h;
+    size_t c_bytes = (size_t)c_stride * (size_t)c_height;
+    size_t need = y_bytes + 2u * c_bytes;
 
     d->sws = sws_getCachedContext(d->sws, source_width, source_height, source_format,
-                                  out_w, out_h, AV_PIX_FMT_RGB24, SWS_FAST_BILINEAR,
+                                  out_w, out_h, AV_PIX_FMT_YUV420P, SWS_FAST_BILINEAR,
                                   NULL, NULL, NULL);
     if (!d->sws) { record_decode_error(d); return; }
 
-    /* The decode worker is the sole writer. Reuse a preallocated conversion
-       surface instead of malloc/free on every frame (important at 30/60 FPS). */
+    /* One reusable scratch allocation; worker thread is the sole writer. */
     if (need > d->scratch_capacity) {
-        uint8_t *replacement = (uint8_t *)realloc(d->scratch_rgb, need);
+        uint8_t *replacement = (uint8_t *)realloc(d->scratch_yuv, need);
         if (!replacement) { record_decode_error(d); return; }
-        d->scratch_rgb = replacement;
+        d->scratch_yuv = replacement;
         d->scratch_capacity = need;
     }
-    uint8_t *dst_data[4] = { d->scratch_rgb, NULL, NULL, NULL };
-    int dst_linesize[4] = { stride, 0, 0, 0 };
-    int rows = sws_scale(d->sws, src_data, src_linesize, 0, source_height, dst_data, dst_linesize);
+
+    uint8_t *dst_data[4] = {
+        d->scratch_yuv,
+        d->scratch_yuv + y_bytes,
+        d->scratch_yuv + y_bytes + c_bytes,
+        NULL
+    };
+    int dst_linesize[4] = { y_stride, c_stride, c_stride, 0 };
+    int rows = sws_scale(d->sws, src_data, src_linesize, 0, source_height,
+                         dst_data, dst_linesize);
     if (rows <= 0) { record_decode_error(d); return; }
 
     pthread_mutex_lock(&d->lock);
-    if (need > d->rgb_capacity) {
-        uint8_t *replacement = (uint8_t *)realloc(d->rgb, need);
+    if (need > d->yuv_capacity) {
+        uint8_t *replacement = (uint8_t *)realloc(d->yuv, need);
         if (!replacement) {
             pthread_mutex_unlock(&d->lock);
             record_decode_error(d);
             return;
         }
-        d->rgb = replacement;
-        d->rgb_capacity = need;
+        d->yuv = replacement;
+        d->yuv_capacity = need;
     }
-    memcpy(d->rgb, d->scratch_rgb, need);
-    d->rgb_width = out_w;
-    d->rgb_height = out_h;
-    d->rgb_stride = stride;
+    memcpy(d->yuv, d->scratch_yuv, need);
+    d->yuv_width = out_w;
+    d->yuv_height = out_h;
+    d->y_stride = y_stride;
+    d->c_stride = c_stride;
     d->frame_serial++;
     d->frames_decoded++;
     uint64_t now = monotonic_us();
@@ -136,7 +150,6 @@ static void store_rgb_frame(orbita_h264_decoder_t *d,
     }
     d->need_keyframe = 0;
     pthread_mutex_unlock(&d->lock);
-    free(rgb);
 }
 
 #ifdef ORBITA_HAVE_MPP
@@ -191,7 +204,7 @@ static void mpp_drain(orbita_h264_decoder_t *d) {
             };
             int lines[4] = { hs, hs, 0, 0 };
             enum AVPixelFormat avfmt = fmt == MPP_FMT_YUV420SP ? AV_PIX_FMT_NV12 : AV_PIX_FMT_NV21;
-            store_rgb_frame(d, src, lines, avfmt, w, h);
+            store_yuv_frame(d, src, lines, avfmt, w, h);
         } else {
             record_decode_error(d);
         }
@@ -255,7 +268,7 @@ static int decode_ffmpeg(orbita_h264_decoder_t *d, const uint8_t *data, size_t s
             d->avframe->data[0], d->avframe->data[1],
             d->avframe->data[2], d->avframe->data[3]
         };
-        store_rgb_frame(d, src, d->avframe->linesize, (enum AVPixelFormat)d->avframe->format,
+        store_yuv_frame(d, src, d->avframe->linesize, (enum AVPixelFormat)d->avframe->format,
                         d->avframe->width, d->avframe->height);
         av_frame_unref(d->avframe);
     }
@@ -381,12 +394,21 @@ int orbita_h264_submit_annexb(orbita_h264_decoder_t *d,
     return 0;
 }
 
-int orbita_h264_copy_latest_rgb(orbita_h264_decoder_t *d, uint8_t *dst, size_t capacity,
-                                int *width, int *height, int *stride, uint64_t *last_serial) {
+int orbita_h264_copy_latest_yuv420p(orbita_h264_decoder_t *d,
+                                    uint8_t *dst, size_t capacity,
+                                    int *width, int *height,
+                                    int *y_stride, int *c_stride,
+                                    uint64_t *last_serial) {
     if (!d || !dst) return -1;
     pthread_mutex_lock(&d->lock);
-    size_t required = (size_t)d->rgb_stride * (size_t)d->rgb_height;
-    if (!d->frame_serial || !required || (last_serial && *last_serial == d->frame_serial)) {
+    int w = d->yuv_width, h = d->yuv_height;
+    int ys = d->y_stride, cs = d->c_stride;
+    size_t y_bytes = (size_t)ys * (size_t)h;
+    size_t c_bytes = (size_t)cs * (size_t)((h + 1) / 2);
+    size_t required = y_bytes + 2u * c_bytes;
+
+    if (!d->frame_serial || !required ||
+        (last_serial && *last_serial == d->frame_serial)) {
         pthread_mutex_unlock(&d->lock);
         return 0;
     }
@@ -394,10 +416,11 @@ int orbita_h264_copy_latest_rgb(orbita_h264_decoder_t *d, uint8_t *dst, size_t c
         pthread_mutex_unlock(&d->lock);
         return -1;
     }
-    memcpy(dst, d->rgb, required);
-    if (width) *width = d->rgb_width;
-    if (height) *height = d->rgb_height;
-    if (stride) *stride = d->rgb_stride;
+    memcpy(dst, d->yuv, required);
+    if (width) *width = w;
+    if (height) *height = h;
+    if (y_stride) *y_stride = ys;
+    if (c_stride) *c_stride = cs;
     if (last_serial) *last_serial = d->frame_serial;
     pthread_mutex_unlock(&d->lock);
     return 1;
@@ -437,8 +460,8 @@ void orbita_h264_close(orbita_h264_decoder_t *d) {
         mpp_destroy(d->mpp_ctx);
     }
 #endif
-    free(d->rgb);
-    free(d->scratch_rgb);
+    free(d->yuv);
+    free(d->scratch_yuv);
     pthread_cond_destroy(&d->ready);
     pthread_mutex_destroy(&d->lock);
     free(d);

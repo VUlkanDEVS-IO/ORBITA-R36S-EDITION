@@ -34,10 +34,11 @@ void orbita_runtime_stop(void);
 void orbita_runtime_network_tick(void);
 void orbita_runtime_input_tick(void);
 
-/* Copy most recently decoded RGB24 frame for upload to the SDL texture. */
-int orbita_runtime_copy_video(uint8_t *dst, size_t capacity,
-                              int *width, int *height, int *stride,
-                              uint64_t *frame_serial);
+/* Copy the latest YUV420P planes for direct SDL IYUV texture upload. */
+int orbita_runtime_copy_video_yuv(uint8_t *dst, size_t capacity,
+                                  int *width, int *height,
+                                  int *y_stride, int *c_stride,
+                                  uint64_t *frame_serial);
 void orbita_runtime_stats(orbita_runtime_stats_t *out);
 void orbita_runtime_shutdown(void);
 

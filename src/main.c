@@ -17,7 +17,9 @@
 #define SCREEN_H 480
 #define STREAM_W 640
 #define STREAM_H 360
-#define VIDEO_BYTES ((size_t)STREAM_W * STREAM_H * 3)
+#define VIDEO_MAX_W 1280
+#define VIDEO_MAX_H 720
+#define VIDEO_BYTES ((size_t)VIDEO_MAX_W * VIDEO_MAX_H * 3 / 2)
 
 static SDL_Window *g_window;
 static SDL_Renderer *g_renderer;
@@ -109,22 +111,30 @@ static void update_catalog_view(void) {
 
 static void draw_video(void) {
     if (!g_renderer || !g_video_rgb) return;
-    int width = 0, height = 0, stride = 0;
-    int result = orbita_runtime_copy_video(g_video_rgb, g_video_capacity,
-                                           &width, &height, &stride, &g_video_serial);
+    int width = 0, height = 0, y_stride = 0, c_stride = 0;
+    int result = orbita_runtime_copy_video_yuv(g_video_rgb, g_video_capacity,
+        &width, &height, &y_stride, &c_stride, &g_video_serial);
     if (result < 0) {
-        log_line("frame H.264 maior que o buffer RGB reservado");
+        log_line("frame YUV excedeu o buffer reservado (limite 720p)");
     } else if (result == 1 && width > 0 && height > 0) {
         if (!g_video_texture || width != g_video_width || height != g_video_height) {
             if (g_video_texture) SDL_DestroyTexture(g_video_texture);
-            g_video_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_RGB24,
+            g_video_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_IYUV,
                 SDL_TEXTUREACCESS_STREAMING, width, height);
             g_video_width = width;
             g_video_height = height;
         }
-        g_video_stride = stride;
-        if (g_video_texture)
-            (void)SDL_UpdateTexture(g_video_texture, NULL, g_video_rgb, g_video_stride);
+        g_video_y_stride = y_stride;
+        g_video_c_stride = c_stride;
+        if (g_video_texture) {
+            size_t y_bytes = (size_t)y_stride * (size_t)height;
+            size_t c_bytes = (size_t)c_stride * (size_t)((height + 1) / 2);
+            uint8_t *y = g_video_rgb;
+            uint8_t *u = g_video_rgb + y_bytes;
+            uint8_t *v = u + c_bytes;
+            (void)SDL_UpdateYUVTexture(g_video_texture, NULL,
+                y, y_stride, u, c_stride, v, c_stride);
+        }
     }
 
     SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, 255);
