@@ -14,6 +14,7 @@ typedef struct {
     uint32_t decoder_errors;
     uint32_t video_drops;
     uint32_t video_backend;
+    int video_need_keyframe;
     int video_width;
     int video_height;
     uint32_t audio_packets;
