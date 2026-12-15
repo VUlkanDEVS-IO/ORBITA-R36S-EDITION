@@ -1,5 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <SDL.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,7 +21,8 @@
 #define STREAM_H 360
 #define VIDEO_MAX_W 1280
 #define VIDEO_MAX_H 720
-#define VIDEO_BYTES ((size_t)VIDEO_MAX_W * VIDEO_MAX_H * 3 / 2)
+#define VIDEO_BYTES ((size_t)VIDEO_MAX_W * VIDEO_MAX_H + \
+    2u * ((VIDEO_MAX_W + 1u) / 2u) * ((VIDEO_MAX_H + 1u) / 2u))
 
 static SDL_Window *g_window;
 static SDL_Renderer *g_renderer;
@@ -28,14 +31,13 @@ static orbita_ui_sdl_t *g_ui;
 static uint8_t *g_video_rgb;
 static size_t g_video_capacity = VIDEO_BYTES;
 static uint64_t g_video_serial;
-static int g_video_width, g_video_height, g_video_y_stride, g_video_c_stride;
+static int g_video_width, g_video_height;
 static uint32_t g_last_keyframe_request;
+static uint32_t g_last_stats_log;
 static int g_runtime_ready;
 static int g_streaming;
-static int g_login_started;
 static int g_catalog_worker_started;
 static uint32_t g_last_input_tick;
-static uint32_t g_last_render_tick;
 static int g_back_down, g_start_down;
 static char g_current_title[48];
 static char g_current_name[64];
@@ -51,10 +53,22 @@ static void log_line(const char *text) {
 }
 
 static int network_kind(void) {
-    SDL_version version;
-    SDL_GetVersion(&version);
-    (void)version;
-    return 1; /* ArkOS USB/Ethernet and Wi-Fi are both kernel-managed links. */
+    struct ifaddrs *list = NULL;
+    int result = 0;
+    if (getifaddrs(&list) != 0) return 0;
+    for (struct ifaddrs *it = list; it; it = it->ifa_next) {
+        if (!it->ifa_name || !it->ifa_addr ||
+            it->ifa_addr->sa_family != AF_INET ||
+            !(it->ifa_flags & IFF_UP) ||
+            (it->ifa_flags & IFF_LOOPBACK)) continue;
+        if (strstr(it->ifa_name, "wlan") || strstr(it->ifa_name, "wl")) {
+            result = 2;
+            break;
+        }
+        result = 1;
+    }
+    freeifaddrs(list);
+    return result;
 }
 
 static const xui_image_t *catalog_image(void *unused, const char *product, int kind) {
@@ -125,8 +139,6 @@ static void draw_video(void) {
             g_video_width = width;
             g_video_height = height;
         }
-        g_video_y_stride = y_stride;
-        g_video_c_stride = c_stride;
         if (g_video_texture) {
             size_t y_bytes = (size_t)y_stride * (size_t)height;
             size_t c_bytes = (size_t)c_stride * (size_t)((height + 1) / 2);
@@ -314,7 +326,7 @@ static void handle_controller_button(const SDL_ControllerButtonEvent *button, in
             break;
         case SDL_CONTROLLER_BUTTON_Y:
             if (!lt_login_running() && !g_catalog_worker_started) {
-                if (lt_start() == 0) g_login_started = 1;
+                (void)lt_start();
             }
             break;
         default: break;
@@ -485,6 +497,17 @@ int main(int argc, char **argv) {
             int session = xn_session(NULL, 0, NULL, 0);
             if (session == XN_SESS_PLAYING) {
                 draw_video();
+                uint32_t now = SDL_GetTicks();
+                if (now - g_last_stats_log >= 1000) {
+                    orbita_runtime_stats_t stats;
+                    orbita_runtime_stats(&stats);
+                    fprintf(stderr,
+                        "[ORBITA-ARKOS][FPS] dec=%u fps, %dx%d, backend=%s, drops=%u, audio-underruns=%u\n",
+                        stats.decoder_fps, stats.video_width, stats.video_height,
+                        stats.video_backend == ORBITA_H264_BACKEND_ROCKCHIP_MPP ? "MPP" : "FFmpeg",
+                        stats.video_drops, stats.audio_underruns);
+                    g_last_stats_log = now;
+                }
             } else if (session == XN_SESS_STARTING) {
                 draw_status(XUI_ST_STARTING, "Preparando jogo",
                             "Estabelecendo WebRTC e aguardando o primeiro quadro...",
