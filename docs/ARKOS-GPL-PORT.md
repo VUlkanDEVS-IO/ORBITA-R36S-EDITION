@@ -18,7 +18,7 @@ O submódulo foi escolhido em vez de copiar arquivos manualmente: isso preserva 
 | OAuth/Xbox auth e parsing HTTP | Portar a camada de transporte para TLS/HTTPS Linux, mantendo validação de certificado e hostname |
 | Máquina de estados de sessão | Reutilizar `xc_session.c` e `xs_machine.c`; substituir locks/threads Xenon por pthreads |
 | Protocolo do controle | Reutilizar `xc_proto.c`; capturar o controle via SDL2 GameController/evdev |
-| WebRTC, RTP, jitter e NACK | Reutilizar a lógica portátil; adaptar libpeer/usrsctp/libsrtp e sockets para ARM64/Linux |
+| WebRTC, RTP, jitter e NACK | Protocolo/jitter originais já compilados; backend POSIX UDP próprio em `src/platform/arkos/xcw_port_posix.c`; ainda falta compilar/integrar libpeer/usrsctp/libsrtp ARM64 |
 | Áudio Opus | Preservar o decoder/mixer; substituir xenon_sound por SDL2/ALSA |
 | Vídeo H.264 e apresentação | Substituir Xenos/VMX por V4L2/MPP quando disponível, ou FFmpeg/NEON como fallback; medir no RK3326 |
 | Armazenamento | Usar filesystem Linux e preservar `/home/ark/.config/orbita` nas atualizações |
@@ -33,9 +33,10 @@ A interface original também é ligada ao framebuffer/Xenos. A migração preser
 
 - Upstream completo fixado como submódulo Git.
 - Build CMake compila os módulos portáveis originais `xc_proto.c` e `xc_jitter.c`.
-- Build CMake também compila a máquina de estados original (`xc_session.c` + `xs_machine.c`) com um primeiro backend POSIX de mutex para ArkOS.
-- Teste smoke testa serialização de metadata/gamepad e inicialização/liberação do jitter buffer.
-- CI separado para esta migração; a branch não substitui a release estável atual.
+- Build CMake também compila a máquina de estados original (`xc_session.c` + `xs_machine.c`) com backend POSIX de mutex para ArkOS.
+- Adaptador POSIX/Linux para `xcw_port.h`: UDP não bloqueante, descoberta do IPv4 pela rota padrão, DNS do sistema, relógio monotônico e aleatoriedade por `getrandom`/`/dev/urandom` (sem fallback previsível).
+- Testes smoke cobrem serialização metadata/gamepad, inicialização/liberação do jitter buffer e loopback UDP local.
+- CI de host Linux separado para esta migração; a branch não substitui a release estável atual.
 
 ## Próximas etapas técnicas
 
