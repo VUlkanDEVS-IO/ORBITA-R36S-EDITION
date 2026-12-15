@@ -1,9 +1,9 @@
-name: ORBITA R36S 2.0 DEV - Social, Rewards QR and session lifecycle
+name: ORBITA R36S 2.3 - Safe Xbox API Preview
 
 on:
   workflow_dispatch:
   push:
-    branches: [main, build-0.6-sdl-diagnostics-ms-login, build-0.7-original-orbita-ui-b06, build-0.8-faithful-orbita-xui, build-0.10-account-xcloud, release-1.0-rc1, release-1.0-rc3, release-1.0-rc4, fix/r36s-entitlement-preflight-controls, diagnostics/gssv-401, diagnostics/orbita-protocol-parity, release/orbita-1.1.0, feature/cloud-library-entitlements-f2p, performance/rc3-stream-controls, performance/rc4-thermal-adaptive-stream, release/1.3-video-pipeline, release/1.3.1-rk3326-mpp-first, fix/1.3.2-r36s-controls-video, feature/1.4-r36s-ui-decoder, perf/1.4.1-rk3326-stream-pipeline, feature/social-rewards-news-r36s, release/orbita-2.0-definitive-rc1, fix/2.0-r36s-launch-input-catalog-fast]
+    branches: [main, build-0.6-sdl-diagnostics-ms-login, build-0.7-original-orbita-ui-b06, build-0.8-faithful-orbita-xui, build-0.10-account-xcloud, release-1.0-rc1, release-1.0-rc3, release-1.0-rc4, fix/r36s-entitlement-preflight-controls, diagnostics/gssv-401, diagnostics/orbita-protocol-parity, release/orbita-1.1.0, feature/cloud-library-entitlements-f2p, performance/rc3-stream-controls, performance/rc4-thermal-adaptive-stream, release/1.3-video-pipeline, release/1.3.1-rk3326-mpp-first, fix/1.3.2-r36s-controls-video, feature/1.4-r36s-ui-decoder, perf/1.4.1-rk3326-stream-pipeline, feature/social-rewards-news-r36s, release/orbita-2.0-definitive-rc1, fix/2.0-r36s-launch-input-catalog-fast, release/orbita-2.3-safe-api]
     paths:
       - '.github/workflows/r36s-legacy-arm64.yml'
       - 'CMakeLists.txt'
@@ -85,42 +85,58 @@ jobs:
                 fi
               done
               ldd dist/ORBITA/orbita/bin/orbita-r36s
-              printf "ORBITA R36S 2.0 DEV - RK3326 / SOCIAL / REWARDS / SESSION LIFECYCLE\nTarget: R36S RK3326 AArch64 / ArkOS\nBuild sysroot: Ubuntu 18.04 / GLIBC 2.27\nDashboard: redesigned home, separate detail, preparation, Xbox catalog and account-library screens\nNavigation: Home, Games, Catalog, XP, Profile, Social, Personalize and My Games\nCatalog sources: official Microsoft Cloud catalogue plus Console Game Pass catalogue\nAvailability markers: Cloud, console-only, purchased (non-subscription entitlement), Game Pass subscription and F2P grant\nMy Games: account Cloud-entitled titles from authenticated GSSV /v2/titles, including F2P grants\nSession preflight: resolve Store ProductId to GSSV titleId and validate account entitlement before play\nOffering selection: xgpuweb only for paid/subscription entitlements; xgpuwebf2p for explicit F2P ad grants; F2P grants are never labelled as purchases\nConsole-only titles are labelled and blocked from Cloud launch; this is not a full console purchase-history export\nPersonalization: persistent accent color stored in private ORBITA data\nInput 2.0 DEV: high-frequency SDL axis events no longer synchronously flush runtime logs; SDL Y axes retain their native sign and the Xbox serializer applies exactly one wire inversion; during Cloud gameplay raw GO-Super joystick button 16 (R36S FN) and SDL Guide are forwarded as Xbox Nexus without stopping the stream\nLanguage labels: game-level Portuguese support is not supplied by current catalog API; no PT badge is fabricated\nStreaming 2.0 DEV: The 640x360@30 profile and bitrate are preserved; native YUV420P/NV12/NV21 frames use a no-rescale plane-copy path with ARM64 NEON UV de-interleave to avoid unnecessary swscale conversions. The main loop presents at the configured 30 FPS target while input/WebRTC continue at 1 ms cadence; real R36S FPS still requires on-device validation.  Rockchip MPP is tried first on RK3326; V4L2 is hardware-validated only after successful DRM PRIME transfer; FFmpeg software is the final fallback; slow decode detection triggers backend recovery; stale queued AUs are discarded on IDR/overflow and queue overflow requests a fresh keyframe; bounded low-latency queue; existing RTP NACK/RTCP REMB and jitter reorder window are retained to minimize packet loss without adding artificial buffering; backend, hardware/software frame counts, stale queue drops, recoveries, network loss/jitter, audio underruns, FPS, temperature and battery logged every 10 seconds\nSocial: profile, friends, friends presence and current-user presence queried with Xbox XSTS XBL3.0 token; invitations remain in official Xbox Guide overlay; Rewards uses a local QR to rewards.bing.com and performs no balance lookup or redemption\nNews: GTA VI launch date 19 November 2026; Cloud availability is only shown when returned by the local catalog\nSession lifecycle: remote WebRTC CLOSED is terminal and stops the xCloud machine instead of resignal-looping; ORBITA UI is restored on STOPPED/FAILED\nValidation: CI and smoke tests only; current-user presence, decoder throughput, exit behavior and full physical R36S session remain release gates\nInstall: extract ORBITA.sh and ORBITA/ into /roms/ports/; existing account data is stored separately\n" > dist/BUILD-INFO.txt
-              (cd dist && zip -9 -r ../ORBITA-R36S-2.0-dev-ARM64.zip ORBITA.sh ORBITA BUILD-INFO.txt)
-              sha256sum ORBITA-R36S-2.0-dev-ARM64.zip > ORBITA-R36S-2.0-dev-ARM64.zip.sha256
+              printf "ORBITA R36S 2.3 SAFE API PREVIEW\nTarget: R36S RK3326 AArch64 / ArkOS\nBuild sysroot: Ubuntu 18.04 / GLIBC 2.27\nMenu controls: physical B = action/confirm; physical A = back/cancel. Automated mapping tests included.\nAuthentication: Xbox OAuth is disabled until an ORBITA-owned Microsoft registration and approved backend are configured. The previous Xbox.com client identifier is not reused.\nEntitlements: tri-state AVAILABLE / NOT_OWNED / UNKNOWN. Cache misses, catalogue gaps, request failures, region mismatches and console-only labels are UNKNOWN, never proof of non-ownership.\nStore QR: allowed only after a trusted provider explicitly returns NOT_OWNED. No publisher-authorized account-wide provider is configured, so QR stays hidden instead of mislabelling a game.\nCloud launch: native third-party Xbox Cloud Gaming API is not publicly documented/authorized for this launcher; private GSSV calls are disabled in this safe preview. Use an officially supported Xbox Cloud Gaming client.\nPublisher entitlements: Collections publisherQuery requires an authorized publisher service in Partner Center; Game Pass tier checks require explicit authorization. Keep client secrets and publisher credentials server-side. Profile/presence calls are disabled on ArkOS until a supported client path is approved.\nRewards: local QR to rewards.bing.com only; no balance lookup or redemption.\nValidation: ARM64 CI and smoke tests; real R36S input/visual behavior remains a physical-device release gate.\nInstall: extract ORBITA.sh and ORBITA/ into /roms/ports/; existing account data is stored separately.\n" > dist/BUILD-INFO.txt
+              (cd dist && zip -9 -r ../ORBITA-R36S-2.3-ARM64.zip ORBITA.sh ORBITA BUILD-INFO.txt)
+              sha256sum ORBITA-R36S-2.3-ARM64.zip > ORBITA-R36S-2.3-ARM64.zip.sha256
             '
 
       - name: Upload compatible binaries
         uses: actions/upload-artifact@v4
         with:
-          name: ORBITA-R36S-2.0-dev-ARM64
+          name: ORBITA-R36S-2.3-ARM64
           path: |
-            ORBITA-R36S-2.0-dev-ARM64.zip
-            ORBITA-R36S-2.0-dev-ARM64.zip.sha256
+            ORBITA-R36S-2.3-ARM64.zip
+            ORBITA-R36S-2.3-ARM64.zip.sha256
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish public ORBITA 2.0 update
-        if: github.ref == 'refs/heads/fix/2.0-r36s-launch-input-catalog-fast'
+      - name: Point v2.3.0 to the exact safe source being built
+        if: github.ref == 'refs/heads/release/orbita-2.3-safe-api'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -fsS -X PATCH \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GITHUB_TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/git/refs/tags/v2.3.0" \
+            -d "{\"sha\":\"$GITHUB_SHA\",\"force\":true}" >/dev/null
+
+      - name: Publish public ORBITA 2.3 safe API preview
+        if: github.ref == 'refs/heads/release/orbita-2.3-safe-api'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.0-update1
-          target_commitish: fix/2.0-r36s-launch-input-catalog-fast
-          name: ORBITA R36S 2.0 - Update 1
+          tag_name: v2.3.0
+          target_commitish: release/orbita-2.3-safe-api
+          name: ORBITA R36S 2.3 - Safe Xbox API Preview
           body: |
-            ORBITA R36S 2.0 public corrective build for ArkOS / R36S RK3326 AArch64.
+            ORBITA R36S 2.3 Safe API Preview for ArkOS / R36S RK3326 AArch64.
 
-            Changes:
-            - Live Xbox Cloud entitlement validation for catalog titles; local account cache no longer incorrectly routes eligible titles to the Microsoft Store QR.
-            - Correct physical R36S menu buttons: B confirms and A backs out. In-game Xbox button mapping is preserved.
-            - Incremental catalogue loading, popular/new title prioritization, lighter cover downloads and a smaller decoded-cover cache.
+            - Physical B is action/confirm; physical A is back/cancel, with automated mapping tests.
+            - Store QR requires an explicit NOT_OWNED result. Cache misses, unknown results, request failures and console-only labels never trigger a purchase QR.
+            - No Microsoft/Xbox sign-in is initiated by this preview: the prior Xbox.com client ID is not reused. The approved architecture requires an ORBITA app registration and a server-side authorization-code flow.
+            - Private browser-impersonating GSSV calls, unsupported profile/presence requests, and the Xbox.com client ID are disabled.
+            - Native Cloud launch is unavailable until Microsoft provides/authorizes a supported third-party API. Use an officially supported Xbox Cloud Gaming client.
+            - Publisher entitlement APIs require an authorized service in Partner Center; Game Pass tier checks require explicit authorization.
+            - Existing account data remains outside the app directory.
 
-            This is a prerelease. Real R36S launch and streaming behavior should still be validated on-device.
+            Prerelease. CI and smoke tests are not a substitute for physical R36S validation.
           prerelease: true
           make_latest: false
+          overwrite_files: true
           files: |
-            ORBITA-R36S-2.0-dev-ARM64.zip
-            ORBITA-R36S-2.0-dev-ARM64.zip.sha256
+            ORBITA-R36S-2.3-ARM64.zip
+            ORBITA-R36S-2.3-ARM64.zip.sha256
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

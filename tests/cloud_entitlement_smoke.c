@@ -1,4 +1,5 @@
 #include "xbox_auth.h"
+#include "../src/xbox/cloud_entitlement.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,5 +33,11 @@ int main(void) {
         got_f2p=1;CHECK(strcmp(owned[i].id,"CLOUD-F2P-2")==0);CHECK((owned[i].flags&XA_F_ADPLAY)!=0);
     }
     CHECK(got_f2p);free(owned);free(ads);
-    puts("Cloud entitlement/F2P title metadata smoke: PASS");return 0;
+    CHECK(!orbita_cloud_entitlement_may_show_store_qr(ORBITA_CLOUD_ENTITLEMENT_UNKNOWN));
+    CHECK(!orbita_cloud_entitlement_may_show_store_qr(ORBITA_CLOUD_ENTITLEMENT_AVAILABLE));
+    CHECK(orbita_cloud_entitlement_may_show_store_qr(ORBITA_CLOUD_ENTITLEMENT_NOT_OWNED));
+    CHECK(orbita_cloud_entitlement_may_try_cloud(ORBITA_CLOUD_ENTITLEMENT_UNKNOWN));
+    CHECK(orbita_cloud_entitlement_may_try_cloud(ORBITA_CLOUD_ENTITLEMENT_AVAILABLE));
+    CHECK(!orbita_cloud_entitlement_may_try_cloud(ORBITA_CLOUD_ENTITLEMENT_NOT_OWNED));
+    puts("Cloud entitlement/F2P and explicit Store QR gate smoke: PASS");return 0;
 }

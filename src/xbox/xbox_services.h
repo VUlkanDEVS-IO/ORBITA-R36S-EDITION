@@ -1,6 +1,7 @@
 #ifndef ORBITA_XBOX_SERVICES_H
 #define ORBITA_XBOX_SERVICES_H
 #include <stddef.h>
+#include "cloud_entitlement.h"
 #define XBS_FRIEND_LIMIT 8
 #define XBS_ACHIEVEMENT_LIMIT 8
 #define XBS_CLOUD_GAME_LIMIT 512
@@ -29,4 +30,5 @@ int xbox_services_read_avatar(const char *key,unsigned char **data,size_t *size)
 int xbox_services_cloud_game_count(void);
 int xbox_services_cloud_game_get(int index,xbs_cloud_game_t *out);
 int xbox_services_cloud_game_find(const char *product,xbs_cloud_game_t *out);
+orbita_cloud_entitlement_t xbox_services_cloud_entitlement(const char *product,xbs_cloud_game_t *out);
 #endif

@@ -39,7 +39,8 @@ static void on_cloud_log(void *user,const char *line) {
     (void)user;orbita_log("WEBRTC","%s",line?line:"");
 }
 static void play_selected(void *user,const char *title_id) {
-    (void)user;
+    (void)user;(void)title_id;
+#if ORBITA_HAS_APPROVED_CLOUD_PROVIDER
     if(!cloud_stream){orbita_log("CLOUD","stream coordinator unavailable");return;}
     unsigned char profile=1;
     (void)xc_store_load("stream/bitrate.dat",&profile,sizeof(profile));
@@ -58,6 +59,12 @@ static void play_selected(void *user,const char *title_id) {
         orbita_stream_status st;orbita_cloud_stream_get_status(cloud_stream,&st);
         orbita_log("CLOUD","start failed: %s",st.message);
     }
+#else
+    orbita_log("CLOUD","native launch disabled: no public third-party Xbox Cloud Gaming API is available in this build");
+    orbita_xui_stream_status(
+        "A Microsoft nao disponibiliza uma API publica de lancamento nativo do Xbox Cloud para launchers externos. Use um cliente oficialmente suportado.",
+        ORBITA_STREAM_FAILED);
+#endif
 }
 static void stop_selected(void *user) {
     (void)user;if(cloud_stream)orbita_cloud_stream_stop(cloud_stream);
@@ -167,13 +174,6 @@ static void close_controller(SDL_JoystickID instance_id) {
         }
     }
 }
-static SDL_GameControllerButton map_r36s_menu_button(SDL_GameControllerButton button) {
-    /* R36S face-button layout: physical B confirms, physical A goes back.
-       Keep sync_cloud_gamepad() unchanged so Xbox receives the correct buttons. */
-    if(button==SDL_CONTROLLER_BUTTON_A)return SDL_CONTROLLER_BUTTON_B;
-    if(button==SDL_CONTROLLER_BUTTON_B)return SDL_CONTROLLER_BUTTON_A;
-    return button;
-}
 static void handle_event(const SDL_Event *e,int *running) {
     if (!e || !running) return;
     switch(e->type) {
@@ -201,7 +201,7 @@ static void handle_event(const SDL_Event *e,int *running) {
                     orbita_log("INPUT","Guide/Nexus forwarded to Xbox Cloud");
                 sync_cloud_gamepad();
             } else {
-                orbita_xui_button(map_r36s_menu_button((SDL_GameControllerButton)e->cbutton.button));
+                orbita_xui_button(orbita_r36s_map_menu_button((SDL_GameControllerButton)e->cbutton.button));
                 sync_cloud_gamepad();
             }
             break;
@@ -251,7 +251,7 @@ int main(int argc,char **argv) {
     if (https_init(&https_error) != HTTPS_OK)
         orbita_log("FATAL","libcurl initialization failed: %s", https_error.msg);
     SDL_LogSetAllPriority(SDL_LOG_PRIORITY_INFO);
-    orbita_log("BOOT","ORBITA R36S 2.0 DEV - RK3326 video/input performance"); /* CI source revision marker */
+    orbita_log("BOOT","ORBITA R36S 2.3 - Safe Xbox API mode"); /* CI source revision marker */
 
     orbita_r36s_hw_info hw;
     orbita_r36s_hw_probe(&hw);
@@ -273,11 +273,11 @@ int main(int argc,char **argv) {
     SDL_GameControllerEventState(SDL_ENABLE);
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"1");
 
-    SDL_Window *window=SDL_CreateWindow("ORBITA R36S - 2.0 DEV",
+    SDL_Window *window=SDL_CreateWindow("ORBITA R36S - 2.3",
         SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,640,480,SDL_WINDOW_FULLSCREEN);
     if (!window) {
         orbita_log("WARN","fullscreen window failed: %s",SDL_GetError());
-        window=SDL_CreateWindow("ORBITA R36S - 2.0 DEV",
+        window=SDL_CreateWindow("ORBITA R36S - 2.3",
             SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,640,480,0);
     }
     if (!window) {
