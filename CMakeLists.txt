@@ -72,7 +72,7 @@ target_compile_options(orbita-upstream-session PRIVATE -Wall -Wextra -Wpedantic 
 add_library(orbita-upstream-webrtc-platform STATIC
   src/platform/arkos/xcw_port_posix.c)
 target_include_directories(orbita-upstream-webrtc-platform PUBLIC
-  ${ORBITA_UPSTREAM}/app/h264play/source/webrtc)
+  ${ORBITA_UPSTREAM}/deps/webrtc-xenon/port)
 target_link_libraries(orbita-upstream-webrtc-platform PUBLIC Threads::Threads)
 target_compile_options(orbita-upstream-webrtc-platform PRIVATE -Wall -Wextra -Wpedantic -O2)
 
