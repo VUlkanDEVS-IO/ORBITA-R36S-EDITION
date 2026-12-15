@@ -18,7 +18,7 @@ int main(void) {
         if(status.state==XBS_FAILED||status.state==XBS_READY)break;
     }
     if(status.state!=XBS_FAILED)return 3;
-    if(strstr(status.error,"Token Xbox Live")==NULL)return 4;
+    if(strstr(status.error,"desativados")==NULL)return 4;
     xbox_services_shutdown();
     puts("Xbox account service no-session and avatar-path smoke: PASS");
     return 0;
