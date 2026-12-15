@@ -277,3 +277,24 @@ void xcw_random(void *buf, size_t n) {
 void xcw_log(const char *line) {
     fprintf(stderr, "[ORBITA-ARKOS][webrtc] %s\n", line ? line : "");
 }
+
+
+/* mbedTLS hardware entropy hook enabled by the pinned green-nx patch.
+ * Fill the entire request from the Linux kernel CSPRNG or fail closed. */
+int mbedtls_hardware_poll(void *data, unsigned char *output, size_t len, size_t *olen) {
+    (void)data;
+    if (!output || !olen) return -1;
+    size_t done = 0;
+    while (done < len) {
+        ssize_t r = getrandom(output + done, len - done, 0);
+        if (r > 0) {
+            done += (size_t)r;
+            continue;
+        }
+        if (r < 0 && errno == EINTR) continue;
+        *olen = done;
+        return -1;
+    }
+    *olen = done;
+    return 0;
+}
