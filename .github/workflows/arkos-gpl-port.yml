@@ -96,7 +96,7 @@ jobs:
                 libavcodec-dev libavutil-dev libswscale-dev \
                 libasound2-dev libdrm-dev
               curl -fsSL https://github.com/Kitware/CMake/releases/download/v3.28.4/cmake-3.28.4-linux-aarch64.tar.gz -o /tmp/cmake-aarch64.tar.gz
-              echo "74edb3d6f7d179dc5021bd9f3c4ac59a8e1ac1b15e4f33a6a6f0b506fb9e7f??  /tmp/cmake-aarch64.tar.gz" | sha256sum -c -
+              echo "74edb3d6f7d179dc5021bd9f3c4ac59c72bb2c4e6bea9abd8297d8ce0a385228  /tmp/cmake-aarch64.tar.gz" | sha256sum -c -
               mkdir -p /opt/cmake
               tar -xzf /tmp/cmake-aarch64.tar.gz -C /opt/cmake --strip-components=1
               export PATH="/opt/cmake/bin:$PATH"
