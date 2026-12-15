@@ -6,7 +6,7 @@ on:
       - port/arkos-gpl-upstream
   pull_request:
     branches:
-      - port/arkos-gpl-upstream
+      - main
   workflow_dispatch:
 
 permissions:
