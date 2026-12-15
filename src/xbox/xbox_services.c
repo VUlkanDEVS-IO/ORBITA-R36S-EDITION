@@ -3,7 +3,6 @@
 #include "../auth/msa_auth.h"
 #include "cJSON.h"
 #include "../../third_party/orbita/source/login/xc_port.h"
-#include "../../third_party/orbita/source/login/xbox_auth.h"
 #include <curl/curl.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -307,48 +306,10 @@ int xbox_services_read_avatar(const char *key,unsigned char **data,size_t *size)
     return 0;
 }
 static int xbs_fetch_cloud_library(xbs_cloud_game_t *out,int capacity,int *out_count) {
+    (void)out;(void)capacity;
     if(out_count)*out_count=0;
-    if(!out||capacity<1||!out_count)return -1;
-    char *gs_token=NULL,*refresh=NULL,*gssv_xsts=NULL;
-    char host[128]={0};
-    xa_title_t *titles=NULL,*ads=NULL;
-    int count=0,ads_count=0,result=-1;
-    xc_err_t err={0};
-    xa_endpoint_t standard={0},f2p={0};
-    if(msa_auth_copy_cloud_credentials(&gs_token,&refresh,host,sizeof(host))!=0 ||
-       msa_auth_copy_gssv_xsts(&gssv_xsts)!=0)goto done;
-    standard.token=gs_token; /* emprestado: nao liberar aqui */
-    snprintf(standard.host,sizeof(standard.host),"%s",host);
-    if(xa_fetch_titles(&standard,&titles,&count,&err)!=XA_OK)goto done;
-    if(xa_streaming_login("xgpuwebf2p",gssv_xsts,&f2p,&err)==XA_OK) {
-        if(xa_fetch_titles(&f2p,&ads,&ads_count,&err)==XA_OK && ads_count>0)
-            (void)xa_merge_f2p(&titles,&count,ads,ads_count);
-    }
-    count=xa_finalize(titles,count);
-    if(count>0)(void)xa_fetch_names(titles,count,NULL,&err);
-    for(int i=0;i<count && *out_count<capacity;i++) {
-        const xa_title_t *t=&titles[i];
-        if(!t->product[0]||!t->id[0])continue;
-        xbs_cloud_game_t *g=&out[(*out_count)++];
-        memset(g,0,sizeof(*g));
-        snprintf(g->product,sizeof(g->product),"%s",t->product);
-        snprintf(g->title_id,sizeof(g->title_id),"%s",t->id);
-        snprintf(g->name,sizeof(g->name),"%s",t->name[0]?t->name:t->product);
-        g->flags=XBS_GAME_CLOUD;
-        /* hasEntitlement alone also covers subscription entitlements;
-           only mark a purchase when no active subscription program explains it. */
-        if((t->flags&XA_F_OWNED) && !(t->flags&XA_F_INSUB))g->flags|=XBS_GAME_OWNED;
-        if(t->flags&XA_F_INSUB)g->flags|=XBS_GAME_GAMEPASS;
-        if(t->flags&(XA_F_ADPLAY|XA_F_ADGRANT))g->flags|=XBS_GAME_F2P;
-    }
-    result=0;
-done:
-    free(titles);free(ads);
-    xa_endpoint_free(&f2p);
-    msa_auth_secure_free(&gs_token);
-    msa_auth_secure_free(&refresh);
-    msa_auth_secure_free(&gssv_xsts);
-    return result;
+    /* Private GSSV titles endpoints are not a supported third-party ownership API. */
+    return -1;
 }
 
 static void *xbs_worker(void *unused) {
@@ -475,6 +436,20 @@ int xbox_services_cloud_game_find(const char *product,xbs_cloud_game_t *out) {
         }
     pthread_mutex_unlock(&g_xbs_lock);
     return ok;
+}
+orbita_cloud_entitlement_t xbox_services_cloud_entitlement(const char *product,xbs_cloud_game_t *out) {
+    if(!product||!product[0])return ORBITA_CLOUD_ENTITLEMENT_UNKNOWN;
+    pthread_mutex_lock(&g_xbs_lock);
+    int found=0;
+    for(int i=0;i<g_xbs_cloud_game_count;i++) {
+        if(strcasecmp(g_xbs_cloud_games[i].product,product)==0) {
+            if(out)*out=g_xbs_cloud_games[i];
+            found=1;break;
+        }
+    }
+    pthread_mutex_unlock(&g_xbs_lock);
+    /* Missing rows are never converted to NOT_OWNED. */
+    return found?ORBITA_CLOUD_ENTITLEMENT_AVAILABLE:ORBITA_CLOUD_ENTITLEMENT_UNKNOWN;
 }
 void xbox_services_shutdown(void) {
     atomic_store(&g_xbs_shutdown,1);
