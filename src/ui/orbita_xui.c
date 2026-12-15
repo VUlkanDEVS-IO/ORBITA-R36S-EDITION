@@ -723,9 +723,9 @@ static void hub_draw_library(void) {
         const char *heading=my_games?(xbox.state==XBS_LOADING?"Sincronizando sua biblioteca Cloud...":xbox.cloud_library_ok?"Nenhum jogo Cloud liberado na conta":"Biblioteca Xbox indisponivel"):
             favorites?"Sua lista de favoritos esta vazia":"Ainda nao ha jogos recentes";
         xui_text(&g_canvas,XUI_F_H2,112,318,XUI_C_TEXT,heading,0,720);
-        const char *detail=my_games?(xbox.cloud_library_ok?"Os titulos sao conferidos pela Microsoft. Jogos somente de console nao aparecem aqui.":"Verifique o login Xbox e atualize os servicos da conta para carregar compras, Game Pass e jogos F2P."):
+        const char *detail=my_games?(xbox.cloud_library_ok?"Os titulos sao conferidos por um provedor autorizado. Jogos somente de console nao aparecem aqui.":"A biblioteca Xbox nao e consultada nesta previa segura: falta um serviço de publicação autorizado para verificar compras, Game Pass e jogos F2P. A falta de dados nao significa que voce nao possui o jogo."):
             favorites?"Nenhum favorito foi salvo ainda. Os controles de favoritos serão adicionados às opções do jogo.":
-                      "Abra um jogo e pressione A na tela de detalhes para iniciar.";
+                      "Abra um jogo e pressione B na tela de detalhes para iniciar.";
         xui_text_wrap(&g_canvas,XUI_F_BODY,112,378,720,26,3,0,XUI_C_DIM,detail);
     } else {
         if(g_library_index>=count)g_library_index=count-1;
