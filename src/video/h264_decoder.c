@@ -288,7 +288,6 @@ static void *decoder_worker(void *arg) {
                 }
             }
         } else
-#endifelse
 #endif
         {
             ret = decode_ffmpeg(d, item.data, item.size);
@@ -324,7 +323,7 @@ orbita_h264_decoder_t *orbita_h264_open(int preferred_width, int preferred_heigh
             fprintf(stderr, "[ORBITA-ARKOS][video] FFmpeg fallback unavailable; staying on MPP\\n");
     } else if (open_ffmpeg(d) != 0) {
 #ifdef ORBITA_HAVE_MPP
-        if (d->mpp_ctx) { mpp_deinit(d->mpp_ctx); mpp_destroy(d->mpp_ctx); }
+        if (d->mpp_ctx) { mpp_destroy(d->mpp_ctx); }
 #endif
         pthread_cond_destroy(&d->ready);
         pthread_mutex_destroy(&d->lock);
@@ -428,7 +427,6 @@ void orbita_h264_close(orbita_h264_decoder_t *d) {
     sws_freeContext(d->sws);
 #ifdef ORBITA_HAVE_MPP
     if (d->mpp_ctx) {
-        mpp_deinit(d->mpp_ctx);
         mpp_destroy(d->mpp_ctx);
     }
 #endif
