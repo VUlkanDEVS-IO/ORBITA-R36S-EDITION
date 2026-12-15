@@ -33,6 +33,7 @@ struct orbita_h264_decoder {
     pthread_t worker;
     int running;
     int stop;
+    int reset_requested;
     packet_slot_t queue[ORBITA_H264_QUEUE];
     unsigned q_head, q_tail, q_count;
     uint8_t *yuv;
@@ -279,8 +280,44 @@ static void *decoder_worker(void *arg) {
     orbita_h264_decoder_t *d = (orbita_h264_decoder_t *)arg;
     for (;;) {
         pthread_mutex_lock(&d->lock);
-        while (!d->stop && d->q_count == 0) pthread_cond_wait(&d->ready, &d->lock);
+        while (!d->stop && !d->reset_requested && d->q_count == 0)
+            pthread_cond_wait(&d->ready, &d->lock);
         if (d->stop) { pthread_mutex_unlock(&d->lock); break; }
+
+        if (d->reset_requested) {
+            for (unsigned i = 0; i < ORBITA_H264_QUEUE; ++i) {
+                free(d->queue[i].data);
+                memset(&d->queue[i], 0, sizeof(d->queue[i]));
+            }
+            d->q_head = d->q_tail = d->q_count = 0;
+            if (d->avctx) avcodec_flush_buffers(d->avctx);
+#ifdef ORBITA_HAVE_MPP
+            if (d->mpp_ctx) {
+                mpp_destroy(d->mpp_ctx);
+                d->mpp_ctx = NULL;
+                d->mpp_api = NULL;
+                if (open_mpp(d) != 0) {
+                    d->backend = ORBITA_H264_BACKEND_FFMPEG;
+                    fprintf(stderr, "[ORBITA-ARKOS][video] MPP session reset failed; keeping FFmpeg fallback\\n");
+                }
+            }
+#endif
+            d->yuv_width = d->yuv_height = 0;
+            d->y_stride = d->c_stride = 0;
+            d->frame_serial = 0;
+            d->frames_decoded = 0;
+            d->packets_submitted = 0;
+            d->packets_dropped = 0;
+            d->decode_errors = 0;
+            d->fps_frames = d->fps_window = 0;
+            d->fps_start_us = 0;
+            d->need_keyframe = 1;
+            d->reset_requested = 0;
+            pthread_cond_broadcast(&d->ready);
+            pthread_mutex_unlock(&d->lock);
+            continue;
+        }
+
         packet_slot_t item = d->queue[d->q_tail];
         d->queue[d->q_tail].data = NULL;
         d->queue[d->q_tail].size = 0;
@@ -376,6 +413,16 @@ orbita_h264_decoder_t *orbita_h264_open(int preferred_width, int preferred_heigh
         return NULL;
     }
     return d;
+}
+
+void orbita_h264_reset(orbita_h264_decoder_t *d) {
+    if (!d) return;
+    pthread_mutex_lock(&d->lock);
+    d->reset_requested = 1;
+    pthread_cond_signal(&d->ready);
+    while (d->reset_requested && !d->stop)
+        pthread_cond_wait(&d->ready, &d->lock);
+    pthread_mutex_unlock(&d->lock);
 }
 
 int orbita_h264_submit_annexb(orbita_h264_decoder_t *d,
