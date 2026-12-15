@@ -1,0 +1,47 @@
+name: ORBITA-ARKOS GPL port
+
+on:
+  push:
+    branches:
+      - port/arkos-gpl-upstream
+  pull_request:
+    branches:
+      - port/arkos-gpl-upstream
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-arm64-portability:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout ORBITA-ARKOS and pinned GPL upstream
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential cmake pkg-config \
+            libsdl2-dev libcurl4-openssl-dev
+
+      - name: Verify upstream source and license
+        shell: bash
+        run: |
+          test -f vendor/orbita-upstream/LICENSE
+          grep -q "GNU GENERAL PUBLIC LICENSE" vendor/orbita-upstream/LICENSE
+          test "$(git -C vendor/orbita-upstream rev-parse HEAD)" = "8300c3728c58c8fb7a6b648824006dcb78b08891"
+          echo "Upstream GPL source pinned and verified."
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+
+      - name: Compile current Linux app and upstream-portable modules
+        run: cmake --build build --parallel 2
+
+      - name: Run host tests
+        run: ctest --test-dir build --output-on-failure

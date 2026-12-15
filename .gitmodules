@@ -1,0 +1,3 @@
+[submodule "vendor/orbita-upstream"]
+	path = vendor/orbita-upstream
+	url = https://github.com/Ruanzinh/orbita.git
