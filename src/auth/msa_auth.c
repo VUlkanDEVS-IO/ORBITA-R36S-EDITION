@@ -11,8 +11,8 @@
 #include <strings.h>
 #include <time.h>
 
-#define MSA_CLIENT_ID_DEFAULT "1f907974-e22b-4810-a9de-d9647380c97e"
-#define MSA_SCOPE "XboxLive.signin openid profile offline_access"
+#define MSA_CLIENT_ID_FILE "auth/client-id.txt"
+#define MSA_SCOPE "XboxLive.signin XboxLive.offline_access"
 #define MSA_BODY_LIMIT (256u * 1024u)
 #define MSA_REFRESH_FILE "auth/refresh-token.dat"
 
@@ -114,8 +114,16 @@ static int wait_seconds(int sec) {
     return 0;
 }
 static const char *client_id(void) {
-    const char *v=getenv("ORBITA_CLIENT_ID");
-    return v&&*v?v:MSA_CLIENT_ID_DEFAULT;
+    const char *v=getenv("ORBITA_MSA_CLIENT_ID");
+    if(!v||!*v)v=getenv("ORBITA_CLIENT_ID");
+    if(v&&*v)return v;
+    static char configured[96];
+    int n=xc_store_load(MSA_CLIENT_ID_FILE,configured,sizeof(configured)-1);
+    if(n<=0||(size_t)n>=sizeof(configured))return NULL;
+    configured[n]=0;
+    while(n>0&&(configured[n-1]=='\n'||configured[n-1]=='\r'||configured[n-1]==' '||configured[n-1]=='\t'))configured[--n]=0;
+    if(n<36||n>=sizeof(configured))return NULL;
+    return configured;
 }
 static int request_device(char **device,char **user,char **uri,int *interval,int *expires) {
     *device=*user=*uri=NULL;
@@ -348,6 +356,14 @@ done:
     return NULL;
 }
 int msa_auth_start(void) {
+#if !ORBITA_HAS_APPROVED_XBOX_AUTH_BACKEND
+    pthread_mutex_lock(&g_lock);
+    g_status.state=MSA_FAILED;
+    snprintf(g_status.message,sizeof(g_status.message),"Login Xbox desativado nesta prévia segura.");
+    snprintf(g_status.error,sizeof(g_status.error),"A autenticação Xbox exige um app/service próprio registrado e autorizado pela Microsoft; o ORBITA não reutiliza o Client ID do Xbox.com nem faz login por endpoints privados.");
+    pthread_mutex_unlock(&g_lock);
+    return -1;
+#else
     pthread_mutex_lock(&g_lock);
     if(g_thread_valid){
         pthread_t previous=g_thread;g_thread_valid=0;
@@ -359,6 +375,7 @@ int msa_auth_start(void) {
     atomic_store(&g_cancel,0);
     if(pthread_create(&g_thread,NULL,auth_worker,NULL)!=0){g_status.state=MSA_FAILED;snprintf(g_status.error,sizeof(g_status.error),"Não foi possível iniciar a thread");pthread_mutex_unlock(&g_lock);return -1;}
     g_thread_valid=1;pthread_mutex_unlock(&g_lock);return 0;
+#endif
 }
 void msa_auth_cancel(void){atomic_store(&g_cancel,1);}
 int msa_auth_copy_cloud_credentials(char **gssv_token,char **refresh_token,char *region_host,size_t host_capacity) {
