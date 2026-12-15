@@ -29,7 +29,7 @@ static int media_inject_au(const uint8_t *au, size_t n, int idr, int params) {
     (void)idr;
     (void)params;
     if (!g_video) return -1;
-    int rc = orbita_h264_submit_annexb(g_video, au, n);
+    int rc = orbita_h264_submit_annexb(g_video, au, n, idr);
     if (rc != 0) atomic_fetch_add_explicit(&g_video_drops, 1, memory_order_relaxed);
     return rc;
 }
