@@ -268,7 +268,7 @@ static int launch_selected_game(void) {
     char session_id[48] = {0};
     int current = xn_session(session_id, sizeof(session_id), NULL, 0);
     if (current == XN_SESS_PAUSED && strcmp(session_id, game->id) == 0) {
-        if (xn_resume(game->id) == XN_OK) {
+        if (orbita_runtime_resume(game->id) == XN_OK) {
             snprintf(g_current_title, sizeof(g_current_title), "%s", game->id);
             snprintf(g_current_name, sizeof(g_current_name), "%s", game->name);
             g_streaming = 1;
@@ -278,15 +278,20 @@ static int launch_selected_game(void) {
         return -1;
     }
     if (current == XN_SESS_PAUSED && strcmp(session_id, game->id) != 0)
-        xn_stop();
+        orbita_runtime_stop();
 
+    /* DELETE/detach is asynchronous in the upstream state machine. Wait for
+       its explicit ready signal instead of making the user press A twice. */
+    uint32_t deadline = SDL_GetTicks() + 10000;
+    while (!xn_can_play() && (int32_t)(SDL_GetTicks() - deadline) < 0)
+        SDL_Delay(10);
     if (!xn_can_play()) {
-        log_line("aguardando a sessão anterior terminar");
+        log_line("a sessão anterior ainda está encerrando; tente novamente");
         return -1;
     }
 
     int f2p = (game->flags & XA_F_ADPLAY) != 0;
-    int rc = xn_play(game->id, game->name, f2p);
+    int rc = orbita_runtime_play(game->id, game->name, f2p);
     if (rc != XN_OK) {
         char msg[96];
         snprintf(msg, sizeof(msg), "xn_play falhou: %d", rc);
@@ -309,7 +314,7 @@ static void handle_controller_button(const SDL_ControllerButtonEvent *button, in
 
     if (g_streaming) {
         if (g_back_down && g_start_down) {
-            (void)xn_pause();
+            (void)orbita_runtime_pause();
             g_streaming = 0;
             g_back_down = g_start_down = 0;
         }
@@ -342,7 +347,7 @@ static void handle_key(const SDL_KeyboardEvent *key) {
     if (key->repeat) return;
     if (g_streaming) {
         if (key->type == SDL_KEYDOWN && key->keysym.sym == SDLK_ESCAPE) {
-            (void)xn_pause();
+            (void)orbita_runtime_pause();
             g_streaming = 0;
         }
         return;
@@ -531,7 +536,7 @@ int main(int argc, char **argv) {
         }
     }
 
-    if (g_streaming) (void)xn_stop();
+    if (g_streaming) orbita_runtime_stop();
     if (g_runtime_ready) orbita_runtime_shutdown();
     if (g_catalog_worker_started && xcc_bg_running()) {
         xcc_bg_stop();
