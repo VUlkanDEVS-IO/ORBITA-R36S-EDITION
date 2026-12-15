@@ -1,0 +1,44 @@
+#ifndef ORBITA_ARKOS_RUNTIME_H
+#define ORBITA_ARKOS_RUNTIME_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct {
+    uint32_t decoded_frames;
+    uint32_t decoder_fps;
+    uint32_t decoder_errors;
+    uint32_t video_drops;
+    uint32_t video_backend;
+    int video_width;
+    int video_height;
+    uint32_t audio_packets;
+    uint32_t audio_underruns;
+} orbita_runtime_stats_t;
+
+/* Creates Rockchip MPP/FFmpeg decoder, original Opus engine and SDL input,
+   then initializes the upstream native session/WebRTC state machine. */
+int orbita_runtime_init(int video_kbps);
+int orbita_runtime_play(const char *title_id, const char *name, int f2p);
+void orbita_runtime_stop(void);
+
+/* Call network_tick from a dedicated thread at approximately 1 ms cadence.
+   input_tick may be called from the SDL main thread at 8–16 ms cadence. */
+void orbita_runtime_network_tick(void);
+void orbita_runtime_input_tick(void);
+
+/* Copy most recently decoded RGB24 frame for upload to the SDL texture. */
+int orbita_runtime_copy_video(uint8_t *dst, size_t capacity,
+                              int *width, int *height, int *stride,
+                              uint64_t *frame_serial);
+void orbita_runtime_stats(orbita_runtime_stats_t *out);
+void orbita_runtime_shutdown(void);
+
+#ifdef __cplusplus
+}
+#endif
+#endif
