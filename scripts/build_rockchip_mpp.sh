@@ -22,8 +22,8 @@ cmake -S "$ROOT/vendor/rockchip-mpp" -B "$BUILD" \
 cmake --build "$BUILD" --parallel "$JOBS"
 cmake --install "$BUILD"
 
-test -f "$PREFIX/include/rk_mpi.h" || {
-  echo "MPP headers were not installed into $PREFIX/include" >&2
+test -f "$PREFIX/include/rockchip/rk_mpi.h" || {
+  echo "MPP headers were not installed into $PREFIX/include/rockchip" >&2
   exit 3
 }
 find "$PREFIX/lib" -maxdepth 1 \( -name 'librockchip_mpp.so*' -o -name 'librockchip_mpp.a' \) | grep -q . || {
