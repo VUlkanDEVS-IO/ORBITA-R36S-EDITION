@@ -435,8 +435,8 @@ void orbita_h264_get_stats(orbita_h264_decoder_t *d, orbita_h264_stats_t *out) {
     out->frames_decoded = d->frames_decoded;
     out->decode_errors = d->decode_errors;
     out->fps_window = d->fps_window;
-    out->width = (uint32_t)d->rgb_width;
-    out->height = (uint32_t)d->rgb_height;
+    out->width = (uint32_t)d->yuv_width;
+    out->height = (uint32_t)d->yuv_height;
     out->backend = d->backend;
     out->need_keyframe = d->need_keyframe;
     pthread_mutex_unlock(&d->lock);
