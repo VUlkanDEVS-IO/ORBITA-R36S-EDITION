@@ -138,7 +138,8 @@ target_link_libraries(orbita-original-ui PUBLIC m)
 target_compile_options(orbita-original-ui PRIVATE -Wall -Wextra -Wpedantic -O2)
 
 add_library(orbita-ui-sdl STATIC src/ui/orbita_ui_sdl.c)
-target_include_directories(orbita-ui-sdl PUBLIC src/ui PRIVATE
+target_include_directories(orbita-ui-sdl PUBLIC
+  src/ui
   ${ORBITA_UPSTREAM}/app/h264play/source/ui)
 target_link_libraries(orbita-ui-sdl PUBLIC PkgConfig::SDL2 orbita-original-ui)
 target_compile_options(orbita-ui-sdl PRIVATE -Wall -Wextra -Wpedantic -O2)
@@ -236,16 +237,23 @@ if(ORBITA_BUILD_STREAM_STACK)
   target_compile_options(orbita-native-runtime PRIVATE -Wall -Wextra -Wpedantic -O2)
 endif()
 
-add_executable(orbita-r36s src/main.c src/orbita_core.c src/catalog/catalog.c src/catalog/stb_image_impl.c)
-target_include_directories(orbita-r36s PRIVATE src/catalog)
+add_executable(orbita-r36s src/main.c)
 target_link_libraries(orbita-r36s PRIVATE
-  PkgConfig::SDL2 orbita-portable orbita-linux-platform orbita-auth
-  orbita-ui-sdl orbita-input orbita-audio orbita-video
-  orbita-upstream-catalog orbita-upstream-session orbita-upstream-core)
+  PkgConfig::SDL2
+  orbita-ui-sdl
+  orbita-upstream-catalog
+  orbita-video
+  orbita-audio
+  orbita-input
+  orbita-upstream-session
+  orbita-upstream-core)
 if(ORBITA_BUILD_STREAM_STACK)
   target_link_libraries(orbita-r36s PRIVATE orbita-native-runtime)
 endif()
 target_compile_options(orbita-r36s PRIVATE -Wall -Wextra -Wpedantic -O2)
+set_target_properties(orbita-r36s PROPERTIES
+  INSTALL_RPATH "$ORIGIN/../lib"
+  BUILD_RPATH "${ORBITA_WEBRTC_PREFIX}/lib;${ORBITA_MPP_PREFIX}/lib")
 
 add_executable(DARKexec src/darkexec.c)
 target_compile_options(DARKexec PRIVATE -Wall -Wextra -Wpedantic -O2)
