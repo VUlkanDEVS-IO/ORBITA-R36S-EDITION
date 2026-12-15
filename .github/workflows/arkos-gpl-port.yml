@@ -66,3 +66,46 @@ jobs:
           SDL_AUDIODRIVER: dummy
           SDL_VIDEODRIVER: dummy
         run: ctest --test-dir build --output-on-failure
+
+  arm64-arkos-abi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout ORBITA-ARKOS and pinned sources
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Enable ARM64 emulation
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Build real AArch64 binaries against an older glibc floor
+        shell: bash
+        run: |
+          docker run --rm --platform linux/arm64 \
+            -v "$PWD:/work" -w /work debian:buster bash -lc '
+              set -euo pipefail
+              sed -i "s|deb.debian.org/debian|archive.debian.org/debian|g; s|security.debian.org/debian-security|archive.debian.org/debian-security|g" /etc/apt/sources.list
+              apt-get -o Acquire::Check-Valid-Until=false update
+              apt-get install -y --no-install-recommends \
+                build-essential git ca-certificates pkg-config python3 python3-pip \
+                libsdl2-dev libcurl4-openssl-dev libopus-dev \
+                libavcodec-dev libavutil-dev libswscale-dev \
+                libasound2-dev libdrm-dev
+              pip3 install --no-cache-dir cmake==3.28.4
+              scripts/build_webrtc_linux.sh
+              scripts/build_rockchip_mpp.sh
+              cmake -S . -B build-arm64 \
+                -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+                -DORBITA_BUILD_STREAM_STACK=ON \
+                -DORBITA_WEBRTC_PREFIX="$PWD/build/deps/webrtc" \
+                -DORBITA_MPP_PREFIX="$PWD/build/deps/mpp"
+              cmake --build build-arm64 --parallel 2
+              ctest --test-dir build-arm64 --output-on-failure
+              file build-arm64/orbita-r36s
+              readelf -h build-arm64/orbita-r36s | grep -E "Class:|Machine:"
+              readelf --version-info build-arm64/orbita-r36s | grep -o "GLIBC_[0-9.]*" | sort -Vu | tail -1
+            '
