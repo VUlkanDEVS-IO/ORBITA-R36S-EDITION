@@ -12,6 +12,7 @@
 #include <stdatomic.h>
 #include <time.h>
 #include <unistd.h>
+#include <pthread.h>
 
 static orbita_h264_decoder_t *g_video;
 static int g_input_ready;
@@ -20,6 +21,9 @@ static int g_video_kbps = 2500;
 static atomic_int g_playing;
 static atomic_uint g_video_drops;
 static atomic_uint_fast64_t g_last_video_serial;
+static pthread_t g_network_thread;
+static atomic_int g_network_running;
+static int g_network_started;
 
 static int media_inject_au(const uint8_t *au, size_t n, int idr, int params) {
     (void)idr;
@@ -38,6 +42,16 @@ static void media_audio(uint16_t sequence, uint32_t rtp_ts,
 
 static void runtime_log(const char *line) {
     fprintf(stderr, "[ORBITA-ARKOS] %s\n", line ? line : "");
+}
+
+static void *runtime_network_worker(void *unused) {
+    (void)unused;
+    const struct timespec tick = {0, 1000000L};
+    while (atomic_load_explicit(&g_network_running, memory_order_acquire)) {
+        xn_net_step();
+        nanosleep(&tick, NULL);
+    }
+    return NULL;
 }
 
 int orbita_runtime_init(int video_kbps) {
@@ -90,6 +104,19 @@ int orbita_runtime_init(int video_kbps) {
         return -1;
     }
     g_native_ready = 1;
+    atomic_store_explicit(&g_network_running, 1, memory_order_release);
+    if (pthread_create(&g_network_thread, NULL, runtime_network_worker, NULL) != 0) {
+        atomic_store_explicit(&g_network_running, 0, memory_order_release);
+        g_native_ready = 0;
+        fprintf(stderr, "[ORBITA-ARKOS] network worker creation failed\n");
+        orbita_input_shutdown();
+        g_input_ready = 0;
+        orbita_audio_shutdown();
+        orbita_h264_close(g_video);
+        g_video = NULL;
+        return -1;
+    }
+    g_network_started = 1;
     fprintf(stderr, "[ORBITA-ARKOS] native session runtime ready (%d kbps target)\n", g_video_kbps);
     return 0;
 }
@@ -112,7 +139,9 @@ void orbita_runtime_stop(void) {
 }
 
 void orbita_runtime_network_tick(void) {
-    if (g_native_ready) xn_net_step();
+    /* The dedicated 1 ms worker owns xn_net_step once runtime_init succeeds.
+       This function remains as a compatibility hook for external schedulers. */
+    if (g_native_ready && !g_network_started) xn_net_step();
 }
 
 void orbita_runtime_input_tick(void) {
@@ -163,11 +192,38 @@ void orbita_runtime_stats(orbita_runtime_stats_t *out) {
         out->video_width = (int)v.width;
         out->video_height = (int)v.height;
     }
+    orbita_audio_stats_t a;
+    memset(&a, 0, sizeof(a));
+    orbita_audio_get_stats(&a);
+    out->audio_packets = a.packets;
+    out->audio_underruns = a.underruns;
+    out->audio_decode_errors = a.decode_errors;
+    out->audio_fec_recovered = a.fec_recovered;
+    out->audio_buffer_ms = a.buffer_ms;
 }
 
 void orbita_runtime_shutdown(void) {
     if (!g_native_ready && !g_video) return;
     orbita_runtime_stop();
+
+    /* Keep the network worker and media sinks alive until the upstream session
+       has completed DELETE/detach. Otherwise callbacks could race freed media. */
+    if (g_native_ready) {
+        uint64_t deadline = (uint64_t)time(NULL) + 30u;
+        while (xn_busy() && (uint64_t)time(NULL) < deadline) {
+            struct timespec wait = {0, 10000000L};
+            nanosleep(&wait, NULL);
+        }
+        if (xn_busy()) {
+            fprintf(stderr, "[ORBITA-ARKOS] session teardown still pending; retaining media resources safely\n");
+            return;
+        }
+    }
+    if (g_network_started) {
+        atomic_store_explicit(&g_network_running, 0, memory_order_release);
+        pthread_join(g_network_thread, NULL);
+        g_network_started = 0;
+    }
     if (g_input_ready) {
         orbita_input_shutdown();
         g_input_ready = 0;
