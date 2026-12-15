@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(orbita_r36s VERSION 2.0.0 LANGUAGES C)
+project(orbita_r36s VERSION 2.2.0 LANGUAGES C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 include(CTest)
@@ -119,8 +119,15 @@ endif()
 add_executable(DARKexec src/darkexec.c)
 target_compile_options(DARKexec PRIVATE -Wall -Wextra -Wpedantic -O2)
 
-install(TARGETS orbita-r36s DARKexec RUNTIME DESTINATION orbita/bin)
+add_executable(orbita-r36s-video-bench tests/video_pipeline_bench.c src/video/yuv420_fast.c)
+target_include_directories(orbita-r36s-video-bench PRIVATE src/video)
+target_compile_options(orbita-r36s-video-bench PRIVATE -Wall -Wextra -Wpedantic -O2)
+
+install(TARGETS orbita-r36s DARKexec orbita-r36s-video-bench RUNTIME DESTINATION orbita/bin)
 if(BUILD_TESTING)
+  add_test(NAME orbita-r36s-video-bench-nv12 COMMAND orbita-r36s-video-bench 30 nv12)
+  add_test(NAME orbita-r36s-video-bench-nv21 COMMAND orbita-r36s-video-bench 30 nv21)
+  add_test(NAME orbita-r36s-video-bench-planar COMMAND orbita-r36s-video-bench 30 planar)
   add_executable(orbita-upstream-session-regression
     third_party/orbita/hosttest/session/session_test.c
     third_party/orbita/hosttest/session/mock_port.c

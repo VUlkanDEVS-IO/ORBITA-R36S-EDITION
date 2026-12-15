@@ -1,3 +1,7 @@
+# ORBITA R36S Edition
+
+> **ORBITA 2.2 em desenvolvimento:** [plano técnico, benchmark no R36S e critérios de validação](docs/ORBITA-2.2-TECHNICAL-PLAN.md). A branch 2.2 adiciona a ferramenta de medição do caminho YUV; ainda não é uma release de instalação.
+
 ## 1.4.0 — R36S UI overhaul and decoder fast path
 
 - Adds a dedicated game-details screen with Microsoft catalogue synopsis, vertical cover art, and up to three official screenshots in an automatic/manual slideshow. When screenshots are unavailable, the UI falls back to official hero art or the existing cover.
