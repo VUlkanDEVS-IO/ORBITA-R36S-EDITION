@@ -17,8 +17,6 @@
 
 #define SCREEN_W 640
 #define SCREEN_H 480
-#define STREAM_W 640
-#define STREAM_H 360
 #define VIDEO_MAX_W 1280
 #define VIDEO_MAX_H 720
 #define VIDEO_BYTES ((size_t)VIDEO_MAX_W * VIDEO_MAX_H + \
@@ -353,7 +351,7 @@ static void handle_key(const SDL_KeyboardEvent *key) {
         case SDLK_ESCAPE: if (lt_login_running()) lt_cancel(); break;
         case SDLK_y:
             if (!lt_login_running() && !g_catalog_worker_started) {
-                if (lt_start() == 0) g_login_started = 1;
+                (void)lt_start();
             }
             break;
         default: break;
