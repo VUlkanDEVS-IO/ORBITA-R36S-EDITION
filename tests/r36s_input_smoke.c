@@ -31,6 +31,10 @@ int main(void) {
                       "standard SDL Guide must map to Xbox Nexus");
     failures += check(orbita_r36s_is_nexus_pressed(0, 1),
                       "raw R36S FN button must map to Xbox Nexus");
+    failures += check(orbita_r36s_map_menu_button(SDL_CONTROLLER_BUTTON_B)==SDL_CONTROLLER_BUTTON_A,
+                      "physical B must confirm/action in the ORBITA menu");
+    failures += check(orbita_r36s_map_menu_button(SDL_CONTROLLER_BUTTON_A)==SDL_CONTROLLER_BUTTON_B,
+                      "physical A must back out in the ORBITA menu");
 
     xcp_gamepad_t pad = {0};
     pad.left_y = orbita_r36s_sdl_axis_to_gamepad(-32768);
@@ -55,6 +59,6 @@ int main(void) {
                       "right stick down must serialize opposite to up");
 
     if (failures) return 1;
-    puts("R36S SDL axes and FN-to-Xbox-Nexus mapping PASS");
+    puts("R36S input axes, B-confirm/A-back, and FN-to-Xbox-Nexus mapping PASS");
     return 0;
 }
