@@ -30,7 +30,7 @@
 #define ORBITA_OUTPUT_WIDTH 1280
 #define ORBITA_OUTPUT_HEIGHT 720
 
-typedef struct { uint8_t *data; size_t size; int idr; } packet_slot_t;
+typedef struct { uint8_t *data; size_t size; int idr; uint64_t queued_us; } packet_slot_t;
 
 struct orbita_h264_decoder {
     pthread_mutex_t lock;
@@ -48,6 +48,9 @@ struct orbita_h264_decoder {
     int yuv_width, yuv_height, y_stride, c_stride;
     uint64_t frame_serial;
     uint64_t packets_submitted, packets_dropped, frames_decoded, decode_errors;
+    uint64_t decode_time_us_total, decode_time_us_max, decode_samples;
+    uint64_t queue_wait_us_total, queue_wait_us_max, queue_samples;
+    uint64_t publish_time_us_total, publish_time_us_max, publish_samples;
     uint64_t fps_start_us;
     uint32_t fps_frames, fps_window;
     int need_keyframe;
