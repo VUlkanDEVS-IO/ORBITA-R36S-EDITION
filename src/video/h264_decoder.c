@@ -251,6 +251,28 @@ static void store_yuv_frame(orbita_h264_decoder_t *d,
     pthread_mutex_unlock(&d->lock);
 }
 #ifdef ORBITA_HAVE_MPP
+static int mpp_device_ready(void) {
+    static const char *const nodes[] = {
+        "/dev/mpp_service", "/dev/mpp-service",
+        "/dev/vpu_service", "/dev/vpu-service"
+    };
+    int found = 0;
+    for (size_t i = 0; i < sizeof(nodes) / sizeof(nodes[0]); ++i) {
+        if (access(nodes[i], F_OK) != 0) continue;
+        found = 1;
+        if (access(nodes[i], R_OK | W_OK) == 0) {
+            fprintf(stderr, "[ORBITA-ARKOS][MPP] device node acessível: %s\n", nodes[i]);
+            return 0;
+        }
+        fprintf(stderr,
+                "[ORBITA-ARKOS][MPP] %s existe, mas o usuário do ORBITA não tem leitura/escrita: %s\n",
+                nodes[i], strerror(errno));
+    }
+    if (!found)
+        fprintf(stderr, "[ORBITA-ARKOS][MPP] nenhum nó de serviço MPP/VPU encontrado\n");
+    return -1;
+}
+
 static int mpp_prepare_info_change(orbita_h264_decoder_t *d, MppFrame frame) {
     size_t buffer_size = mpp_frame_get_buf_size(frame);
     if (buffer_size == 0) {
@@ -281,11 +303,7 @@ static int mpp_prepare_info_change(orbita_h264_decoder_t *d, MppFrame frame) {
 }
 
 static int open_mpp(orbita_h264_decoder_t *d) {
-    if (access("/dev/mpp_service", R_OK | W_OK) != 0) {
-        fprintf(stderr, "[ORBITA-ARKOS][MPP] /dev/mpp_service indisponível: %s\n",
-                strerror(errno));
-        return -1;
-    }
+    if (mpp_device_ready() != 0) return -1;
     if (mpp_check_support_format(MPP_CTX_DEC, MPP_VIDEO_CodingAVC) != MPP_OK) {
         fprintf(stderr, "[ORBITA-ARKOS][MPP] driver não declara suporte H.264\n");
         return -1;
