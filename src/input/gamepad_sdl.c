@@ -24,9 +24,9 @@ static void register_r36s_mapping(void) {
     if (g_r36s_mapping_registered) return;
     int rc = SDL_GameControllerAddMapping(ORBITA_R36S_GO_SUPER_MAPPING);
     if (rc >= 0) {
-        fprintf(stderr, "[ORBITA-ARKOS][INPUT] GO-Super mapping registered (rc=%d)\\n", rc);
+        fprintf(stderr, "[ORBITA-ARKOS][INPUT] GO-Super mapping registered (rc=%d)\n", rc);
     } else {
-        fprintf(stderr, "[ORBITA-ARKOS][INPUT] GO-Super mapping unavailable: %s\\n", SDL_GetError());
+        fprintf(stderr, "[ORBITA-ARKOS][INPUT] GO-Super mapping unavailable: %s\n", SDL_GetError());
     }
     g_r36s_mapping_registered = 1;
 }
@@ -39,6 +39,8 @@ static int is_r36s_go_super(SDL_Joystick *joystick) {
     return strcmp(guid, ORBITA_R36S_GO_SUPER_GUID) == 0 ||
            (name && strcmp(name, "GO-Super Gamepad") == 0);
 }
+
+static float axis_norm(Sint16 v);
 
 static float mapped_trigger(Sint16 value) {
     float result = axis_norm(value);
@@ -75,7 +77,7 @@ static void try_open_controller(void) {
             if (g_controller) {
                 SDL_Joystick *joystick = SDL_GameControllerGetJoystick(g_controller);
                 g_instance = SDL_JoystickInstanceID(joystick);
-                fprintf(stderr, "[ORBITA-ARKOS][INPUT] GameController: %s\\n",
+                fprintf(stderr, "[ORBITA-ARKOS][INPUT] GameController: %s\n",
                         SDL_GameControllerName(g_controller));
                 return;
             }
@@ -87,7 +89,7 @@ static void try_open_controller(void) {
         g_joystick = SDL_JoystickOpen(i);
         if (g_joystick) {
             g_instance = SDL_JoystickInstanceID(g_joystick);
-            fprintf(stderr, "[ORBITA-ARKOS][INPUT] Joystick: %s, axes=%d buttons=%d hats=%d\\n",
+            fprintf(stderr, "[ORBITA-ARKOS][INPUT] Joystick: %s, axes=%d buttons=%d hats=%d\n",
                     SDL_JoystickName(g_joystick),
                     SDL_JoystickNumAxes(g_joystick),
                     SDL_JoystickNumButtons(g_joystick),
