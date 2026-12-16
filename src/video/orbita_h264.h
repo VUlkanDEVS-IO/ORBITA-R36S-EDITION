@@ -28,15 +28,21 @@ typedef struct {
     int need_keyframe;
 } orbita_h264_stats_t;
 
-/* Produces YUV420P up to 1280x720. MPP is preferred on RK3326; FFmpeg
-   software decode is the fallback. YUV is retained for SDL IYUV upload. */
+/* Produces packed NV12 up to 1280x720. MPP is preferred on RK3326; FFmpeg
+   software decode is the fallback. The legacy IYUV copy API remains available. */
 orbita_h264_decoder_t *orbita_h264_open(int preferred_width, int preferred_height);
 void orbita_h264_reset(orbita_h264_decoder_t *decoder);
 int orbita_h264_submit_annexb(orbita_h264_decoder_t *decoder,
                               const uint8_t *access_unit, size_t length, int is_idr);
-/* Copies a new contiguous Y|U|V frame. Required bytes are:
-   y_stride*height + 2*c_stride*ceil(height/2).
-   Returns 1 new frame, 0 no new frame, -1 buffer too small. */
+/* Copies packed NV12: Y followed by interleaved UV. Required bytes are
+   y_stride*height + uv_stride*(height/2). Returns 1 new frame, 0 no new frame,
+   -1 when the destination is too small. */
+int orbita_h264_copy_latest_nv12(orbita_h264_decoder_t *decoder,
+                                 uint8_t *dst, size_t capacity,
+                                 int *width, int *height,
+                                 int *y_stride, int *uv_stride,
+                                 uint64_t *last_serial);
+/* Compatibility copy for older planar IYUV consumers. */
 int orbita_h264_copy_latest_yuv420p(orbita_h264_decoder_t *decoder,
                                     uint8_t *dst, size_t capacity,
                                     int *width, int *height,
