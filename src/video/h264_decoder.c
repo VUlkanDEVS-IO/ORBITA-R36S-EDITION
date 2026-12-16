@@ -89,6 +89,7 @@ static void store_yuv_frame(orbita_h264_decoder_t *d,
                             enum AVPixelFormat source_format,
                             int source_width, int source_height) {
     if (source_width <= 0 || source_height <= 0 || !src_data[0]) return;
+    uint64_t publish_started_us = monotonic_us();
 
     int out_w = d->preferred_width > 0 ? d->preferred_width : ORBITA_OUTPUT_WIDTH;
     int max_h = d->preferred_height > 0 ? d->preferred_height : ORBITA_OUTPUT_HEIGHT;
@@ -242,6 +243,10 @@ static void store_yuv_frame(orbita_h264_decoder_t *d,
     uint64_t now = monotonic_us();
     if (!d->fps_start_us) d->fps_start_us = now;
     d->fps_frames++;
+    uint64_t publish_elapsed_us = now - publish_started_us;
+    d->publish_time_us_total += publish_elapsed_us;
+    if (publish_elapsed_us > d->publish_time_us_max) d->publish_time_us_max = publish_elapsed_us;
+    d->publish_samples++;
     if (now - d->fps_start_us >= 1000000u) {
         d->fps_window = (uint32_t)(((uint64_t)d->fps_frames * 1000000u) /
                                    (now - d->fps_start_us));
@@ -557,6 +562,10 @@ static void *decoder_worker(void *arg) {
         d->queue[d->q_tail].idr = 0;
         d->q_tail = (d->q_tail + 1u) % ORBITA_H264_QUEUE;
         d->q_count--;
+        uint64_t queue_wait_us = monotonic_us() - item.queued_us;
+        d->queue_wait_us_total += queue_wait_us;
+        if (queue_wait_us > d->queue_wait_us_max) d->queue_wait_us_max = queue_wait_us;
+        d->queue_samples++;
         int wait_for_idr = d->need_keyframe && !item.idr;
         if (wait_for_idr) d->packets_dropped++;
         pthread_mutex_unlock(&d->lock);
@@ -566,6 +575,7 @@ static void *decoder_worker(void *arg) {
             continue;
         }
 
+        uint64_t decode_started_us = monotonic_us();
         int ret = -1;
 #ifdef ORBITA_HAVE_MPP
         if (d->mpp_active) {
@@ -618,6 +628,10 @@ static void *decoder_worker(void *arg) {
             ret = d->avctx ? decode_ffmpeg(d, item.data, item.size) : -1;
         }
         pthread_mutex_lock(&d->lock);
+        uint64_t decode_elapsed_us = monotonic_us() - decode_started_us;
+        d->decode_time_us_total += decode_elapsed_us;
+        if (decode_elapsed_us > d->decode_time_us_max) d->decode_time_us_max = decode_elapsed_us;
+        d->decode_samples++;
         if (ret != 0) {
             d->decode_errors++;
             d->need_keyframe = 1;
@@ -714,6 +728,7 @@ int orbita_h264_submit_annexb(orbita_h264_decoder_t *d,
     slot->data = copy;
     slot->size = length;
     slot->idr = is_idr != 0;
+    slot->queued_us = monotonic_us();
     d->q_head = (d->q_head + 1u) % ORBITA_H264_QUEUE;
     d->q_count++;
     d->packets_submitted++;
