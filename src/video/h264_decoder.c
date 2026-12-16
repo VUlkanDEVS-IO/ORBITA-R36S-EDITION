@@ -532,7 +532,7 @@ static void *decoder_worker(void *arg) {
                 ret = item.idr ? decode_ffmpeg(d, item.data, item.size) : -1;
             } else {
                 /* A single MPP miss is counted but does not abandon hardware. */
-                ret = 0;
+                ret = mpp_result < 0 ? -1 : 0;
             }
         } else
 #endif
