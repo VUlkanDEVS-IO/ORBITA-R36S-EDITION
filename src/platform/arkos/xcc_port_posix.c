@@ -4,20 +4,14 @@
  */
 #define _POSIX_C_SOURCE 200809L
 #include "xcc_port.h"
-#include "../login/https.h"
-#include "../login/xc_port.h"
 #include "../login/login_task.h"
 
 #include <pthread.h>
 #include <stdatomic.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 
 static pthread_mutex_t g_catalog_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_spawn_lock = PTHREAD_MUTEX_INITIALIZER;
 static atomic_int g_worker_busy;
-static https_conn_t *g_connections[3];
 
 void xccp_lock(void) { (void)pthread_mutex_lock(&g_catalog_lock); }
 void xccp_unlock(void) { (void)pthread_mutex_unlock(&g_catalog_lock); }
@@ -50,58 +44,4 @@ int xccp_spawn(void (*fn)(void)) {
     else atomic_store_explicit(&g_worker_busy, 0, memory_order_release);
     pthread_mutex_unlock(&g_spawn_lock);
     return rc == 0 ? 0 : -1;
-}
-
-int xcc_net_fetch(const char *host, const char *path, size_t max_body,
-                  int *status, char **body, size_t *len) {
-    if (!host || !path || !status || !body || !len) return -1;
-    *status = 0;
-    *body = NULL;
-    *len = 0;
-
-    int slot = -1;
-    for (int i = 0; i < 3; ++i) {
-        if (g_connections[i] && strcmp(https_conn_host(g_connections[i]), host) == 0) {
-            slot = i;
-            break;
-        }
-    }
-    if (slot < 0) {
-        for (int i = 0; i < 3; ++i)
-            if (!g_connections[i]) { slot = i; break; }
-        if (slot < 0) {
-            https_conn_free(g_connections[0]);
-            g_connections[0] = NULL;
-            slot = 0;
-        }
-        g_connections[slot] = https_conn_new(host);
-    }
-    https_conn_t *connection = g_connections[slot];
-    if (!connection) return -1;
-
-    https_resp_t response;
-    xc_err_t error;
-    memset(&error, 0, sizeof(error));
-    int rc = https_conn_request(connection, "catalogo", "GET", path,
-                                "Accept: */*\r\n", NULL, 0, max_body,
-                                &response, &error);
-    if (rc != 0) {
-        xc_log("[catalogo] %s: %s", host, error.msg);
-        https_conn_free(connection);
-        g_connections[slot] = NULL;
-        return -1;
-    }
-    *status = response.status;
-    *body = response.body;
-    *len = response.len;
-    return 0;
-}
-
-void xcc_net_close_all(void) {
-    for (int i = 0; i < 3; ++i) {
-        if (g_connections[i]) {
-            https_conn_free(g_connections[i]);
-            g_connections[i] = NULL;
-        }
-    }
 }
