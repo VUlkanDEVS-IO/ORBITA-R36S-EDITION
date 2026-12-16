@@ -24,6 +24,7 @@ typedef struct {
     uint32_t width;
     uint32_t height;
     orbita_h264_backend_t backend;
+    int hardware_verified;
     int need_keyframe;
 } orbita_h264_stats_t;
 
