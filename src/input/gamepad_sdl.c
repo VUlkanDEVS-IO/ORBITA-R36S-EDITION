@@ -138,7 +138,7 @@ void orbita_input_poll(orbita_input_state_t *out) {
         BTN(nexus, SDL_CONTROLLER_BUTTON_GUIDE);
 #undef BTN
         out->left_x = axis_norm(SDL_GameControllerGetAxis(g_controller, SDL_CONTROLLER_AXIS_LEFTX));
-        out->left_y = -axis_norm(SDL_GameControllerGetAxis(g_controller, SDL_CONTROLLER_AXIS_LEFTY));
+        out->left_y = axis_norm(SDL_GameControllerGetAxis(g_controller, SDL_CONTROLLER_AXIS_LEFTY));
         out->right_x = axis_norm(SDL_GameControllerGetAxis(g_controller, SDL_CONTROLLER_AXIS_RIGHTX));
         out->right_y = -axis_norm(SDL_GameControllerGetAxis(g_controller, SDL_CONTROLLER_AXIS_RIGHTY));
         /* SDL button-backed triggers (GO-Super b6/b7) rest at 0, not -32768. */
@@ -156,7 +156,7 @@ void orbita_input_poll(orbita_input_state_t *out) {
         int nb = SDL_JoystickNumButtons(g_joystick);
         int nh = SDL_JoystickNumHats(g_joystick);
         if (na > 0) out->left_x = axis_norm(SDL_JoystickGetAxis(g_joystick, 0));
-        if (na > 1) out->left_y = -axis_norm(SDL_JoystickGetAxis(g_joystick, 1));
+        if (na > 1) out->left_y = axis_norm(SDL_JoystickGetAxis(g_joystick, 1));
         if (na > 2) out->right_x = axis_norm(SDL_JoystickGetAxis(g_joystick, 2));
         if (na > 3) out->right_y = -axis_norm(SDL_JoystickGetAxis(g_joystick, 3));
         if (na > 4) out->left_trigger = trigger_norm(SDL_JoystickGetAxis(g_joystick, 4));
@@ -181,7 +181,7 @@ void orbita_input_poll(orbita_input_state_t *out) {
             if (nb > 15) out->right_thumb = SDL_JoystickGetButton(g_joystick, 15);
             if (nb > 16) out->nexus = SDL_JoystickGetButton(g_joystick, 16);
             if (na > 0) out->left_x = axis_norm(SDL_JoystickGetAxis(g_joystick, 0));
-            if (na > 1) out->left_y = -axis_norm(SDL_JoystickGetAxis(g_joystick, 1));
+            if (na > 1) out->left_y = axis_norm(SDL_JoystickGetAxis(g_joystick, 1));
             if (na > 2) out->right_x = axis_norm(SDL_JoystickGetAxis(g_joystick, 2));
             if (na > 3) out->right_y = -axis_norm(SDL_JoystickGetAxis(g_joystick, 3));
         } else {
@@ -203,7 +203,7 @@ void orbita_input_poll(orbita_input_state_t *out) {
             if (na > 4) out->left_trigger = trigger_norm(SDL_JoystickGetAxis(g_joystick, 4));
             if (na > 5) out->right_trigger = trigger_norm(SDL_JoystickGetAxis(g_joystick, 5));
             if (na > 0) out->left_x = axis_norm(SDL_JoystickGetAxis(g_joystick, 0));
-            if (na > 1) out->left_y = -axis_norm(SDL_JoystickGetAxis(g_joystick, 1));
+            if (na > 1) out->left_y = axis_norm(SDL_JoystickGetAxis(g_joystick, 1));
             if (na > 2) out->right_x = axis_norm(SDL_JoystickGetAxis(g_joystick, 2));
             if (na > 3) out->right_y = -axis_norm(SDL_JoystickGetAxis(g_joystick, 3));
         }
