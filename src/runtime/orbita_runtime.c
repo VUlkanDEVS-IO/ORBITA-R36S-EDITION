@@ -189,6 +189,19 @@ void orbita_runtime_input_tick(void) {
     xn_pad_frame(wire, sizeof(wire));
 }
 
+int orbita_runtime_acquire_video_nv12(const uint8_t **frame_data,
+                                     int *width, int *height,
+                                     int *y_stride, int *uv_stride,
+                                     uint64_t *frame_serial) {
+    if (!g_video) return -1;
+    return orbita_h264_acquire_latest_nv12(g_video, frame_data, width, height,
+                                            y_stride, uv_stride, frame_serial);
+}
+
+void orbita_runtime_release_video_nv12(void) {
+    if (g_video) orbita_h264_release_latest_nv12(g_video);
+}
+
 int orbita_runtime_copy_video_nv12(uint8_t *dst, size_t capacity,
                                    int *width, int *height,
                                    int *y_stride, int *uv_stride,
@@ -224,6 +237,13 @@ void orbita_runtime_stats(orbita_runtime_stats_t *out) {
         out->video_need_keyframe = v.need_keyframe;
         out->video_width = (int)v.width;
         out->video_height = (int)v.height;
+        out->decode_time_us_avg = v.decode_time_us_avg;
+        out->decode_time_us_max = v.decode_time_us_max;
+        out->queue_wait_us_avg = v.queue_wait_us_avg;
+        out->queue_wait_us_max = v.queue_wait_us_max;
+        out->publish_time_us_avg = v.publish_time_us_avg;
+        out->publish_time_us_max = v.publish_time_us_max;
+        out->queue_depth = v.queue_depth;
     }
     orbita_audio_stats_t a;
     memset(&a, 0, sizeof(a));
