@@ -11,6 +11,11 @@ STAGE="${ROOT}/stage-r36s"
 DIST="${ROOT}/dist"
 JOBS="${BUILD_JOBS:-2}"
 
+# A clean staging tree prevents stale libraries or symlinks from masking
+# packaging errors across repeated CI runs.
+rm -rf "$STAGE" "$DIST"
+mkdir -p "$STAGE" "$DIST"
+
 test -f "$UP/native/xc_native.c"
 python3 "$ROOT/scripts/patch_arkos_arm64.py"
 
@@ -30,8 +35,23 @@ cmake --install "$BUILD"
 
 # Produce a self-contained port ZIP with its private WebRTC/MPP shared libs.
 mkdir -p "$STAGE/orbita/lib" "$STAGE/orbita/config"
-find "$WEBRTC/lib" "$MPP/lib" -maxdepth 1 -type f \
-  \( -name '*.so' -o -name '*.so.*' \) -exec cp -L -t "$STAGE/orbita/lib" {} +
+# Preserve SONAME symlinks as well as the real shared-object files.
+# cp -a retains relative links; the previous -type f/-L combination dropped
+# aliases such as librockchip_mpp.so.1 required by the runtime loader.
+find "$WEBRTC/lib" "$MPP/lib" -maxdepth 1 \
+  \( -type f -o -type l \) \( -name '*.so' -o -name '*.so.*' \) \
+  -exec cp -a -t "$STAGE/orbita/lib" {} +
+
+MPP_LIBRARY="$(find "$MPP/lib" -maxdepth 1 \( -type f -o -type l \) \
+  -name 'librockchip_mpp.so*' -print -quit)"
+test -n "$MPP_LIBRARY" || { echo "Rockchip MPP shared library not found" >&2; exit 4; }
+MPP_SONAME="$(readelf -d "$MPP_LIBRARY" | sed -n 's/.*(SONAME).*\[\(.*\)\].*/\1/p' | head -n 1)"
+test -n "$MPP_SONAME" || { echo "Could not read Rockchip MPP SONAME" >&2; exit 4; }
+test -e "$STAGE/orbita/lib/$MPP_SONAME" || {
+  echo "Rockchip MPP SONAME missing from package: $MPP_SONAME" >&2
+  ls -la "$STAGE/orbita/lib" >&2
+  exit 4
+}
 cp "$ROOT/orbita/config/default.ini" "$STAGE/orbita/config/default.ini"
 cp "$ROOT/orbita.sh" "$STAGE/orbita.sh"
 cp "$ROOT/LICENSE" "$ROOT/THIRD_PARTY.md" "$STAGE/"
@@ -43,6 +63,13 @@ find "$STAGE/orbita/bin" -type f -exec chmod 755 {} +
 # Runtime loader finds bundled dependencies beside the executable's ../lib.
 patchelf --set-rpath '$ORIGIN/../lib' "$STAGE/orbita/bin/orbita-r36s"
 patchelf --set-rpath '$ORIGIN/../lib' "$STAGE/orbita/bin/DARKexec"
+# Private shared libraries resolve sibling dependencies from their own folder.
+while IFS= read -r -d '' lib; do
+  if readelf -h "$lib" >/dev/null 2>&1; then
+    patchelf --set-rpath '$ORIGIN' "$lib"
+  fi
+done < <(find "$STAGE/orbita/lib" -maxdepth 1 -type f \
+  \( -name '*.so' -o -name '*.so.*' \) -print0)
 # Validate architecture, dependency closure, and the glibc floor before ZIP.
 for bin in "$STAGE/orbita/bin/orbita-r36s" "$STAGE/orbita/bin/DARKexec"; do
   file "$bin"
