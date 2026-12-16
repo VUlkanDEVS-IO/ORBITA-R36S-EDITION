@@ -210,6 +210,7 @@ void orbita_runtime_stats(orbita_runtime_stats_t *out) {
         out->video_drops = atomic_load_explicit(&g_video_drops, memory_order_relaxed) +
                            (uint32_t)v.packets_dropped;
         out->video_backend = (uint32_t)v.backend;
+        out->video_hardware_verified = v.hardware_verified;
         out->video_need_keyframe = v.need_keyframe;
         out->video_width = (int)v.width;
         out->video_height = (int)v.height;
