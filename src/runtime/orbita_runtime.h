@@ -46,7 +46,8 @@ void orbita_runtime_input_tick(void);
 int orbita_runtime_acquire_video_nv12(const uint8_t **frame_data,
                                       int *width, int *height,
                                       int *y_stride, int *uv_stride,
-                                      uint64_t *frame_serial);
+                                      uint64_t *frame_serial,
+                                      uint64_t *published_at_us);
 void orbita_runtime_release_video_nv12(void);
 
 /* Copy API retained for external/legacy callers. */
