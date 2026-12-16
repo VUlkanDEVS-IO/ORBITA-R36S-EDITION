@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: orbita-arkos-${{ github.ref }}
+  group: orbita-arkos-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
