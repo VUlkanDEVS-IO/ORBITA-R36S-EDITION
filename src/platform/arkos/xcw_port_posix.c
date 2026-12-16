@@ -11,7 +11,7 @@
  * close/open against accidental cross-thread descriptor reuse.
  */
 #define _GNU_SOURCE
-#include "xcw_port.h"\n#include "mbedtls/entropy_poll.h"
+#include "xcw_port.h"\n#include "mbedtls/entropy.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
