@@ -817,7 +817,7 @@ int orbita_h264_copy_latest_nv12(orbita_h264_decoder_t *d,
     if (y_stride) *y_stride = ys;
     if (uv_stride) *uv_stride = uvs;
     if (last_serial) *last_serial = d->frame_serial;
-    pthread_mutex_unlock(&d->lock);
+    pthread_mutex_unlock(&d->frame_lock);
     return 1;
 }
 
@@ -841,7 +841,7 @@ int orbita_h264_copy_latest_yuv420p(orbita_h264_decoder_t *d,
         return 0;
     }
     if (capacity < required) {
-        pthread_mutex_unlock(&d->lock);
+        pthread_mutex_unlock(&d->frame_lock);
         return -1;
     }
     memcpy(dst, d->yuv, y_bytes);
@@ -862,7 +862,7 @@ int orbita_h264_copy_latest_yuv420p(orbita_h264_decoder_t *d,
     if (y_stride) *y_stride = ys;
     if (c_stride) *c_stride = cs;
     if (last_serial) *last_serial = d->frame_serial;
-    pthread_mutex_unlock(&d->lock);
+    pthread_mutex_unlock(&d->frame_lock);
     return 1;
 }
 
