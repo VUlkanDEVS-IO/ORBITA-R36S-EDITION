@@ -7,6 +7,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(__aarch64__) || defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
+
 #include "orbita_ui_sdl.h"
 #include "orbita_runtime.h"
 #include "orbita_input.h"
@@ -182,7 +186,16 @@ static void draw_video(void) {
                     const uint8_t *src = src_uv + (size_t)row * uv_stride;
                     uint8_t *ur = u + (size_t)row * c_stride;
                     uint8_t *vr = v + (size_t)row * c_stride;
-                    for (int col = 0; col < width / 2; ++col) {
+                    int col = 0;
+#if defined(__aarch64__) || defined(__ARM_NEON)
+                    /* Keep the legacy SDL fallback fast on RK3326/ARM NEON. */
+                    for (; col + 16 <= width / 2; col += 16) {
+                        uint8x16x2_t uv = vld2q_u8(src + (size_t)col * 2u);
+                        vst1q_u8(ur + col, uv.val[0]);
+                        vst1q_u8(vr + col, uv.val[1]);
+                    }
+#endif
+                    for (; col < width / 2; ++col) {
                         ur[col] = src[col * 2];
                         vr[col] = src[col * 2 + 1];
                     }
