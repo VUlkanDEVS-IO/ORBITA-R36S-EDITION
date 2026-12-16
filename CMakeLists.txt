@@ -207,13 +207,14 @@ if(ORBITA_BUILD_STREAM_STACK)
   target_link_libraries(orbita-upstream-webrtc PUBLIC
     orbita-upstream-session
     orbita-upstream-core
-    orbita-upstream-webrtc-platform
     ${ORBITA_PEER_LIBRARY}
     ${ORBITA_SRTP_LIBRARY}
     ${ORBITA_USRSCTP_LIBRARY}
     ${ORBITA_MBEDTLS_LIBRARY}
     ${ORBITA_MBEDX509_LIBRARY}
     ${ORBITA_MBEDCRYPTO_LIBRARY}
+    # Platform callbacks must follow the static libraries that reference them.
+    orbita-upstream-webrtc-platform
     Threads::Threads m)
   target_compile_definitions(orbita-upstream-webrtc PRIVATE
     MBEDTLS_CONFIG_FILE="xc360_mbedtls_webrtc_config.h")
