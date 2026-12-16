@@ -260,9 +260,6 @@ size_t xc_seed_material(uint8_t *out, size_t cap) {
     }
     return off;
 }
-int mbedtls_hardware_poll(void *data, unsigned char *output, size_t len, size_t *olen) {
-    (void)data; size_t n = xc_seed_material(output, len); *olen = n; return n == len ? 0 : -1;
-}
 int xc_netlog_prepare(const char *version) {
     char line[160]; int n = snprintf(line, sizeof(line), "\n--- ORBITA %s ---\n", version ? version : "unknown");
     return xc_store_append("NETLOG.TXT", "NETLOG.OLD", line, (size_t)n, 256 * 1024);

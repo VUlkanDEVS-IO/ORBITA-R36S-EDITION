@@ -12,6 +12,7 @@
 
 #include <time.h>
 
+#include "mbedtls/entropy.h"
 #include "mbedtls/platform_time.h"
 #include "mbedtls/timing.h"
 
@@ -56,6 +57,24 @@ uint32_t mbedtls_timing_get_final_delay(
  * Keep a weak fallback in the shared WebRTC platform archive so standalone
  * WebRTC link checks and any consumer without login/session still resolve it.
  */
+
+/*
+ * mbedTLS hardware entropy hook. It is kept in this final platform archive so
+ * the static linker sees the provider after the mbedTLS archives that require
+ * it. xcw_random uses getrandom(2) and /dev/urandom, and aborts closed if both
+ * kernel CSPRNG paths fail; it never substitutes a predictable PRNG.
+ */
+int mbedtls_hardware_poll(void *data, unsigned char *output, size_t len,
+                          size_t *olen) {
+    (void)data;
+    if (output == NULL || olen == NULL) {
+        return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
+    }
+    xcw_random(output, len);
+    *olen = len;
+    return 0;
+}
+
 __attribute__((weak))
 struct tm *mbedtls_platform_gmtime_r(const mbedtls_time_t *tt,
                                      struct tm *tm_buf) {
