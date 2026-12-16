@@ -29,7 +29,7 @@ SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy ctest --test-dir "$BUILD" --output-o
 cmake --install "$BUILD"
 
 # Produce a self-contained port ZIP with its private WebRTC/MPP shared libs.
-mkdir -p "$STAGE/orbita/lib" "$STAGE/orbita/config" "$DIST/ORBITA"
+mkdir -p "$STAGE/orbita/lib" "$STAGE/orbita/config"
 find "$WEBRTC/lib" "$MPP/lib" -maxdepth 1 -type f \
   \( -name '*.so' -o -name '*.so.*' \) -exec cp -L -t "$STAGE/orbita/lib" {} +
 cp "$ROOT/orbita/config/default.ini" "$STAGE/orbita/config/default.ini"
@@ -51,8 +51,8 @@ for bin in "$STAGE/orbita/bin/orbita-r36s" "$STAGE/orbita/bin/DARKexec"; do
   if ldd "$bin" | grep -q 'not found'; then ldd "$bin"; exit 1; fi
 done
 mkdir -p "$DIST"
-cp -a "$STAGE/." "$DIST/ORBITA/"
-cat > "$DIST/ORBITA/BUILD-INFO.txt" <<EOF
+cp -a "$STAGE/." "$DIST/"
+cat > "$DIST/BUILD-INFO.txt" <<EOF
 ORBITA R36S - ArkOS / RK3326
 Architecture: AArch64
 Build: GPL upstream integration candidate
@@ -61,6 +61,6 @@ Transport: libpeer / DTLS-SRTP / SCTP (compiled from pinned dependencies)
 Audio: Opus + SDL2
 Install: copy ORBITA folder and orbita.sh into /roms/ports/
 EOF
-(cd "$DIST" && zip -qr -9 ORBITA-R36S-ARKOS-ARM64.zip ORBITA)
+(cd "$DIST" && zip -qr -9 ORBITA-R36S-ARKOS-ARM64.zip orbita.sh orbita LICENSE THIRD_PARTY.md ORBITA-UPSTREAM-LICENSE GREEN-NX-LICENSE STB-IMAGE-NOTICE.h BUILD-INFO.txt)
 unzip -t "$DIST/ORBITA-R36S-ARKOS-ARM64.zip"
 sha256sum "$DIST/ORBITA-R36S-ARKOS-ARM64.zip" > "$DIST/ORBITA-R36S-ARKOS-ARM64.zip.sha256"
