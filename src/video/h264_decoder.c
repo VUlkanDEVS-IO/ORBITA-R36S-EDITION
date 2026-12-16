@@ -8,6 +8,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
+
+#if defined(__aarch64__) || defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 #include <libavcodec/avcodec.h>
 #include <libavutil/avutil.h>
@@ -55,6 +60,10 @@ struct orbita_h264_decoder {
 #ifdef ORBITA_HAVE_MPP
     MppCtx mpp_ctx;
     MppApi *mpp_api;
+    MppBufferGroup mpp_group;
+    int mpp_active;
+    unsigned mpp_consecutive_errors;
+    unsigned mpp_no_output_access_units;
 #endif
 };
 
@@ -75,7 +84,7 @@ static void store_yuv_frame(orbita_h264_decoder_t *d,
                             const int src_linesize[4],
                             enum AVPixelFormat source_format,
                             int source_width, int source_height) {
-    if (source_width <= 0 || source_height <= 0) return;
+    if (source_width <= 0 || source_height <= 0 || !src_data[0]) return;
 
     int out_w = d->preferred_width > 0 ? d->preferred_width : ORBITA_OUTPUT_WIDTH;
     int max_h = d->preferred_height > 0 ? d->preferred_height : ORBITA_OUTPUT_HEIGHT;
@@ -89,8 +98,6 @@ static void store_yuv_frame(orbita_h264_decoder_t *d,
     if (out_w < 2) out_w = 2;
     if (out_h < 2) out_h = 2;
 
-    /* Packed contiguous Y, U, V planes; pitch is tight so SDL can upload it
-       directly as IYUV without an RGB conversion on the RK3326 CPU. */
     int y_stride = out_w;
     int c_stride = (out_w + 1) / 2;
     int c_height = (out_h + 1) / 2;
@@ -98,12 +105,6 @@ static void store_yuv_frame(orbita_h264_decoder_t *d,
     size_t c_bytes = (size_t)c_stride * (size_t)c_height;
     size_t need = y_bytes + 2u * c_bytes;
 
-    d->sws = sws_getCachedContext(d->sws, source_width, source_height, source_format,
-                                  out_w, out_h, AV_PIX_FMT_YUV420P, SWS_FAST_BILINEAR,
-                                  NULL, NULL, NULL);
-    if (!d->sws) { record_decode_error(d); return; }
-
-    /* One reusable scratch allocation; worker thread is the sole writer. */
     if (need > d->scratch_capacity) {
         uint8_t *replacement = (uint8_t *)realloc(d->scratch_yuv, need);
         if (!replacement) { record_decode_error(d); return; }
@@ -111,15 +112,63 @@ static void store_yuv_frame(orbita_h264_decoder_t *d,
         d->scratch_capacity = need;
     }
 
-    uint8_t *dst_data[4] = {
-        d->scratch_yuv,
-        d->scratch_yuv + y_bytes,
-        d->scratch_yuv + y_bytes + c_bytes,
-        NULL
-    };
-    int dst_linesize[4] = { y_stride, c_stride, c_stride, 0 };
-    int rows = sws_scale(d->sws, src_data, src_linesize, 0, source_height,
+    int rows = 0;
+    int native_layout = source_width == out_w && source_height == out_h &&
+                        out_w == 640 && out_h == 360 &&
+                        source_linesize[0] >= source_width;
+
+    /* Native 640x360 MPP output: copy luma and de-interleave NV12/NV21
+       chroma directly. This avoids a full swscale conversion on every frame. */
+    if (native_layout && (source_format == AV_PIX_FMT_NV12 ||
+                          source_format == AV_PIX_FMT_NV21) &&
+        src_data[1] && src_linesize[1] >= source_width) {
+        uint8_t *dst_y = d->scratch_yuv;
+        uint8_t *dst_u = d->scratch_yuv + y_bytes;
+        uint8_t *dst_v = dst_u + c_bytes;
+        for (int row = 0; row < out_h; ++row)
+            memcpy(dst_y + (size_t)row * out_w,
+                   src_data[0] + (size_t)row * src_linesize[0], (size_t)out_w);
+
+        const int u_first = source_format == AV_PIX_FMT_NV12 ? 0 : 1;
+        const int v_first = 1 - u_first;
+        for (int row = 0; row < out_h / 2; ++row) {
+            const uint8_t *src = src_data[1] + (size_t)row * src_linesize[1];
+            uint8_t *out_u = dst_u + (size_t)row * c_stride;
+            uint8_t *out_v = dst_v + (size_t)row * c_stride;
+            int col = 0;
+#if defined(__aarch64__) || defined(__ARM_NEON)
+            for (; col + 16 <= c_stride; col += 16) {
+                uint8x16x2_t uv = vld2q_u8(src + (size_t)col * 2u);
+                if (u_first == 0) {
+                    vst1q_u8(out_u + col, uv.val[0]);
+                    vst1q_u8(out_v + col, uv.val[1]);
+                } else {
+                    vst1q_u8(out_u + col, uv.val[1]);
+                    vst1q_u8(out_v + col, uv.val[0]);
+                }
+            }
+#endif
+            for (; col < c_stride; ++col) {
+                out_u[col] = src[(size_t)col * 2u + (size_t)u_first];
+                out_v[col] = src[(size_t)col * 2u + (size_t)v_first];
+            }
+        }
+        rows = out_h;
+    } else {
+        d->sws = sws_getCachedContext(d->sws, source_width, source_height, source_format,
+                                      out_w, out_h, AV_PIX_FMT_YUV420P, SWS_FAST_BILINEAR,
+                                      NULL, NULL, NULL);
+        if (!d->sws) { record_decode_error(d); return; }
+        uint8_t *dst_data[4] = {
+            d->scratch_yuv,
+            d->scratch_yuv + y_bytes,
+            d->scratch_yuv + y_bytes + c_bytes,
+            NULL
+        };
+        int dst_linesize[4] = { y_stride, c_stride, c_stride, 0 };
+        rows = sws_scale(d->sws, src_data, src_linesize, 0, source_height,
                          dst_data, dst_linesize);
+    }
     if (rows <= 0) { record_decode_error(d); return; }
 
     pthread_mutex_lock(&d->lock);
@@ -151,33 +200,95 @@ static void store_yuv_frame(orbita_h264_decoder_t *d,
     }
     pthread_mutex_unlock(&d->lock);
 }
-
 #ifdef ORBITA_HAVE_MPP
+static int mpp_prepare_info_change(orbita_h264_decoder_t *d, MppFrame frame) {
+    size_t buffer_size = mpp_frame_get_buf_size(frame);
+    if (buffer_size == 0) {
+        fprintf(stderr, "[ORBITA-ARKOS][MPP] INFO_CHANGE sem tamanho de buffer válido\n");
+        return -1;
+    }
+
+    if (!d->mpp_group) {
+        if (mpp_buffer_group_get_internal(&d->mpp_group, MPP_BUFFER_TYPE_ION) != MPP_OK) {
+            fprintf(stderr, "[ORBITA-ARKOS][MPP] falha ao criar buffer group ION\n");
+            return -1;
+        }
+    } else {
+        (void)mpp_buffer_group_clear(d->mpp_group);
+    }
+
+    if (mpp_buffer_group_limit_config(d->mpp_group, buffer_size, 24) != MPP_OK ||
+        d->mpp_api->control(d->mpp_ctx, MPP_DEC_SET_EXT_BUF_GROUP,
+                            d->mpp_group) != MPP_OK ||
+        d->mpp_api->control(d->mpp_ctx, MPP_DEC_SET_INFO_CHANGE_READY,
+                            NULL) != MPP_OK) {
+        fprintf(stderr, "[ORBITA-ARKOS][MPP] falha na configuração INFO_CHANGE/EXT_BUF_GROUP\n");
+        return -1;
+    }
+    fprintf(stderr, "[ORBITA-ARKOS][MPP] buffers externos configurados: %zu bytes, 24 frames\n",
+            buffer_size);
+    return 0;
+}
+
 static int open_mpp(orbita_h264_decoder_t *d) {
-    if (mpp_create(&d->mpp_ctx, &d->mpp_api) != MPP_OK) return -1;
+    if (access("/dev/mpp_service", R_OK | W_OK) != 0) {
+        fprintf(stderr, "[ORBITA-ARKOS][MPP] /dev/mpp_service indisponível: %s\n",
+                strerror(errno));
+        return -1;
+    }
+    if (mpp_check_support_format(MPP_CTX_DEC, MPP_VIDEO_CodingAVC) != MPP_OK) {
+        fprintf(stderr, "[ORBITA-ARKOS][MPP] driver não declara suporte H.264\n");
+        return -1;
+    }
+    if (mpp_create(&d->mpp_ctx, &d->mpp_api) != MPP_OK) {
+        fprintf(stderr, "[ORBITA-ARKOS][MPP] mpp_create falhou\n");
+        return -1;
+    }
     if (mpp_init(d->mpp_ctx, MPP_CTX_DEC, MPP_VIDEO_CodingAVC) != MPP_OK) {
+        fprintf(stderr, "[ORBITA-ARKOS][MPP] mpp_init H.264 falhou\n");
         mpp_destroy(d->mpp_ctx);
         d->mpp_ctx = NULL;
         d->mpp_api = NULL;
         return -1;
     }
     MppFrameFormat output = MPP_FMT_YUV420SP;
-    (void)d->mpp_api->control(d->mpp_ctx, MPP_DEC_SET_OUTPUT_FORMAT, &output);
+    MPP_RET format_result = d->mpp_api->control(d->mpp_ctx, MPP_DEC_SET_OUTPUT_FORMAT,
+                                                &output);
+    if (format_result != MPP_OK) {
+        fprintf(stderr, "[ORBITA-ARKOS][MPP] aviso: não foi possível fixar NV12 (%d)\n",
+                format_result);
+    }
+    d->mpp_active = 1;
+    d->mpp_consecutive_errors = 0;
+    d->mpp_no_output_access_units = 0;
     d->backend = ORBITA_H264_BACKEND_ROCKCHIP_MPP;
-    fprintf(stderr, "[ORBITA-ARKOS][video] Rockchip MPP H.264 decoder selected\n");
+    fprintf(stderr, "[ORBITA-ARKOS][MPP] contexto H.264 aberto; aguardando primeiro frame válido\n");
     return 0;
 }
 
-static void mpp_drain(orbita_h264_decoder_t *d) {
-    for (int count = 0; count < 24; ++count) {
+/* Drain output with a short bounded wait on the first frame and non-blocking
+   reads for the rest. MPP is asynchronous; immediate decode_get_frame() alone
+   can leave the output queue full and stall packet submission. */
+static int mpp_drain(orbita_h264_decoder_t *d) {
+    int produced = 0;
+    for (int count = 0; count < 32; ++count) {
+        MPP_RET polled = d->mpp_api->poll(
+            d->mpp_ctx, MPP_PORT_OUTPUT,
+            count == 0 ? (MppPollType)5 : MPP_POLL_NON_BLOCK);
+        if (polled != MPP_OK) break;
+
         MppFrame frame = NULL;
         MPP_RET ret = d->mpp_api->decode_get_frame(d->mpp_ctx, &frame);
-        if (ret == MPP_ERR_TIMEOUT || !frame) break;
-        if (ret != MPP_OK) { record_decode_error(d); break; }
+        if (ret != MPP_OK || !frame) {
+            if (ret != MPP_ERR_TIMEOUT && ret != MPP_OK)
+                fprintf(stderr, "[ORBITA-ARKOS][MPP] decode_get_frame: %d\n", ret);
+            break;
+        }
 
         if (mpp_frame_get_info_change(frame)) {
-            (void)d->mpp_api->control(d->mpp_ctx, MPP_DEC_SET_INFO_CHANGE_READY, NULL);
+            int configured = mpp_prepare_info_change(d, frame);
             mpp_frame_deinit(&frame);
+            if (configured != 0) return -1;
             continue;
         }
         if (mpp_frame_get_errinfo(frame) || mpp_frame_get_discard(frame)) {
@@ -186,7 +297,13 @@ static void mpp_drain(orbita_h264_decoder_t *d) {
         }
 
         MppBuffer buffer = mpp_frame_get_buffer(frame);
-        uint8_t *base = buffer ? (uint8_t *)mpp_buffer_get_ptr(buffer) : NULL;
+        if (!buffer || mpp_buffer_sync_ro_begin(buffer) != MPP_OK) {
+            fprintf(stderr, "[ORBITA-ARKOS][MPP] não foi possível sincronizar buffer de saída\n");
+            mpp_frame_deinit(&frame);
+            return -1;
+        }
+
+        uint8_t *base = (uint8_t *)mpp_buffer_get_ptr(buffer);
         int w = (int)mpp_frame_get_width(frame);
         int h = (int)mpp_frame_get_height(frame);
         int hs = (int)mpp_frame_get_hor_stride(frame);
@@ -194,44 +311,70 @@ static void mpp_drain(orbita_h264_decoder_t *d) {
         int ox = (int)mpp_frame_get_offset_x(frame);
         int oy = (int)mpp_frame_get_offset_y(frame);
         MppFrameFormat fmt = mpp_frame_get_fmt(frame);
+        size_t buffer_size = mpp_buffer_get_size(buffer);
+        int valid = base && w > 0 && h > 0 && hs >= w + ox && vs >= h + oy;
+        size_t y_plane_size = (size_t)hs * (size_t)vs;
+        size_t uv_end = y_plane_size +
+                        (size_t)(oy / 2 + (h + 1) / 2) * (size_t)hs;
+        if (uv_end > buffer_size) valid = 0;
 
-        if (base && w > 0 && h > 0 && hs >= w + ox && vs >= h + oy &&
-            (fmt == MPP_FMT_YUV420SP || fmt == MPP_FMT_YUV420SP_VU)) {
+        if (valid && (fmt == MPP_FMT_YUV420SP || fmt == MPP_FMT_YUV420SP_VU)) {
             const uint8_t *src[4] = {
-                base + (size_t)oy * hs + ox,
-                base + (size_t)hs * (size_t)vs + (size_t)(oy / 2) * hs + ox,
+                base + (size_t)oy * (size_t)hs + (size_t)ox,
+                base + y_plane_size + (size_t)(oy / 2) * (size_t)hs + (size_t)ox,
                 NULL, NULL
             };
             int lines[4] = { hs, hs, 0, 0 };
-            enum AVPixelFormat avfmt = fmt == MPP_FMT_YUV420SP ? AV_PIX_FMT_NV12 : AV_PIX_FMT_NV21;
+            enum AVPixelFormat avfmt = fmt == MPP_FMT_YUV420SP
+                ? AV_PIX_FMT_NV12 : AV_PIX_FMT_NV21;
             store_yuv_frame(d, src, lines, avfmt, w, h);
+            ++produced;
+            if (d->backend != ORBITA_H264_BACKEND_ROCKCHIP_MPP) {
+                d->backend = ORBITA_H264_BACKEND_ROCKCHIP_MPP;
+            }
+            if (d->frames_decoded == 1) {
+                fprintf(stderr, "[ORBITA-ARKOS][MPP] primeiro frame H.264 real recebido do hardware (%dx%d, stride %dx%d)\n",
+                        w, h, hs, vs);
+            }
         } else {
-            record_decode_error(d);
+            fprintf(stderr, "[ORBITA-ARKOS][MPP] frame inválido/formato não suportado fmt=%d %dx%d stride=%dx%d size=%zu\n",
+                    (int)fmt, w, h, hs, vs, buffer_size);
+            (void)mpp_buffer_sync_ro_end(buffer);
+            mpp_frame_deinit(&frame);
+            return -1;
         }
+
+        (void)mpp_buffer_sync_ro_end(buffer);
         mpp_frame_deinit(&frame);
     }
+    return produced;
 }
 
 static int decode_mpp(orbita_h264_decoder_t *d, const uint8_t *data, size_t size) {
+    MppPacket source = NULL;
     MppPacket packet = NULL;
-    if (mpp_packet_init(&packet, (void *)data, size) != MPP_OK) return -1;
-    mpp_packet_set_pos(packet, (void *)data);
+    if (mpp_packet_init(&source, (void *)data, size) != MPP_OK) return -1;
+    MPP_RET copy_result = mpp_packet_copy_init(&packet, source);
+    mpp_packet_deinit(&source);
+    if (copy_result != MPP_OK) return -1;
+    mpp_packet_set_pos(packet, mpp_packet_get_data(packet));
     mpp_packet_set_length(packet, size);
 
     MPP_RET ret = MPP_NOK;
     for (int attempt = 0; attempt < 8; ++attempt) {
         ret = d->mpp_api->decode_put_packet(d->mpp_ctx, packet);
         if (ret == MPP_OK) break;
-        mpp_drain(d);
+        if (ret != MPP_ERR_BUFFER_FULL && ret != MPP_ERR_TIMEOUT) break;
+        int drained = mpp_drain(d);
+        if (drained < 0) break;
         struct timespec pause = {0, 1000000L};
         nanosleep(&pause, NULL);
     }
     mpp_packet_deinit(&packet);
     if (ret != MPP_OK) return -1;
-    mpp_drain(d);
-    return 0;
+    return mpp_drain(d);
 }
-#endif
+
 
 static int init_ffmpeg_context(orbita_h264_decoder_t *d) {
     const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_H264);
@@ -296,10 +439,17 @@ static void *decoder_worker(void *arg) {
                 mpp_destroy(d->mpp_ctx);
                 d->mpp_ctx = NULL;
                 d->mpp_api = NULL;
-                if (open_mpp(d) != 0) {
-                    d->backend = ORBITA_H264_BACKEND_FFMPEG;
-                    fprintf(stderr, "[ORBITA-ARKOS][video] MPP session reset failed; keeping FFmpeg fallback\\n");
-                }
+            }
+            if (d->mpp_group) {
+                mpp_buffer_group_put(d->mpp_group);
+                d->mpp_group = NULL;
+            }
+            d->mpp_active = 0;
+            d->mpp_consecutive_errors = 0;
+            d->mpp_no_output_access_units = 0;
+            if (open_mpp(d) != 0) {
+                d->backend = ORBITA_H264_BACKEND_FFMPEG;
+                fprintf(stderr, "[ORBITA-ARKOS][video] reset MPP falhou; mantendo fallback FFmpeg\\n");
             }
 #endif
             d->yuv_width = d->yuv_height = 0;
@@ -335,21 +485,37 @@ static void *decoder_worker(void *arg) {
 
         int ret = -1;
 #ifdef ORBITA_HAVE_MPP
-        if (d->backend == ORBITA_H264_BACKEND_ROCKCHIP_MPP) {
-            ret = decode_mpp(d, item.data, item.size);
-            if (ret != 0) {
-                /* If the kernel driver is missing/incompatible, switch once to
-                   software only when the fallback context was prepared. */
-                pthread_mutex_lock(&d->lock);
+        if (d->mpp_active) {
+            int mpp_result = decode_mpp(d, item.data, item.size);
+            int switch_to_software = 0;
+            pthread_mutex_lock(&d->lock);
+            if (mpp_result < 0) {
                 d->decode_errors++;
+                d->mpp_consecutive_errors++;
+            } else {
+                d->mpp_consecutive_errors = 0;
+                if (mpp_result > 0) d->mpp_no_output_access_units = 0;
+                else d->mpp_no_output_access_units++;
+            }
+            if (d->mpp_consecutive_errors >= 5 ||
+                d->mpp_no_output_access_units >= 45) {
+                d->mpp_active = 0;
+                d->backend = ORBITA_H264_BACKEND_FFMPEG;
                 d->need_keyframe = 1;
-                int can_fallback = d->avctx != NULL;
-                if (can_fallback) d->backend = ORBITA_H264_BACKEND_FFMPEG;
-                pthread_mutex_unlock(&d->lock);
-                if (can_fallback) {
-                    fprintf(stderr, "[ORBITA-ARKOS][video] MPP failed; switching to FFmpeg fallback\\n");
-                    ret = decode_ffmpeg(d, item.data, item.size);
-                }
+                switch_to_software = d->avctx != NULL;
+                fprintf(stderr,
+                    "[ORBITA-ARKOS][MPP] hardware sem saída estável (%u erros, %u AUs sem frame); fallback FFmpeg%s\n",
+                    d->mpp_consecutive_errors, d->mpp_no_output_access_units,
+                    switch_to_software ? " preparado" : " indisponível");
+            }
+            pthread_mutex_unlock(&d->lock);
+
+            if (switch_to_software) {
+                /* Start software recovery only at a complete IDR access unit. */
+                ret = item.idr ? decode_ffmpeg(d, item.data, item.size) : -1;
+            } else {
+                /* A single MPP miss is counted but does not abandon hardware. */
+                ret = mpp_result < 0 ? 0 : 0;
             }
         } else
 #endif
@@ -391,6 +557,7 @@ orbita_h264_decoder_t *orbita_h264_open(int preferred_width, int preferred_heigh
     } else if (open_ffmpeg(d) != 0) {
 #ifdef ORBITA_HAVE_MPP
         if (d->mpp_ctx) { mpp_destroy(d->mpp_ctx); }
+        if (d->mpp_group) { mpp_buffer_group_put(d->mpp_group); }
 #endif
         pthread_cond_destroy(&d->ready);
         pthread_mutex_destroy(&d->lock);
@@ -524,6 +691,9 @@ void orbita_h264_close(orbita_h264_decoder_t *d) {
 #ifdef ORBITA_HAVE_MPP
     if (d->mpp_ctx) {
         mpp_destroy(d->mpp_ctx);
+    }
+    if (d->mpp_group) {
+        mpp_buffer_group_put(d->mpp_group);
     }
 #endif
     free(d->yuv);
