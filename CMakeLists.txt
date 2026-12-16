@@ -100,6 +100,7 @@ add_library(orbita-upstream-catalog STATIC
   ${ORBITA_UPSTREAM}/app/h264play/source/catalog/xcc_image.c
   ${ORBITA_UPSTREAM}/app/h264play/source/catalog/xcc_net.c
   ${ORBITA_UPSTREAM}/app/h264play/source/xc_wdog.c
+  src/platform/arkos/xwd_port_posix.c
   src/platform/arkos/login_task_posix.c
   src/platform/arkos/xcc_port_posix.c)
 target_include_directories(orbita-upstream-catalog PUBLIC
@@ -113,6 +114,7 @@ target_include_directories(orbita-upstream-catalog PUBLIC
   ${ORBITA_UPSTREAM}/deps/webrtc-xenon/port
   ${ORBITA_WEBRTC_PREFIX}/include)
 target_compile_definitions(orbita-upstream-catalog PRIVATE
+  XWD_HOSTTEST=1
   MBEDTLS_CONFIG_FILE="xc360_mbedtls_webrtc_config.h")
 target_link_libraries(orbita-upstream-catalog PUBLIC
   orbita-upstream-session
