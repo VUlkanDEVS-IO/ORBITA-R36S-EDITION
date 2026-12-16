@@ -1,0 +1,93 @@
+diff --git a/src/dtls_srtp.h b/src/dtls_srtp.h
+index 0000000..0000000 100644
+--- a/src/dtls_srtp.h
++++ b/src/dtls_srtp.h
+@@ -4,6 +4,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <stdint.h>
+ 
+ #include <mbedtls/ctr_drbg.h>
+ #include <mbedtls/entropy.h>
+@@ -52,6 +53,9 @@ typedef struct DtlsSrtp {
+   srtp_t srtp_in;
+   srtp_t srtp_out;
++  /* Real inbound SRTP/SRTCP authentication, replay and format failures. */
++  uint32_t srtp_errors;
++
+   unsigned char remote_policy_key[SRTP_MASTER_KEY_LENGTH + SRTP_MASTER_SALT_LENGTH];
+   unsigned char local_policy_key[SRTP_MASTER_KEY_LENGTH + SRTP_MASTER_SALT_LENGTH];
+ 
+diff --git a/src/dtls_srtp.c b/src/dtls_srtp.c
+index 0000000..0000000 100644
+--- a/src/dtls_srtp.c
++++ b/src/dtls_srtp.c
+@@ -560,12 +560,26 @@ int dtls_srtp_probe(uint8_t* buf) {
+ }
+ 
+ void dtls_srtp_decrypt_rtp_packet(DtlsSrtp* dtls_srtp, uint8_t* packet, int* bytes) {
+-  srtp_unprotect(dtls_srtp->srtp_in, packet, bytes);
++  srtp_err_status_t status = srtp_unprotect(dtls_srtp->srtp_in, packet, bytes);
++  if (status != srtp_err_status_ok) {
++    __atomic_fetch_add(&dtls_srtp->srtp_errors, 1u, __ATOMIC_RELAXED);
++    if (bytes != NULL) *bytes = 0;
++  }
+ }
+ 
+ void dtls_srtp_decrypt_rtcp_packet(DtlsSrtp* dtls_srtp, uint8_t* packet, int* bytes) {
+-  srtp_unprotect_rtcp(dtls_srtp->srtp_in, packet, bytes);
++  srtp_err_status_t status = srtp_unprotect_rtcp(dtls_srtp->srtp_in, packet, bytes);
++  if (status != srtp_err_status_ok) {
++    __atomic_fetch_add(&dtls_srtp->srtp_errors, 1u, __ATOMIC_RELAXED);
++    if (bytes != NULL) *bytes = 0;
++  }
+ }
+ 
+ void dtls_srtp_encrypt_rtp_packet(DtlsSrtp* dtls_srtp, uint8_t* packet, int* bytes) {
+diff --git a/src/peer_connection.h b/src/peer_connection.h
+index 0000000..0000000 100644
+--- a/src/peer_connection.h
++++ b/src/peer_connection.h
+@@ -93,6 +93,9 @@ const char* peer_connection_state_to_string(PeerConnectionState state);
+ 
+ PeerConnectionState peer_connection_get_state(PeerConnection* pc);
+ 
++/* Number of failed inbound SRTP/SRTCP authentication/replay checks. */
++uint32_t peer_connection_get_srtp_errors(PeerConnection* pc);
++
+ void* peer_connection_get_sctp(PeerConnection* pc);
+ 
+ PeerConnection* peer_connection_create(PeerConfiguration* config);
+diff --git a/src/peer_connection.c b/src/peer_connection.c
+index 0000000..0000000 100644
+--- a/src/peer_connection.c
++++ b/src/peer_connection.c
+@@ -153,6 +153,11 @@ PeerConnectionState peer_connection_get_state(PeerConnection* pc) {
+   return pc->state;
+ }
+ 
++uint32_t peer_connection_get_srtp_errors(PeerConnection* pc) {
++  if (pc == NULL) return 0;
++  return __atomic_load_n(&pc->dtls_srtp.srtp_errors, __ATOMIC_RELAXED);
++}
++
+ void* peer_connection_get_sctp(PeerConnection* pc) {
+   return &pc->sctp;
+ }
+@@ -540,6 +545,7 @@ int peer_connection_loop(PeerConnection* pc) {
+         if (rtcp_probe(pc->agent_buf, pc->agent_ret)) {
+           LOGD("Got RTCP packet");
+           dtls_srtp_decrypt_rtcp_packet(&pc->dtls_srtp, pc->agent_buf, &pc->agent_ret);
+-          peer_connection_incoming_rtcp(pc, pc->agent_buf, pc->agent_ret);
++          if (pc->agent_ret > 0)
++            peer_connection_incoming_rtcp(pc, pc->agent_buf, pc->agent_ret);
+ 
+         } else if (dtls_srtp_probe(pc->agent_buf)) {
+@@ -561,6 +567,7 @@ int peer_connection_loop(PeerConnection* pc) {
+           LOGD("Got RTP packet");
+ 
+           dtls_srtp_decrypt_rtp_packet(&pc->dtls_srtp, pc->agent_buf, &pc->agent_ret);
++          if (pc->agent_ret <= 0) break;
+ 
+           ssrc = rtp_get_ssrc(pc->agent_buf);
+           if (ssrc == pc->remote_assrc) {
