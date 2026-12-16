@@ -126,6 +126,10 @@ target_include_directories(orbita-upstream-webrtc-platform PUBLIC
   ${ORBITA_UPSTREAM}/deps/webrtc-xenon/port
   ${ORBITA_WEBRTC_PREFIX}/include)
 target_link_libraries(orbita-upstream-webrtc-platform PUBLIC Threads::Threads)
+target_compile_definitions(orbita-upstream-webrtc-platform PRIVATE
+  MBEDTLS_CONFIG_FILE="xc360_mbedtls_webrtc_config.h")
+target_include_directories(orbita-upstream-webrtc-platform PRIVATE
+  ${ORBITA_UPSTREAM}/deps/webrtc-xenon/mbedtls)
 target_compile_options(orbita-upstream-webrtc-platform PRIVATE -Wall -Wextra -Wpedantic -O2)
 
 # Original ORBITA XUI is a pure-RAM canvas renderer; only its Xenon framebuffer
