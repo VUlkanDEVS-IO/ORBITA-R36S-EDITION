@@ -2,7 +2,7 @@ name: ORBITA-ARKOS GPL port
 
 on:
   push:
-    branches: [build/r36s-installable-zip]
+    branches: [build/r36s-installable-zip, release/orbita-3.0-r36s-hardware-video]
   workflow_dispatch:
 
 permissions:
