@@ -20,6 +20,10 @@ typedef struct {
     uint64_t packets_dropped;
     uint64_t frames_decoded;
     uint64_t decode_errors;
+    uint64_t decode_time_us_avg, decode_time_us_max;
+    uint64_t queue_wait_us_avg, queue_wait_us_max;
+    uint64_t publish_time_us_avg, publish_time_us_max;
+    uint32_t queue_depth;
     uint32_t fps_window;
     uint32_t width;
     uint32_t height;
@@ -37,6 +41,15 @@ int orbita_h264_submit_annexb(orbita_h264_decoder_t *decoder,
 /* Copies packed NV12: Y followed by interleaved UV. Required bytes are
    y_stride*height + uv_stride*(height/2). Returns 1 new frame, 0 no new frame,
    -1 when the destination is too small. */
+/* Acquire pins the latest NV12 buffer and holds the decoder mutex until release.
+   Returns 1 for a new frame, 0 when unchanged, or -1 on invalid arguments. */
+int orbita_h264_acquire_latest_nv12(orbita_h264_decoder_t *decoder,
+                                    const uint8_t **frame_data,
+                                    int *width, int *height,
+                                    int *y_stride, int *uv_stride,
+                                    uint64_t *last_serial);
+void orbita_h264_release_latest_nv12(orbita_h264_decoder_t *decoder);
+
 int orbita_h264_copy_latest_nv12(orbita_h264_decoder_t *decoder,
                                  uint8_t *dst, size_t capacity,
                                  int *width, int *height,
