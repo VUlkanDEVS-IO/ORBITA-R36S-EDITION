@@ -58,9 +58,10 @@ int orbita_runtime_init(int video_kbps) {
     if (g_native_ready) return 0;
     g_video_kbps = video_kbps >= 500 ? video_kbps : 2500;
 
-    /* Decode up to 720p. The GPU/SDL renderer scales to the 640x480 panel,
-       avoiding a per-frame RGB conversion and CPU downscale. */
-    g_video = orbita_h264_open(1280, 720);
+    /* The R36S panel is 640x480. Keep the 16:9 stream at 640x360 so the
+       decoder output and SDL upload do not move 4x more pixels than the panel
+       can display. Rockchip MPP remains the preferred H.264 decode backend. */
+    g_video = orbita_h264_open(640, 360);
     if (!g_video) {
         fprintf(stderr, "[ORBITA-ARKOS] H.264 decoder initialization failed\n");
         return -1;
