@@ -62,6 +62,7 @@ struct orbita_h264_decoder {
     MppApi *mpp_api;
     MppBufferGroup mpp_group;
     int mpp_active;
+    int mpp_frame_verified;
     unsigned mpp_consecutive_errors;
     unsigned mpp_no_output_access_units;
 #endif
@@ -259,10 +260,11 @@ static int open_mpp(orbita_h264_decoder_t *d) {
                 format_result);
     }
     d->mpp_active = 1;
+    d->mpp_frame_verified = 0;
     d->mpp_consecutive_errors = 0;
     d->mpp_no_output_access_units = 0;
-    d->backend = ORBITA_H264_BACKEND_ROCKCHIP_MPP;
-    fprintf(stderr, "[ORBITA-ARKOS][MPP] contexto H.264 aberto; aguardando primeiro frame válido\n");
+    d->backend = ORBITA_H264_BACKEND_NONE;
+    fprintf(stderr, "[ORBITA-ARKOS][MPP] contexto H.264 aberto; hardware ainda não validado\n");
     return 0;
 }
 
@@ -329,11 +331,26 @@ static int mpp_drain(orbita_h264_decoder_t *d) {
                 ? AV_PIX_FMT_NV12 : AV_PIX_FMT_NV21;
             store_yuv_frame(d, src, lines, avfmt, w, h);
             ++produced;
-            if (d->backend != ORBITA_H264_BACKEND_ROCKCHIP_MPP) {
+            pthread_mutex_lock(&d->lock);
+            uint64_t prior_serial = d->frame_serial;
+            pthread_mutex_unlock(&d->lock);
+            store_yuv_frame(d, src, lines, avfmt, w, h);
+            pthread_mutex_lock(&d->lock);
+            int published = d->frame_serial != prior_serial;
+            int first_hardware_frame = published && !d->mpp_frame_verified;
+            if (published) {
+                d->mpp_frame_verified = 1;
                 d->backend = ORBITA_H264_BACKEND_ROCKCHIP_MPP;
             }
-            if (d->frames_decoded == 1) {
-                fprintf(stderr, "[ORBITA-ARKOS][MPP] primeiro frame H.264 real recebido do hardware (%dx%d, stride %dx%d)\n",
+            pthread_mutex_unlock(&d->lock);
+            if (!published) {
+                (void)mpp_buffer_sync_ro_end(buffer);
+                mpp_frame_deinit(&frame);
+                return -1;
+            }
+            ++produced;
+            if (first_hardware_frame) {
+                fprintf(stderr, "[ORBITA-ARKOS][MPP] HARDWARE VALIDADO: primeiro frame H.264 real (%dx%d, stride %dx%d)\n",
                         w, h, hs, vs);
             }
         } else {
@@ -445,6 +462,7 @@ static void *decoder_worker(void *arg) {
                 d->mpp_group = NULL;
             }
             d->mpp_active = 0;
+            d->mpp_frame_verified = 0;
             d->mpp_consecutive_errors = 0;
             d->mpp_no_output_access_units = 0;
             if (open_mpp(d) != 0) {
@@ -500,6 +518,7 @@ static void *decoder_worker(void *arg) {
             if (d->mpp_consecutive_errors >= 5 ||
                 d->mpp_no_output_access_units >= 45) {
                 d->mpp_active = 0;
+                d->mpp_frame_verified = 0;
                 d->backend = ORBITA_H264_BACKEND_FFMPEG;
                 d->need_keyframe = 1;
                 switch_to_software = d->avctx != NULL;
@@ -671,6 +690,7 @@ void orbita_h264_get_stats(orbita_h264_decoder_t *d, orbita_h264_stats_t *out) {
     out->width = (uint32_t)d->yuv_width;
     out->height = (uint32_t)d->yuv_height;
     out->backend = d->backend;
+    out->hardware_verified = d->mpp_frame_verified;
     out->need_keyframe = d->need_keyframe;
     pthread_mutex_unlock(&d->lock);
 }
