@@ -48,6 +48,7 @@ struct orbita_h264_decoder {
     size_t scratch_capacity;
     int yuv_width, yuv_height, y_stride, c_stride;
     uint64_t frame_serial;
+    uint64_t yuv_published_us;
     uint64_t packets_submitted, packets_dropped, frames_decoded, decode_errors;
     uint64_t decode_time_us_total, decode_time_us_max, decode_samples;
     uint64_t queue_wait_us_total, queue_wait_us_max, queue_samples;
@@ -242,6 +243,7 @@ static void store_yuv_frame(orbita_h264_decoder_t *d,
     d->y_stride = y_stride;
     d->c_stride = uv_stride;
     d->frame_serial++;
+    d->yuv_published_us = monotonic_us();
     pthread_mutex_unlock(&d->frame_lock);
 
     pthread_mutex_lock(&d->lock);
@@ -765,7 +767,8 @@ int orbita_h264_acquire_latest_nv12(orbita_h264_decoder_t *d,
                                      const uint8_t **frame_data,
                                      int *width, int *height,
                                      int *y_stride, int *uv_stride,
-                                     uint64_t *last_serial) {
+                                     uint64_t *last_serial,
+                                     uint64_t *published_at_us) {
     if (!d || !frame_data || !last_serial) return -1;
     *frame_data = NULL;
     pthread_mutex_lock(&d->frame_lock);
@@ -782,6 +785,7 @@ int orbita_h264_acquire_latest_nv12(orbita_h264_decoder_t *d,
     if (y_stride) *y_stride = ys;
     if (uv_stride) *uv_stride = uvs;
     *last_serial = d->frame_serial;
+    if (published_at_us) *published_at_us = d->yuv_published_us;
     /* Keep the frame lock until release so the producer cannot recycle
        this buffer while SDL synchronously uploads the two NV12 planes. */
     return 1;
