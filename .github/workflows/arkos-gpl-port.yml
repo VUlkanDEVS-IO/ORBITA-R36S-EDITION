@@ -50,6 +50,9 @@ jobs:
       - name: Build Rockchip MPP
         run: scripts/build_rockchip_mpp.sh
 
+      - name: Apply portable Linux source adaptations
+        run: python3 scripts/patch_arkos_arm64.py
+
       - name: Configure full ORBITA multimedia stack
         run: |
           cmake -S . -B build \
