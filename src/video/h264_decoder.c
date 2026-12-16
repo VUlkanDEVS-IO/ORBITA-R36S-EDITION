@@ -250,7 +250,21 @@ static void store_yuv_frame(orbita_h264_decoder_t *d,
         d->yuv = replacement;
         d->yuv_capacity = need;
     }
-    memcpy(d->yuv, d->scratch_yuv, need);
+
+    /*
+     * Publish by swapping the producer and consumer buffers instead of
+     * memcpy'ing the complete Y|U|V image while holding the decoder mutex.
+     * The render thread copies from d->yuv under this same mutex; after the
+     * swap, the decoder owns the former published buffer as scratch storage.
+     * Both allocations are already large enough for 'need'.
+     */
+    uint8_t *published = d->yuv;
+    d->yuv = d->scratch_yuv;
+    d->scratch_yuv = published;
+    size_t published_capacity = d->yuv_capacity;
+    d->yuv_capacity = d->scratch_capacity;
+    d->scratch_capacity = published_capacity;
+
     d->yuv_width = out_w;
     d->yuv_height = out_h;
     d->y_stride = y_stride;
