@@ -532,7 +532,7 @@ static void *decoder_worker(void *arg) {
                 ret = item.idr ? decode_ffmpeg(d, item.data, item.size) : -1;
             } else {
                 /* A single MPP miss is counted but does not abandon hardware. */
-                ret = mpp_result < 0 ? 0 : 0;
+                ret = 0;
             }
         } else
 #endif
@@ -567,7 +567,7 @@ orbita_h264_decoder_t *orbita_h264_open(int preferred_width, int preferred_heigh
     if (open_mpp(d) != 0)
         fprintf(stderr, "[ORBITA-ARKOS][video] Rockchip MPP not ready; probing FFmpeg\\n");
 #endif
-    if (d->backend == ORBITA_H264_BACKEND_ROCKCHIP_MPP) {
+    if (d->mpp_active) {
         /* Prepare the software fallback in advance. */
         if (init_ffmpeg_context(d) != 0)
             fprintf(stderr, "[ORBITA-ARKOS][video] FFmpeg fallback unavailable; staying on MPP\\n");
