@@ -185,7 +185,9 @@ if(ORBITA_BUILD_STREAM_STACK)
   add_library(orbita-upstream-webrtc STATIC
     ${ORBITA_UPSTREAM}/app/h264play/source/webrtc/xc_webrtc.c
     ${ORBITA_UPSTREAM}/app/h264play/source/webrtc/xc_webrtc_mt.c
-    ${ORBITA_UPSTREAM}/app/h264play/source/webrtc/xc_webrtc_xsm.c)
+    ${ORBITA_UPSTREAM}/app/h264play/source/webrtc/xc_webrtc_xsm.c
+    ${ORBITA_UPSTREAM}/app/h264play/source/webrtc/xc_proto.c
+    ${ORBITA_UPSTREAM}/app/h264play/source/login/cjson/cJSON.c)
   target_include_directories(orbita-upstream-webrtc PUBLIC
     ${ORBITA_UPSTREAM}/app/h264play/source
     ${ORBITA_UPSTREAM}/app/h264play/source/webrtc
