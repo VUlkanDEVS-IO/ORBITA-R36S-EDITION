@@ -3,15 +3,13 @@ name: ORBITA-ARKOS GPL port
 on:
   push:
     branches: [build/r36s-installable-zip]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: orbita-arkos-${{ github.event.pull_request.number || github.ref }}
+  group: orbita-arkos-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
