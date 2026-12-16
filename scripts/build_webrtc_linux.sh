@@ -36,7 +36,7 @@ apply_patch_once() {
 
 mkdir -p "$BUILD" "$PREFIX"
 apply_patch_once "$LIBPEER" "$PATCHES/libpeer-switch.patch"
-apply_patch_once "$LIBPEER" "$ROOT/scripts/patches/libpeer-srtp-errors.patch"
+python3 "$ROOT/scripts/patch_libpeer_srtp_errors.py" "$LIBPEER"
 apply_patch_once "$LIBPEER/third_party/mbedtls" "$PATCHES/mbedtls-switch.patch"
 apply_patch_once "$LIBPEER/third_party/usrsctp" "$PATCHES/usrsctp-switch.patch"
 
