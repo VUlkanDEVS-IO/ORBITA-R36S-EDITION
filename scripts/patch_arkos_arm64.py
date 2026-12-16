@@ -41,7 +41,7 @@ if '#include <usrsctp.h>' not in ws:
     anchor = '#include "peer_connection.h"'
     if anchor not in ws:
         raise SystemExit("Could not find peer_connection.h include for usrsctp declaration.")
-    ws = ws.replace(anchor, anchor + '\\n#include <usrsctp.h>', 1)
+    ws = ws.replace(anchor, anchor + chr(10) + '#include <usrsctp.h>', 1)
 
 webrtc.write_text(ws)
 print("WebRTC: using usrsctp_handle_timers(elapsed_ms) from the pinned public API.")
