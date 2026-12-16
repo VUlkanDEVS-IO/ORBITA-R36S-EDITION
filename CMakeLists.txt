@@ -199,6 +199,7 @@ if(ORBITA_BUILD_STREAM_STACK)
     ${ORBITA_WEBRTC_PREFIX}/include/srtp2)
   target_link_libraries(orbita-upstream-webrtc PUBLIC
     orbita-upstream-session
+    orbita-upstream-core
     orbita-upstream-webrtc-platform
     ${ORBITA_PEER_LIBRARY}
     ${ORBITA_SRTP_LIBRARY}
