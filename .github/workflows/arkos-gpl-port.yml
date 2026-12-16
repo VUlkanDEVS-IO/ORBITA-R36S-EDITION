@@ -1,0 +1,110 @@
+name: ORBITA-ARKOS GPL port
+
+on:
+  push:
+    branches: [build/r36s-installable-zip]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: orbita-arkos-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-host-portability:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout pinned upstream sources
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Install host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config git python3 patchelf \
+            libsdl2-dev libcurl4-openssl-dev libopus-dev libavcodec-dev libavutil-dev \
+            libswscale-dev libasound2-dev libdrm-dev
+
+      - name: Verify pinned revisions and licenses
+        run: |
+          test "$(git -C vendor/orbita-upstream rev-parse HEAD)" = "8300c3728c58c8fb7a6b648824006dcb78b08891"
+          test "$(git -C vendor/green-nx rev-parse HEAD)" = "3741335d5e46d3cd034f4e18a7c2f243f95c1387"
+          test "$(git -C vendor/libpeer rev-parse HEAD)" = "9319aa434cb9e893faed0293ba9d2a21eca59c8b"
+          test "$(git -C vendor/rockchip-mpp rev-parse HEAD)" = "9b56348cc61393c84662e6d6dd78feae67773a36"
+          grep -q "GNU GENERAL PUBLIC LICENSE" vendor/orbita-upstream/LICENSE
+          grep -q "GNU GENERAL PUBLIC LICENSE" vendor/green-nx/LICENSE
+
+      - name: Build pinned WebRTC dependencies
+        run: bash scripts/build_webrtc_linux.sh
+
+      - name: Build Rockchip MPP
+        run: bash scripts/build_rockchip_mpp.sh
+
+      - name: Apply ARM64/Linux source adaptations
+        run: python3 scripts/patch_arkos_arm64.py
+
+      - name: Configure host portability build
+        run: |
+          cmake -S . -B build-host -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+            -DORBITA_BUILD_STREAM_STACK=ON \
+            -DORBITA_WEBRTC_PREFIX="$PWD/build/deps/webrtc" \
+            -DORBITA_MPP_PREFIX="$PWD/build/deps/mpp"
+
+      - name: Compile original UI, WebRTC, audio and video stack
+        run: cmake --build build-host --parallel 2
+
+      - name: Run host tests
+        env:
+          SDL_AUDIODRIVER: dummy
+          SDL_VIDEODRIVER: dummy
+        run: ctest --test-dir build-host --output-on-failure
+
+  arm64-arkos-abi:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - name: Checkout pinned upstream sources
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Build and package native AArch64 against ArkOS-compatible ABI
+        shell: bash
+        run: |
+          docker run --rm --platform linux/arm64 \
+            -v "$PWD:/work" -w /work debian:buster bash -lc '
+              set -euo pipefail
+              sed -i "s|deb.debian.org/debian|archive.debian.org/debian|g; s|security.debian.org/debian-security|archive.debian.org/debian-security|g" /etc/apt/sources.list
+              apt-get -o Acquire::Check-Valid-Until=false update
+              apt-get install -y --no-install-recommends \
+                build-essential git ca-certificates curl pkg-config python3 patchelf zip file \
+                libsdl2-dev libcurl4-openssl-dev libopus-dev libavcodec-dev libavutil-dev \
+                libswscale-dev libasound2-dev libdrm-dev
+              git config --global --add safe.directory "*"
+              curl -fsSL https://github.com/Kitware/CMake/releases/download/v3.28.4/cmake-3.28.4-linux-aarch64.tar.gz -o /tmp/cmake-aarch64.tar.gz
+              echo "74edb3d6f7d179dc5021bd9f3c4ac59c72bb2c4e6bea9abd8297d8ce0a385228  /tmp/cmake-aarch64.tar.gz" | sha256sum -c -
+              mkdir -p /opt/cmake
+              tar -xzf /tmp/cmake-aarch64.tar.gz -C /opt/cmake --strip-components=1
+              export PATH="/opt/cmake/bin:$PATH"
+              export BUILD_JOBS=2
+              bash scripts/build_webrtc_linux.sh
+              bash scripts/build_rockchip_mpp.sh
+              python3 scripts/patch_arkos_arm64.py
+              bash scripts/package_r36s_arm64.sh
+            '
+
+      - name: Upload ready-to-extract ArkOS ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: ORBITA-R36S-ARKOS-ARM64
+          path: dist/ORBITA-R36S-ARKOS-ARM64.zip*
+          if-no-files-found: error
+          retention-days: 30

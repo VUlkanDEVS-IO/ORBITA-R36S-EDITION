@@ -175,6 +175,11 @@ static int mkdir_tree(const char *path) {
     return mkdir(tmp, 0700) && errno != EEXIST ? -1 : 0;
 }
 static int make_path(char *out, size_t cap, const char *name, int parent) {
+    /* Keep the existing ORBITA refresh token as the single source of truth.
+       The original Xbox login API calls it TOKEN.TXT; ArkOS stores the same
+       token at ~/.config/orbita/auth/refresh-token.dat. */
+    if (name && strcmp(name, "TOKEN.TXT") == 0)
+        name = "auth/refresh-token.dat";
     if (!name || !*name || name[0] == '/' || strstr(name, "..")) return -1;
     const char *root = data_root();
     char fallback[512];
