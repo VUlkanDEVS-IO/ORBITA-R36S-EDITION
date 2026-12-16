@@ -11,7 +11,7 @@
  * close/open against accidental cross-thread descriptor reuse.
  */
 #define _GNU_SOURCE
-#include "xcw_port.h"
+#include "xcw_port.h"\n#include "mbedtls/entropy_poll.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -276,4 +276,14 @@ void xcw_random(void *buf, size_t n) {
 
 void xcw_log(const char *line) {
     fprintf(stderr, "[ORBITA-ARKOS][webrtc] %s\n", line ? line : "");
+}
+
+
+/* mbedTLS hardware entropy hook: use the kernel CSPRNG, never a PRNG fallback. */
+int mbedtls_hardware_poll(void *data, unsigned char *output, size_t len, size_t *olen) {
+    (void)data;
+    if (!output || !olen) return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
+    xcw_random(output, len);
+    *olen = len;
+    return 0;
 }
