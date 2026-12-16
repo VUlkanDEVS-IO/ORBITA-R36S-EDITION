@@ -286,8 +286,21 @@ static int mpp_prepare_info_change(orbita_h264_decoder_t *d, MppFrame frame) {
     }
 
     if (!d->mpp_group) {
-        if (mpp_buffer_group_get_internal(&d->mpp_group, MPP_BUFFER_TYPE_ION) != MPP_OK) {
-            fprintf(stderr, "[ORBITA-ARKOS][MPP] falha ao criar buffer group ION\n");
+        MPP_RET group_ret = MPP_NOK;
+        if (access("/dev/dri/renderD128", R_OK | W_OK) == 0 ||
+            access("/dev/dri/card0", R_OK | W_OK) == 0) {
+            fprintf(stderr, "[ORBITA-ARKOS][MPP] usando alocador DRM (IOMMU/render node)\n");
+            group_ret = mpp_buffer_group_get_internal(&d->mpp_group, MPP_BUFFER_TYPE_DRM);
+        } else if (access("/dev/ion", R_OK | W_OK) == 0) {
+            fprintf(stderr, "[ORBITA-ARKOS][MPP] usando alocador ION\n");
+            group_ret = mpp_buffer_group_get_internal(&d->mpp_group, MPP_BUFFER_TYPE_ION);
+        } else {
+            fprintf(stderr, "[ORBITA-ARKOS][MPP] sem acesso a /dev/dri/renderD128, /dev/dri/card0 ou /dev/ion\n");
+            return -1;
+        }
+        if (group_ret != MPP_OK) {
+            fprintf(stderr, "[ORBITA-ARKOS][MPP] falha ao criar buffer group (allocator ret=%d)\n",
+                    group_ret);
             return -1;
         }
     } else {
