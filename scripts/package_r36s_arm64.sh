@@ -38,7 +38,7 @@ cp "$ROOT/LICENSE" "$ROOT/THIRD_PARTY.md" "$STAGE/"
 cp "$ROOT/vendor/orbita-upstream/LICENSE" "$STAGE/ORBITA-UPSTREAM-LICENSE"
 cp "$ROOT/vendor/green-nx/LICENSE" "$STAGE/GREEN-NX-LICENSE"
 cp "$ROOT/src/catalog/stb_image.h" "$STAGE/STB-IMAGE-NOTICE.h"
-install -m 755 "$STAGE/orbita.sh" "$STAGE/orbita.sh"
+chmod 755 "$STAGE/orbita.sh"
 find "$STAGE/orbita/bin" -type f -exec chmod 755 {} +
 # Runtime loader finds bundled dependencies beside the executable's ../lib.
 patchelf --set-rpath '$ORIGIN/../lib' "$STAGE/orbita/bin/orbita-r36s"
