@@ -44,6 +44,10 @@ static uint64_t g_upload_time_sum_us, g_upload_time_max_us;
 static uint32_t g_upload_time_samples;
 static uint64_t g_present_time_sum_us, g_present_time_max_us;
 static uint32_t g_present_time_samples;
+static uint64_t g_frames_uploaded_window, g_frames_uploaded_total;
+static uint64_t g_frames_skipped_window, g_frames_skipped_total;
+static uint64_t g_frame_age_sum_us, g_frame_age_max_us;
+static uint32_t g_frame_age_samples;
 static int g_runtime_ready;
 static int g_streaming;
 static int g_catalog_worker_started;
@@ -154,8 +158,9 @@ static void draw_video(void) {
     const uint8_t *frame = NULL;
     int width = 0, height = 0, y_stride = 0, uv_stride = 0;
     uint64_t frame_serial = g_video_serial;
+    uint64_t published_at_us = 0;
     int result = orbita_runtime_acquire_video_nv12(&frame, &width, &height,
-        &y_stride, &uv_stride, &frame_serial);
+        &y_stride, &uv_stride, &frame_serial, &published_at_us);
     if (result < 0) {
         log_line("falha ao adquirir frame NV12 do decoder");
     } else if (result == 1 && frame && width > 0 && height > 0) {
@@ -178,6 +183,8 @@ static void draw_video(void) {
         }
 
         uint64_t upload_started_us = video_monotonic_us();
+        uint64_t frame_age_us = upload_started_us >= published_at_us
+            ? upload_started_us - published_at_us : 0;
         int upload_ok = 0;
         if (g_video_texture && g_video_texture_format == SDL_PIXELFORMAT_NV12) {
 #if SDL_VERSION_ATLEAST(2, 0, 16)
@@ -223,6 +230,16 @@ static void draw_video(void) {
         if (upload_elapsed_us > g_upload_time_max_us) g_upload_time_max_us = upload_elapsed_us;
         g_upload_time_samples++;
         if (upload_ok) {
+            if (frame_serial > g_video_serial + 1u) {
+                uint64_t skipped = frame_serial - g_video_serial - 1u;
+                g_frames_skipped_window += skipped;
+                g_frames_skipped_total += skipped;
+            }
+            g_frames_uploaded_window++;
+            g_frames_uploaded_total++;
+            g_frame_age_sum_us += frame_age_us;
+            if (frame_age_us > g_frame_age_max_us) g_frame_age_max_us = frame_age_us;
+            g_frame_age_samples++;
             g_video_serial = frame_serial;
         } else {
             const char *sdl_error = SDL_GetError();
@@ -625,11 +642,19 @@ int main(int argc, char **argv) {
                         ? g_upload_time_sum_us / g_upload_time_samples : 0;
                     uint64_t present_avg = g_present_time_samples
                         ? g_present_time_sum_us / g_present_time_samples : 0;
+                    uint64_t frame_age_avg = g_frame_age_samples
+                        ? g_frame_age_sum_us / g_frame_age_samples : 0;
                     fprintf(stderr,
-                        "[ORBITA-ARKOS][FPS] dec=%u fps %dx%d backend=%s hw=%d "
+                        "[ORBITA-ARKOS][FPS] dec=%u upload=%llu/s skipped=%llu "
+                        "age_us=%llu/%llu %dx%d backend=%s hw=%d "
                         "drops=%u(+%u/s) q=%u decode_us=%llu/%llu queue_us=%llu/%llu "
                         "publish_us=%llu/%llu upload_us=%llu/%llu present_us=%llu/%llu audio_underruns=%u\n",
-                        stats.decoder_fps, stats.video_width, stats.video_height,
+                        stats.decoder_fps,
+                        (unsigned long long)g_frames_uploaded_window,
+                        (unsigned long long)g_frames_skipped_window,
+                        (unsigned long long)frame_age_avg,
+                        (unsigned long long)g_frame_age_max_us,
+                        stats.video_width, stats.video_height,
                         stats.video_backend == ORBITA_H264_BACKEND_ROCKCHIP_MPP ? "MPP-verified" : (stats.video_backend == ORBITA_H264_BACKEND_FFMPEG ? "FFmpeg" : "MPP-probing"),
                         stats.video_hardware_verified, stats.video_drops, dropped_per_second,
                         stats.queue_depth,
@@ -645,6 +670,9 @@ int main(int argc, char **argv) {
                         (unsigned long long)g_present_time_max_us,
                         stats.audio_underruns);
                     g_previous_video_drops = stats.video_drops;
+                    g_frames_uploaded_window = g_frames_skipped_window = 0;
+                    g_frame_age_sum_us = g_frame_age_max_us = 0;
+                    g_frame_age_samples = 0;
                     g_upload_time_sum_us = g_upload_time_max_us = 0;
                     g_upload_time_samples = 0;
                     g_present_time_sum_us = g_present_time_max_us = 0;
