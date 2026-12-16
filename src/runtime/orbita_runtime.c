@@ -189,6 +189,16 @@ void orbita_runtime_input_tick(void) {
     xn_pad_frame(wire, sizeof(wire));
 }
 
+int orbita_runtime_copy_video_nv12(uint8_t *dst, size_t capacity,
+                                   int *width, int *height,
+                                   int *y_stride, int *uv_stride,
+                                   uint64_t *frame_serial) {
+    if (!g_video) return -1;
+    return orbita_h264_copy_latest_nv12(g_video, dst, capacity, width, height,
+                                        y_stride, uv_stride, frame_serial);
+}
+
+/* Kept for external/legacy callers that still expect planar IYUV. */
 int orbita_runtime_copy_video_yuv(uint8_t *dst, size_t capacity,
                                   int *width, int *height,
                                   int *y_stride, int *c_stride,
