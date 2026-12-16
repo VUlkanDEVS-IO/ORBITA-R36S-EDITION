@@ -737,6 +737,36 @@ int orbita_h264_submit_annexb(orbita_h264_decoder_t *d,
     return 0;
 }
 
+int orbita_h264_acquire_latest_nv12(orbita_h264_decoder_t *d,
+                                     const uint8_t **frame_data,
+                                     int *width, int *height,
+                                     int *y_stride, int *uv_stride,
+                                     uint64_t *last_serial) {
+    if (!d || !frame_data || !last_serial) return -1;
+    *frame_data = NULL;
+    pthread_mutex_lock(&d->lock);
+    int w = d->yuv_width, h = d->yuv_height;
+    int ys = d->y_stride, uvs = d->c_stride;
+    if (!d->frame_serial || !d->yuv || w <= 0 || h <= 0 ||
+        *last_serial == d->frame_serial) {
+        pthread_mutex_unlock(&d->lock);
+        return 0;
+    }
+    *frame_data = d->yuv;
+    if (width) *width = w;
+    if (height) *height = h;
+    if (y_stride) *y_stride = ys;
+    if (uv_stride) *uv_stride = uvs;
+    *last_serial = d->frame_serial;
+    /* Keep the decoder lock until release so the producer cannot recycle
+       this buffer while SDL synchronously uploads the two NV12 planes. */
+    return 1;
+}
+
+void orbita_h264_release_latest_nv12(orbita_h264_decoder_t *d) {
+    if (d) pthread_mutex_unlock(&d->lock);
+}
+
 int orbita_h264_copy_latest_nv12(orbita_h264_decoder_t *d,
                                   uint8_t *dst, size_t capacity,
                                   int *width, int *height,
@@ -820,6 +850,13 @@ void orbita_h264_get_stats(orbita_h264_decoder_t *d, orbita_h264_stats_t *out) {
     out->packets_dropped = d->packets_dropped;
     out->frames_decoded = d->frames_decoded;
     out->decode_errors = d->decode_errors;
+    out->decode_time_us_avg = d->decode_samples ? d->decode_time_us_total / d->decode_samples : 0;
+    out->decode_time_us_max = d->decode_time_us_max;
+    out->queue_wait_us_avg = d->queue_samples ? d->queue_wait_us_total / d->queue_samples : 0;
+    out->queue_wait_us_max = d->queue_wait_us_max;
+    out->publish_time_us_avg = d->publish_samples ? d->publish_time_us_total / d->publish_samples : 0;
+    out->publish_time_us_max = d->publish_time_us_max;
+    out->queue_depth = d->q_count;
     out->fps_window = d->fps_window;
     out->width = (uint32_t)d->yuv_width;
     out->height = (uint32_t)d->yuv_height;
