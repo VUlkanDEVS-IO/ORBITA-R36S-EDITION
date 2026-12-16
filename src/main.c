@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #if defined(__aarch64__) || defined(__ARM_NEON)
 #include <arm_neon.h>
@@ -34,12 +35,15 @@ static SDL_Texture *g_video_texture;
 static Uint32 g_video_texture_format;
 static uint8_t *g_video_planar; /* allocated only when SDL lacks NV12 upload */
 static orbita_ui_sdl_t *g_ui;
-static uint8_t *g_video_rgb;
-static size_t g_video_capacity = VIDEO_BYTES;
 static uint64_t g_video_serial;
 static int g_video_width, g_video_height;
 static uint32_t g_last_keyframe_request;
 static uint32_t g_last_stats_log;
+static uint32_t g_previous_video_drops;
+static uint64_t g_upload_time_sum_us, g_upload_time_max_us;
+static uint32_t g_upload_time_samples;
+static uint64_t g_present_time_sum_us, g_present_time_max_us;
+static uint32_t g_present_time_samples;
 static int g_runtime_ready;
 static int g_streaming;
 static int g_catalog_worker_started;
@@ -139,14 +143,22 @@ static void update_catalog_view(void) {
     }
 }
 
+static uint64_t video_monotonic_us(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+}
+
 static void draw_video(void) {
-    if (!g_renderer || !g_video_rgb) return;
+    if (!g_renderer) return;
+    const uint8_t *frame = NULL;
     int width = 0, height = 0, y_stride = 0, uv_stride = 0;
-    int result = orbita_runtime_copy_video_nv12(g_video_rgb, g_video_capacity,
-        &width, &height, &y_stride, &uv_stride, &g_video_serial);
+    uint64_t frame_serial = g_video_serial;
+    int result = orbita_runtime_acquire_video_nv12(&frame, &width, &height,
+        &y_stride, &uv_stride, &frame_serial);
     if (result < 0) {
-        log_line("frame NV12 excedeu o buffer reservado (limite 720p)");
-    } else if (result == 1 && width > 0 && height > 0) {
+        log_line("falha ao adquirir frame NV12 do decoder");
+    } else if (result == 1 && frame && width > 0 && height > 0) {
         if (!g_video_texture || width != g_video_width || height != g_video_height) {
             if (g_video_texture) SDL_DestroyTexture(g_video_texture);
             g_video_texture = NULL;
@@ -156,7 +168,6 @@ static void draw_video(void) {
                 SDL_TEXTUREACCESS_STREAMING, width, height);
             if (g_video_texture) g_video_texture_format = SDL_PIXELFORMAT_NV12;
 #endif
-            /* ArkOS images with older SDL2 keep the proven IYUV upload path. */
             if (!g_video_texture) {
                 g_video_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_IYUV,
                     SDL_TEXTUREACCESS_STREAMING, width, height);
@@ -165,11 +176,15 @@ static void draw_video(void) {
             g_video_width = width;
             g_video_height = height;
         }
+
+        uint64_t upload_started_us = video_monotonic_us();
+        int upload_ok = 0;
         if (g_video_texture && g_video_texture_format == SDL_PIXELFORMAT_NV12) {
 #if SDL_VERSION_ATLEAST(2, 0, 16)
-            const uint8_t *y = g_video_rgb;
-            const uint8_t *uv = g_video_rgb + (size_t)y_stride * (size_t)height;
-            (void)SDL_UpdateNVTexture(g_video_texture, NULL, y, y_stride, uv, uv_stride);
+            const uint8_t *y = frame;
+            const uint8_t *uv = frame + (size_t)y_stride * (size_t)height;
+            upload_ok = SDL_UpdateNVTexture(g_video_texture, NULL,
+                                             y, y_stride, uv, uv_stride) == 0;
 #endif
         } else if (g_video_texture && g_video_texture_format == SDL_PIXELFORMAT_IYUV) {
             size_t y_bytes = (size_t)y_stride * (size_t)height;
@@ -178,8 +193,8 @@ static void draw_video(void) {
             size_t planar_bytes = y_bytes + 2u * c_bytes;
             if (!g_video_planar) g_video_planar = (uint8_t *)malloc(VIDEO_BYTES);
             if (g_video_planar && planar_bytes <= VIDEO_BYTES) {
-                memcpy(g_video_planar, g_video_rgb, y_bytes);
-                const uint8_t *src_uv = g_video_rgb + y_bytes;
+                memcpy(g_video_planar, frame, y_bytes);
+                const uint8_t *src_uv = frame + y_bytes;
                 uint8_t *u = g_video_planar + y_bytes;
                 uint8_t *v = u + c_bytes;
                 for (int row = 0; row < height / 2; ++row) {
@@ -188,7 +203,6 @@ static void draw_video(void) {
                     uint8_t *vr = v + (size_t)row * c_stride;
                     int col = 0;
 #if defined(__aarch64__) || defined(__ARM_NEON)
-                    /* Keep the legacy SDL fallback fast on RK3326/ARM NEON. */
                     for (; col + 16 <= width / 2; col += 16) {
                         uint8x16x2_t uv = vld2q_u8(src + (size_t)col * 2u);
                         vst1q_u8(ur + col, uv.val[0]);
@@ -200,10 +214,22 @@ static void draw_video(void) {
                         vr[col] = src[col * 2 + 1];
                     }
                 }
-                (void)SDL_UpdateYUVTexture(g_video_texture, NULL,
-                    g_video_planar, y_stride, u, (int)c_stride, v, (int)c_stride);
+                upload_ok = SDL_UpdateYUVTexture(g_video_texture, NULL,
+                    g_video_planar, y_stride, u, (int)c_stride, v, (int)c_stride) == 0;
             }
         }
+        uint64_t upload_elapsed_us = video_monotonic_us() - upload_started_us;
+        g_upload_time_sum_us += upload_elapsed_us;
+        if (upload_elapsed_us > g_upload_time_max_us) g_upload_time_max_us = upload_elapsed_us;
+        g_upload_time_samples++;
+        if (upload_ok) {
+            g_video_serial = frame_serial;
+        } else {
+            const char *sdl_error = SDL_GetError();
+            log_line(sdl_error && *sdl_error ? sdl_error : "falha ao enviar frame para textura SDL");
+        }
+        /* SDL_Update*Texture copies synchronously; release before present. */
+        orbita_runtime_release_video_nv12();
     }
 
     orbita_runtime_stats_t stats;
@@ -227,7 +253,12 @@ static void draw_video(void) {
                             draw_w, draw_h };
         SDL_RenderCopy(g_renderer, g_video_texture, NULL, &target);
     }
+    uint64_t present_started_us = video_monotonic_us();
     SDL_RenderPresent(g_renderer);
+    uint64_t present_elapsed_us = video_monotonic_us() - present_started_us;
+    g_present_time_sum_us += present_elapsed_us;
+    if (present_elapsed_us > g_present_time_max_us) g_present_time_max_us = present_elapsed_us;
+    g_present_time_samples++;
 }
 
 static void draw_status(int kind, const char *title, const char *text,
@@ -276,10 +307,6 @@ static void move_focus(int dx, int dy) {
 
 static int begin_native_runtime(void) {
     if (g_runtime_ready) return 0;
-    if (!g_video_rgb) {
-        g_video_rgb = (uint8_t *)malloc(g_video_capacity);
-        if (!g_video_rgb) return -1;
-    }
     if (orbita_runtime_init(2500) != 0) return -1;
     g_runtime_ready = 1;
     return 0;
@@ -593,11 +620,35 @@ int main(int argc, char **argv) {
                 if (now - g_last_stats_log >= 1000) {
                     orbita_runtime_stats_t stats;
                     orbita_runtime_stats(&stats);
+                    uint32_t dropped_per_second = stats.video_drops - g_previous_video_drops;
+                    uint64_t upload_avg = g_upload_time_samples
+                        ? g_upload_time_sum_us / g_upload_time_samples : 0;
+                    uint64_t present_avg = g_present_time_samples
+                        ? g_present_time_sum_us / g_present_time_samples : 0;
                     fprintf(stderr,
-                        "[ORBITA-ARKOS][FPS] dec=%u fps, %dx%d, backend=%s, drops=%u, audio-underruns=%u\n",
+                        "[ORBITA-ARKOS][FPS] dec=%u fps %dx%d backend=%s hw=%d "
+                        "drops=%u(+%u/s) q=%u decode_us=%llu/%llu queue_us=%llu/%llu "
+                        "publish_us=%llu/%llu upload_us=%llu/%llu present_us=%llu/%llu audio_underruns=%u\n",
                         stats.decoder_fps, stats.video_width, stats.video_height,
                         stats.video_backend == ORBITA_H264_BACKEND_ROCKCHIP_MPP ? "MPP-verified" : (stats.video_backend == ORBITA_H264_BACKEND_FFMPEG ? "FFmpeg" : "MPP-probing"),
-                        stats.video_drops, stats.audio_underruns);
+                        stats.video_hardware_verified, stats.video_drops, dropped_per_second,
+                        stats.queue_depth,
+                        (unsigned long long)stats.decode_time_us_avg,
+                        (unsigned long long)stats.decode_time_us_max,
+                        (unsigned long long)stats.queue_wait_us_avg,
+                        (unsigned long long)stats.queue_wait_us_max,
+                        (unsigned long long)stats.publish_time_us_avg,
+                        (unsigned long long)stats.publish_time_us_max,
+                        (unsigned long long)upload_avg,
+                        (unsigned long long)g_upload_time_max_us,
+                        (unsigned long long)present_avg,
+                        (unsigned long long)g_present_time_max_us,
+                        stats.audio_underruns);
+                    g_previous_video_drops = stats.video_drops;
+                    g_upload_time_sum_us = g_upload_time_max_us = 0;
+                    g_upload_time_samples = 0;
+                    g_present_time_sum_us = g_present_time_max_us = 0;
+                    g_present_time_samples = 0;
                     g_last_stats_log = now;
                 }
             } else if (session == XN_SESS_STARTING) {
@@ -635,7 +686,6 @@ int main(int argc, char **argv) {
     xcc_shutdown();
     if (g_video_texture) SDL_DestroyTexture(g_video_texture);
     free(g_video_planar);
-    free(g_video_rgb);
     orbita_input_shutdown();
     orbita_ui_sdl_destroy(g_ui);
     SDL_DestroyRenderer(g_renderer);
