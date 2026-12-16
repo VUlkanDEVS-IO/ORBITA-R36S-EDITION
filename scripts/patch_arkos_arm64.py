@@ -6,8 +6,9 @@ root = Path(__file__).resolve().parents[1]
 upstream = root / "vendor/orbita-upstream/app/h264play/source"
 native = upstream / "native/xc_native.c"
 watchdog = upstream / "xc_wdog.c"
+webrtc = upstream / "webrtc/xc_webrtc.c"
 
-if not native.is_file() or not watchdog.is_file():
+if not native.is_file() or not watchdog.is_file() or not webrtc.is_file():
     raise SystemExit("Pinned ORBITA upstream source is missing; initialize submodules first.")
 
 src = native.read_text()
@@ -20,3 +21,14 @@ elif new not in src:
     raise SystemExit("Could not locate Xenon sync barriers in xc_native.c; refusing an unsafe patch.")
 print(f"ARM64: replaced {count} Xenon sync barriers with C11-compatible full fences.")
 print("ARM64: xc_wdog.c is built with XWD_HOSTTEST; POSIX time/log adapter is linked.")
+
+# The pinned libpeer public API exposes no SRTP error counter. Keep the
+# upstream diagnostic field at its zero-initialized value instead of calling
+# a nonexistent API; packet/transport stats remain available independently.
+ws = webrtc.read_text()
+bad = "peer_connection_get_srtp_errors(x->pc)"
+if bad in ws:
+    webrtc.write_text(ws.replace(bad, "0 /* libpeer API has no SRTP error counter */"))
+    print("WebRTC: removed call to unavailable libpeer SRTP-error accessor.")
+elif "libpeer API has no SRTP error counter" not in ws:
+    raise SystemExit("Expected unsupported libpeer SRTP accessor not found; refusing silent patch.")
