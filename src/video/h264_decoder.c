@@ -782,7 +782,7 @@ int orbita_h264_acquire_latest_nv12(orbita_h264_decoder_t *d,
     if (y_stride) *y_stride = ys;
     if (uv_stride) *uv_stride = uvs;
     *last_serial = d->frame_serial;
-    /* Keep the decoder lock until release so the producer cannot recycle
+    /* Keep the frame lock until release so the producer cannot recycle
        this buffer while SDL synchronously uploads the two NV12 planes. */
     return 1;
 }
@@ -797,7 +797,7 @@ int orbita_h264_copy_latest_nv12(orbita_h264_decoder_t *d,
                                   int *y_stride, int *uv_stride,
                                   uint64_t *last_serial) {
     if (!d || !dst) return -1;
-    pthread_mutex_lock(&d->frame_lock)
+    pthread_mutex_lock(&d->frame_lock);
     int w = d->yuv_width, h = d->yuv_height;
     int ys = d->y_stride, uvs = d->c_stride;
     size_t required = (size_t)ys * (size_t)h +
@@ -808,7 +808,7 @@ int orbita_h264_copy_latest_nv12(orbita_h264_decoder_t *d,
         return 0;
     }
     if (capacity < required) {
-        pthread_mutex_unlock(&d->lock);
+        pthread_mutex_unlock(&d->frame_lock);
         return -1;
     }
     memcpy(dst, d->yuv, required);
@@ -828,7 +828,7 @@ int orbita_h264_copy_latest_yuv420p(orbita_h264_decoder_t *d,
                                     int *y_stride, int *c_stride,
                                     uint64_t *last_serial) {
     if (!d || !dst) return -1;
-    pthread_mutex_lock(&d->lock);
+    pthread_mutex_lock(&d->frame_lock);
     int w = d->yuv_width, h = d->yuv_height;
     int ys = d->y_stride, uvs = d->c_stride;
     int cs = w / 2;
@@ -837,7 +837,7 @@ int orbita_h264_copy_latest_yuv420p(orbita_h264_decoder_t *d,
     size_t required = y_bytes + 2u * c_bytes;
     if (!d->frame_serial || !required ||
         (last_serial && *last_serial == d->frame_serial)) {
-        pthread_mutex_unlock(&d->lock);
+        pthread_mutex_unlock(&d->frame_lock);
         return 0;
     }
     if (capacity < required) {
