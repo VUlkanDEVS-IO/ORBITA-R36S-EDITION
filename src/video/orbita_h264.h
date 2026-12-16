@@ -47,7 +47,8 @@ int orbita_h264_acquire_latest_nv12(orbita_h264_decoder_t *decoder,
                                     const uint8_t **frame_data,
                                     int *width, int *height,
                                     int *y_stride, int *uv_stride,
-                                    uint64_t *last_serial);
+                                    uint64_t *last_serial,
+                                    uint64_t *published_at_us);
 void orbita_h264_release_latest_nv12(orbita_h264_decoder_t *decoder);
 
 int orbita_h264_copy_latest_nv12(orbita_h264_decoder_t *decoder,
