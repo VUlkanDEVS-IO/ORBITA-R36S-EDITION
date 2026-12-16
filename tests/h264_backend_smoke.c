@@ -9,7 +9,7 @@ int main(void) {
     }
     const uint8_t *frame = NULL;
     uint64_t serial = 0;
-    if (orbita_h264_acquire_latest_nv12(d, &frame, NULL, NULL, NULL, NULL, &serial) != 0 || frame) return 4;
+    if (orbita_h264_acquire_latest_nv12(d, &frame, NULL, NULL, NULL, NULL, &serial, NULL) != 0 || frame) return 4;
     orbita_h264_stats_t s;
     orbita_h264_get_stats(d, &s);
     if (s.backend < ORBITA_H264_BACKEND_NONE ||
