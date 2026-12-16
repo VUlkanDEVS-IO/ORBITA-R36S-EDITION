@@ -32,3 +32,14 @@ if bad in ws:
     print("WebRTC: removed call to unavailable libpeer SRTP-error accessor.")
 elif "libpeer API has no SRTP error counter" not in ws:
     raise SystemExit("Expected unsupported libpeer SRTP accessor not found; refusing silent patch.")
+
+# The upstream source calls a project-local timer wrapper, while the pinned
+# libpeer/usrsctp exports the canonical usrsctp_handle_timers() API.
+if "sctp_usrsctp_handle_timers(" in ws:
+    ws = ws.replace("sctp_usrsctp_handle_timers(", "usrsctp_handle_timers(")
+    if '#include <usrsctp.h>' not in ws:
+        ws = ws.replace('#include "peer_connection.h"', '#include "peer_connection.h"\\n#include <usrsctp.h>')
+    webrtc.write_text(ws)
+    print("WebRTC: routed SCTP timer servicing to the pinned usrsctp public API.")
+elif "usrsctp_handle_timers(" not in ws:
+    raise SystemExit("Could not locate ORBITA SCTP timer call; refusing to skip timer servicing.")
