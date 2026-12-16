@@ -549,7 +549,7 @@ int main(int argc, char **argv) {
                     fprintf(stderr,
                         "[ORBITA-ARKOS][FPS] dec=%u fps, %dx%d, backend=%s, drops=%u, audio-underruns=%u\n",
                         stats.decoder_fps, stats.video_width, stats.video_height,
-                        stats.video_backend == ORBITA_H264_BACKEND_ROCKCHIP_MPP ? "MPP" : "FFmpeg",
+                        stats.video_backend == ORBITA_H264_BACKEND_ROCKCHIP_MPP ? "MPP-verified" : (stats.video_backend == ORBITA_H264_BACKEND_FFMPEG ? "FFmpeg" : "MPP-probing"),
                         stats.video_drops, stats.audio_underruns);
                     g_last_stats_log = now;
                 }
