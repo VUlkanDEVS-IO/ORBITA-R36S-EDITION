@@ -645,13 +645,15 @@ int main(int argc, char **argv) {
                     uint64_t frame_age_avg = g_frame_age_samples
                         ? g_frame_age_sum_us / g_frame_age_samples : 0;
                     fprintf(stderr,
-                        "[ORBITA-ARKOS][FPS] dec=%u upload=%llu/s skipped=%llu "
-                        "age_us=%llu/%llu %dx%d backend=%s hw=%d "
+                        "[ORBITA-ARKOS][FPS] dec=%u upload=%llu/s(total=%llu) "
+                        "skipped=%llu(total=%llu) age_us=%llu/%llu %dx%d backend=%s hw=%d "
                         "drops=%u(+%u/s) q=%u decode_us=%llu/%llu queue_us=%llu/%llu "
                         "publish_us=%llu/%llu upload_us=%llu/%llu present_us=%llu/%llu audio_underruns=%u\n",
                         stats.decoder_fps,
                         (unsigned long long)g_frames_uploaded_window,
+                        (unsigned long long)g_frames_uploaded_total,
                         (unsigned long long)g_frames_skipped_window,
+                        (unsigned long long)g_frames_skipped_total,
                         (unsigned long long)frame_age_avg,
                         (unsigned long long)g_frame_age_max_us,
                         stats.video_width, stats.video_height,
