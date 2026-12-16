@@ -329,8 +329,6 @@ static int mpp_drain(orbita_h264_decoder_t *d) {
             int lines[4] = { hs, hs, 0, 0 };
             enum AVPixelFormat avfmt = fmt == MPP_FMT_YUV420SP
                 ? AV_PIX_FMT_NV12 : AV_PIX_FMT_NV21;
-            store_yuv_frame(d, src, lines, avfmt, w, h);
-            ++produced;
             pthread_mutex_lock(&d->lock);
             uint64_t prior_serial = d->frame_serial;
             pthread_mutex_unlock(&d->lock);
