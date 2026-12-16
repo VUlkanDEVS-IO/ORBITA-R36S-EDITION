@@ -9,6 +9,7 @@
 
 #include "orbita_ui_sdl.h"
 #include "orbita_runtime.h"
+#include "orbita_input.h"
 #include "orbita_h264.h"
 #include "xc_native.h"
 #include "login_task.h"
@@ -37,7 +38,10 @@ static int g_runtime_ready;
 static int g_streaming;
 static int g_catalog_worker_started;
 static uint32_t g_last_input_tick;
-static int g_back_down, g_start_down;
+static orbita_input_state_t g_previous_input;
+static uint32_t g_last_nav_tick;
+static int g_previous_nav_x, g_previous_nav_y;
+static int g_input_connection_logged;
 static char g_current_title[48];
 static char g_current_name[64];
 static char g_state_line[256];
@@ -307,40 +311,66 @@ static int launch_selected_game(void) {
     return 0;
 }
 
-static void handle_controller_button(const SDL_ControllerButtonEvent *button, int down) {
-    SDL_GameControllerButton b = (SDL_GameControllerButton)button->button;
-    if (b == SDL_CONTROLLER_BUTTON_BACK) g_back_down = down;
-    if (b == SDL_CONTROLLER_BUTTON_START) g_start_down = down;
+/* Poll the opened SDL controller/joystick directly. The menu must own an
+   input handle before a game is launched; otherwise raw R36S joysticks never
+   generate controller-button events for the home screen. */
+static void poll_controller_input(void) {
+    orbita_input_state_t in;
+    orbita_input_poll(&in);
 
-    if (g_streaming) {
-        if (g_back_down && g_start_down) {
-            (void)orbita_runtime_pause();
-            g_streaming = 0;
-            g_back_down = g_start_down = 0;
-        }
+    if (!in.connected) {
+        memset(&g_previous_input, 0, sizeof(g_previous_input));
+        g_previous_nav_x = g_previous_nav_y = 0;
         return;
     }
 
-    if (!down) return;
-    switch (b) {
-        case SDL_CONTROLLER_BUTTON_DPAD_UP: move_focus(0, -1); break;
-        case SDL_CONTROLLER_BUTTON_DPAD_DOWN: move_focus(0, 1); break;
-        case SDL_CONTROLLER_BUTTON_DPAD_LEFT: move_focus(-1, 0); break;
-        case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: move_focus(1, 0); break;
-        case SDL_CONTROLLER_BUTTON_A:
-            if (lt_login_running()) break;
-            (void)launch_selected_game();
-            break;
-        case SDL_CONTROLLER_BUTTON_B:
-            if (lt_login_running()) lt_cancel();
-            break;
-        case SDL_CONTROLLER_BUTTON_Y:
-            if (!lt_login_running() && !g_catalog_worker_started) {
-                (void)lt_start();
-            }
-            break;
-        default: break;
+    if (!g_input_connection_logged) {
+        log_line("controle SDL detectado; leitura por polling ativa");
+        g_input_connection_logged = 1;
     }
+
+    if (g_streaming) {
+        if (in.view && in.menu && !(g_previous_input.view && g_previous_input.menu)) {
+            (void)orbita_runtime_pause();
+            g_streaming = 0;
+        }
+        g_previous_input = in;
+        return;
+    }
+
+    int dx = 0, dy = 0;
+    if (in.dpad_left) dx = -1;
+    else if (in.dpad_right) dx = 1;
+    else if (in.dpad_up) dy = -1;
+    else if (in.dpad_down) dy = 1;
+    else {
+        if (in.left_x < -0.55f) dx = -1;
+        else if (in.left_x > 0.55f) dx = 1;
+        else if (in.left_y > 0.55f) dy = -1;
+        else if (in.left_y < -0.55f) dy = 1;
+    }
+
+    uint32_t now = SDL_GetTicks();
+    if ((dx || dy) &&
+        (dx != g_previous_nav_x || dy != g_previous_nav_y ||
+         now - g_last_nav_tick >= 180u)) {
+        move_focus(dx, dy);
+        g_last_nav_tick = now;
+    }
+    g_previous_nav_x = dx;
+    g_previous_nav_y = dy;
+
+    if (in.a && !g_previous_input.a) {
+        if (!lt_login_running()) (void)launch_selected_game();
+    }
+    if (in.b && !g_previous_input.b) {
+        if (lt_login_running()) lt_cancel();
+    }
+    if (in.y && !g_previous_input.y) {
+        if (!lt_login_running() && !g_catalog_worker_started) (void)lt_start();
+    }
+
+    g_previous_input = in;
 }
 
 static void handle_key(const SDL_KeyboardEvent *key) {
@@ -469,6 +499,10 @@ int main(int argc, char **argv) {
     orbita_ui_sdl_set_image_provider(g_ui, catalog_image, NULL);
     orbita_ui_sdl_set_network(g_ui, network_kind());
 
+    /* Open the built-in R36S controller while still on the home screen. */
+    if (orbita_input_init() != 0)
+        log_line("SDL input indisponivel; teclado continua ativo");
+
     xcc_config_t catalog_config;
     xcc_config_defaults(&catalog_config);
     if (xcc_init(&catalog_config) != 0) {
@@ -488,15 +522,16 @@ int main(int argc, char **argv) {
             if (event.type == SDL_QUIT) running = 0;
             else if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP)
                 handle_key(&event.key);
-            else if (event.type == SDL_CONTROLLERBUTTONDOWN ||
-                     event.type == SDL_CONTROLLERBUTTONUP)
-                handle_controller_button(&event.cbutton,
-                    event.type == SDL_CONTROLLERBUTTONDOWN);
             else if (event.type == SDL_CONTROLLERDEVICEADDED ||
-                     event.type == SDL_CONTROLLERDEVICEREMOVED) {
+                     event.type == SDL_CONTROLLERDEVICEREMOVED ||
+                     event.type == SDL_JOYDEVICEADDED ||
+                     event.type == SDL_JOYDEVICEREMOVED) {
                 if (!g_streaming) update_catalog_view();
             }
         }
+
+        /* Poll raw joystick and mapped GameController alike on every frame. */
+        poll_controller_input();
 
         if (g_streaming) {
             uint32_t now = SDL_GetTicks();
@@ -553,6 +588,7 @@ int main(int argc, char **argv) {
     xcc_shutdown();
     if (g_video_texture) SDL_DestroyTexture(g_video_texture);
     free(g_video_rgb);
+    orbita_input_shutdown();
     orbita_ui_sdl_destroy(g_ui);
     SDL_DestroyRenderer(g_renderer);
     SDL_DestroyWindow(g_window);

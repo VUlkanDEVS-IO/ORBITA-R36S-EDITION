@@ -97,7 +97,6 @@ int orbita_runtime_init(int video_kbps) {
 
     if (xn_init(&platform, &config) != XN_OK) {
         fprintf(stderr, "[ORBITA-ARKOS] original ORBITA session init failed\n");
-        orbita_input_shutdown();
         g_input_ready = 0;
         orbita_audio_shutdown();
         orbita_h264_close(g_video);
@@ -110,7 +109,6 @@ int orbita_runtime_init(int video_kbps) {
         atomic_store_explicit(&g_network_running, 0, memory_order_release);
         g_native_ready = 0;
         fprintf(stderr, "[ORBITA-ARKOS] network worker creation failed\n");
-        orbita_input_shutdown();
         g_input_ready = 0;
         orbita_audio_shutdown();
         orbita_h264_close(g_video);
@@ -248,7 +246,6 @@ void orbita_runtime_shutdown(void) {
         g_network_started = 0;
     }
     if (g_input_ready) {
-        orbita_input_shutdown();
         g_input_ready = 0;
     }
     if (g_video) {

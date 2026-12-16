@@ -3,6 +3,7 @@
 
 #include <SDL.h>
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 static SDL_GameController *g_controller;
@@ -37,7 +38,10 @@ static void try_open_controller(void) {
         if (SDL_IsGameController(i)) {
             g_controller = SDL_GameControllerOpen(i);
             if (g_controller) {
-                g_instance = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_controller));
+                SDL_Joystick *joystick = SDL_GameControllerGetJoystick(g_controller);
+                g_instance = SDL_JoystickInstanceID(joystick);
+                fprintf(stderr, "[ORBITA-ARKOS][INPUT] GameController: %s\\n",
+                        SDL_GameControllerName(g_controller));
                 return;
             }
         }
@@ -48,6 +52,11 @@ static void try_open_controller(void) {
         g_joystick = SDL_JoystickOpen(i);
         if (g_joystick) {
             g_instance = SDL_JoystickInstanceID(g_joystick);
+            fprintf(stderr, "[ORBITA-ARKOS][INPUT] Joystick: %s, axes=%d buttons=%d hats=%d\\n",
+                    SDL_JoystickName(g_joystick),
+                    SDL_JoystickNumAxes(g_joystick),
+                    SDL_JoystickNumButtons(g_joystick),
+                    SDL_JoystickNumHats(g_joystick));
             return;
         }
     }
@@ -58,6 +67,8 @@ int orbita_input_init(void) {
         if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) return -1;
         g_subsystem_owned = 1;
     }
+    (void)SDL_JoystickEventState(SDL_ENABLE);
+    (void)SDL_GameControllerEventState(SDL_ENABLE);
     try_open_controller();
     return 0; /* a controller may be connected after startup */
 }
@@ -66,6 +77,7 @@ void orbita_input_poll(orbita_input_state_t *out) {
     if (!out) return;
     memset(out, 0, sizeof(*out));
     SDL_GameControllerUpdate();
+    SDL_JoystickUpdate();
     if (!g_controller && !g_joystick) try_open_controller();
 
     if (g_controller) {
