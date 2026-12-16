@@ -101,22 +101,10 @@ replace_once(
 )
 replace_once(
     peer_c,
-    "          dtls_srtp_decrypt_rtp_packet(&pc->dtls_srtp, pc->agent_buf, &pc->agent_ret);\n\n"
-    "          ssrc = rtp_get_ssrc(pc->agent_buf);\n"
-    "          if (ssrc == pc->remote_assrc) {\n"
-    "            rtp_decoder_decode(&pc->artp_decoder, pc->agent_buf, pc->agent_ret);\n"
-    "          } else if (ssrc == pc->remote_vssrc) {\n"
-    "            rtp_decoder_decode(&pc->vrtp_decoder, pc->agent_buf, pc->agent_ret);\n"
-    "          }\n",
-    "          dtls_srtp_decrypt_rtp_packet(&pc->dtls_srtp, pc->agent_buf, &pc->agent_ret);\n"
-    "          if (pc->agent_ret > 0) {\n"
-    "            ssrc = rtp_get_ssrc(pc->agent_buf);\n"
-    "            if (ssrc == pc->remote_assrc) {\n"
-    "              rtp_decoder_decode(&pc->artp_decoder, pc->agent_buf, pc->agent_ret);\n"
-    "            } else if (ssrc == pc->remote_vssrc) {\n"
-    "              rtp_decoder_decode(&pc->vrtp_decoder, pc->agent_buf, pc->agent_ret);\n"
-    "            }\n"
-    "          }\n",
-    "discard unauthenticated RTP before decoding",
+    "          dtls_srtp_decrypt_rtp_packet(&pc->dtls_srtp, pc->agent_buf, &pc->agent_ret);\\n",
+    "          dtls_srtp_decrypt_rtp_packet(&pc->dtls_srtp, pc->agent_buf, &pc->agent_ret);\\n"
+    "          if (pc->agent_ret <= 0) break; /* SRTP rejected: do not parse/decode */\\n",
+    "discard unauthenticated RTP before demux",
 )
+
 print("[libpeer] SRTP/SRTCP counter integration complete.")
