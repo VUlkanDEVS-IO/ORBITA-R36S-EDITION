@@ -101,9 +101,9 @@ replace_once(
 )
 replace_once(
     peer_c,
-    "          dtls_srtp_decrypt_rtp_packet(&pc->dtls_srtp, pc->agent_buf, &pc->agent_ret);\\n",
-    "          dtls_srtp_decrypt_rtp_packet(&pc->dtls_srtp, pc->agent_buf, &pc->agent_ret);\\n"
-    "          if (pc->agent_ret <= 0) break; /* SRTP rejected: do not parse/decode */\\n",
+    "          dtls_srtp_decrypt_rtp_packet(&pc->dtls_srtp, pc->agent_buf, &pc->agent_ret);\n",
+    "          dtls_srtp_decrypt_rtp_packet(&pc->dtls_srtp, pc->agent_buf, &pc->agent_ret);\n"
+    "          if (pc->agent_ret <= 0) break; /* SRTP rejected: do not parse/decode */\n",
     "discard unauthenticated RTP before demux",
 )
 
