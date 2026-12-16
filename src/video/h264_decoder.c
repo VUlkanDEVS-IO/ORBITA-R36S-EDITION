@@ -34,6 +34,7 @@ typedef struct { uint8_t *data; size_t size; int idr; uint64_t queued_us; } pack
 
 struct orbita_h264_decoder {
     pthread_mutex_t lock;
+    pthread_mutex_t frame_lock;
     pthread_cond_t ready;
     pthread_t worker;
     int running;
@@ -216,11 +217,13 @@ static void store_yuv_frame(orbita_h264_decoder_t *d,
     }
     if (rows <= 0) { record_decode_error(d); return; }
 
-    pthread_mutex_lock(&d->lock);
+    /* The frame lock pins the published buffer only during the SDL upload.
+       Packet enqueue uses the separate decoder lock and never waits on SDL. */
+    pthread_mutex_lock(&d->frame_lock);
     if (need > d->yuv_capacity) {
         uint8_t *replacement = (uint8_t *)realloc(d->yuv, need);
         if (!replacement) {
-            pthread_mutex_unlock(&d->lock);
+            pthread_mutex_unlock(&d->frame_lock);
             record_decode_error(d);
             return;
         }
@@ -239,6 +242,9 @@ static void store_yuv_frame(orbita_h264_decoder_t *d,
     d->y_stride = y_stride;
     d->c_stride = uv_stride;
     d->frame_serial++;
+    pthread_mutex_unlock(&d->frame_lock);
+
+    pthread_mutex_lock(&d->lock);
     d->frames_decoded++;
     uint64_t now = monotonic_us();
     if (!d->fps_start_us) d->fps_start_us = now;
@@ -414,12 +420,14 @@ static int mpp_drain(orbita_h264_decoder_t *d) {
             int lines[4] = { hs, hs, 0, 0 };
             enum AVPixelFormat avfmt = fmt == MPP_FMT_YUV420SP
                 ? AV_PIX_FMT_NV12 : AV_PIX_FMT_NV21;
-            pthread_mutex_lock(&d->lock);
+            pthread_mutex_lock(&d->frame_lock);
             uint64_t prior_serial = d->frame_serial;
-            pthread_mutex_unlock(&d->lock);
+            pthread_mutex_unlock(&d->frame_lock);
             store_yuv_frame(d, src, lines, avfmt, w, h);
-            pthread_mutex_lock(&d->lock);
+            pthread_mutex_lock(&d->frame_lock);
             int published = d->frame_serial != prior_serial;
+            pthread_mutex_unlock(&d->frame_lock);
+            pthread_mutex_lock(&d->lock);
             int first_hardware_frame = published && !d->mpp_frame_verified;
             if (published) {
                 d->mpp_frame_verified = 1;
@@ -662,6 +670,7 @@ orbita_h264_decoder_t *orbita_h264_open(int preferred_width, int preferred_heigh
     orbita_h264_decoder_t *d = (orbita_h264_decoder_t *)calloc(1, sizeof(*d));
     if (!d) return NULL;
     pthread_mutex_init(&d->lock, NULL);
+    pthread_mutex_init(&d->frame_lock, NULL);
     pthread_cond_init(&d->ready, NULL);
     d->preferred_width = preferred_width > 0 ? preferred_width : ORBITA_OUTPUT_WIDTH;
     d->preferred_height = preferred_height > 0 ? preferred_height : ORBITA_OUTPUT_HEIGHT;
@@ -682,6 +691,7 @@ orbita_h264_decoder_t *orbita_h264_open(int preferred_width, int preferred_heigh
         if (d->mpp_group) { mpp_buffer_group_put(d->mpp_group); }
 #endif
         pthread_cond_destroy(&d->ready);
+        pthread_mutex_destroy(&d->frame_lock);
         pthread_mutex_destroy(&d->lock);
         free(d);
         return NULL;
@@ -697,6 +707,7 @@ orbita_h264_decoder_t *orbita_h264_open(int preferred_width, int preferred_heigh
         if (d->mpp_ctx) { mpp_destroy(d->mpp_ctx); }
 #endif
         pthread_cond_destroy(&d->ready);
+        pthread_mutex_destroy(&d->frame_lock);
         pthread_mutex_destroy(&d->lock);
         free(d);
         return NULL;
@@ -757,12 +768,12 @@ int orbita_h264_acquire_latest_nv12(orbita_h264_decoder_t *d,
                                      uint64_t *last_serial) {
     if (!d || !frame_data || !last_serial) return -1;
     *frame_data = NULL;
-    pthread_mutex_lock(&d->lock);
+    pthread_mutex_lock(&d->frame_lock);
     int w = d->yuv_width, h = d->yuv_height;
     int ys = d->y_stride, uvs = d->c_stride;
     if (!d->frame_serial || !d->yuv || w <= 0 || h <= 0 ||
         *last_serial == d->frame_serial) {
-        pthread_mutex_unlock(&d->lock);
+        pthread_mutex_unlock(&d->frame_lock);
         return 0;
     }
     *frame_data = d->yuv;
@@ -777,7 +788,7 @@ int orbita_h264_acquire_latest_nv12(orbita_h264_decoder_t *d,
 }
 
 void orbita_h264_release_latest_nv12(orbita_h264_decoder_t *d) {
-    if (d) pthread_mutex_unlock(&d->lock);
+    if (d) pthread_mutex_unlock(&d->frame_lock);
 }
 
 int orbita_h264_copy_latest_nv12(orbita_h264_decoder_t *d,
@@ -786,14 +797,14 @@ int orbita_h264_copy_latest_nv12(orbita_h264_decoder_t *d,
                                   int *y_stride, int *uv_stride,
                                   uint64_t *last_serial) {
     if (!d || !dst) return -1;
-    pthread_mutex_lock(&d->lock);
+    pthread_mutex_lock(&d->frame_lock)
     int w = d->yuv_width, h = d->yuv_height;
     int ys = d->y_stride, uvs = d->c_stride;
     size_t required = (size_t)ys * (size_t)h +
                       (size_t)uvs * (size_t)(h / 2);
     if (!d->frame_serial || !required ||
         (last_serial && *last_serial == d->frame_serial)) {
-        pthread_mutex_unlock(&d->lock);
+        pthread_mutex_unlock(&d->frame_lock);
         return 0;
     }
     if (capacity < required) {
@@ -871,12 +882,14 @@ void orbita_h264_get_stats(orbita_h264_decoder_t *d, orbita_h264_stats_t *out) {
     out->publish_time_us_max = d->publish_time_us_max;
     out->queue_depth = d->q_count;
     out->fps_window = d->fps_window;
-    out->width = (uint32_t)d->yuv_width;
-    out->height = (uint32_t)d->yuv_height;
     out->backend = d->backend;
     out->hardware_verified = d->mpp_frame_verified;
     out->need_keyframe = d->need_keyframe;
     pthread_mutex_unlock(&d->lock);
+    pthread_mutex_lock(&d->frame_lock);
+    out->width = (uint32_t)d->yuv_width;
+    out->height = (uint32_t)d->yuv_height;
+    pthread_mutex_unlock(&d->frame_lock);
 }
 
 void orbita_h264_close(orbita_h264_decoder_t *d) {
@@ -903,6 +916,7 @@ void orbita_h264_close(orbita_h264_decoder_t *d) {
     free(d->yuv);
     free(d->scratch_yuv);
     pthread_cond_destroy(&d->ready);
+    pthread_mutex_destroy(&d->frame_lock);
     pthread_mutex_destroy(&d->lock);
     free(d);
 }
