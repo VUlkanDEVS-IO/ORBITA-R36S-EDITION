@@ -2,7 +2,7 @@ name: ORBITA-ARKOS GPL port (NV12 pipeline validation)
 
 on:
   push:
-    branches: [build/r36s-installable-zip, release/orbita-3.0-r36s-hardware-video, perf/3.0-zero-copy-frame-publish]
+    branches: [build/r36s-installable-zip, release/orbita-3.0-r36s-hardware-video, perf/3.0-zero-copy-frame-publish, perf/3.1-rk3326-vpu-low-latency]
   workflow_dispatch:
 
 permissions:
