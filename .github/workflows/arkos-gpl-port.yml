@@ -1,6 +1,8 @@
 name: ORBITA-ARKOS GPL port
 
 on:
+  push:
+    branches: [build/r36s-installable-zip]
   pull_request:
     branches: [main]
   workflow_dispatch:
