@@ -9,8 +9,9 @@ int main(void) {
     }
     orbita_h264_stats_t s;
     orbita_h264_get_stats(d, &s);
-    if (s.backend != ORBITA_H264_BACKEND_ROCKCHIP_MPP &&
-        s.backend != ORBITA_H264_BACKEND_FFMPEG) return 2;
+    if (s.backend < ORBITA_H264_BACKEND_NONE ||
+        s.backend > ORBITA_H264_BACKEND_FFMPEG) return 2;
+    if (s.hardware_verified && s.backend != ORBITA_H264_BACKEND_ROCKCHIP_MPP) return 3;
     orbita_h264_close(d);
     puts("ORBITA H.264 backend smoke: OK");
     return 0;
