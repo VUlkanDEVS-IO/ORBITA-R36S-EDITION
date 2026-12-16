@@ -38,7 +38,12 @@ void orbita_runtime_stop(void);
 void orbita_runtime_network_tick(void);
 void orbita_runtime_input_tick(void);
 
-/* Copy the latest YUV420P planes for direct SDL IYUV texture upload. */
+/* Copy the latest packed NV12 frame for SDL_UpdateNVTexture (SDL >= 2.0.16). */
+int orbita_runtime_copy_video_nv12(uint8_t *dst, size_t capacity,
+                                   int *width, int *height,
+                                   int *y_stride, int *uv_stride,
+                                   uint64_t *frame_serial);
+/* Legacy planar IYUV copy interface. */
 int orbita_runtime_copy_video_yuv(uint8_t *dst, size_t capacity,
                                   int *width, int *height,
                                   int *y_stride, int *c_stride,
