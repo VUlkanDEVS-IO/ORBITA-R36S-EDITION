@@ -89,5 +89,25 @@ Audio: Opus + SDL2
 Install: copy ORBITA folder and orbita.sh into /roms/ports/
 EOF
 (cd "$DIST" && zip -qr -9 ORBITA-R36S-ARKOS-ARM64.zip orbita.sh orbita LICENSE THIRD_PARTY.md ORBITA-UPSTREAM-LICENSE GREEN-NX-LICENSE STB-IMAGE-NOTICE.h BUILD-INFO.txt)
-unzip -t "$DIST/ORBITA-R36S-ARKOS-ARM64.zip"
+python3 - "$DIST/ORBITA-R36S-ARKOS-ARM64.zip" "$MPP_SONAME" <<'PY'
+import sys
+import zipfile
+
+archive, mpp_soname = sys.argv[1], sys.argv[2]
+required = {
+    "orbita.sh",
+    "orbita/bin/orbita-r36s",
+    "orbita/bin/DARKexec",
+    f"orbita/lib/{mpp_soname}",
+}
+with zipfile.ZipFile(archive) as bundle:
+    bad_member = bundle.testzip()
+    if bad_member is not None:
+        raise SystemExit(f"Corrupt ZIP member: {bad_member}")
+    present = set(bundle.namelist())
+    missing = sorted(required - present)
+    if missing:
+        raise SystemExit("ZIP missing required files: " + ", ".join(missing))
+print("ZIP integrity and required ORBITA/MPP files verified.")
+PY
 sha256sum "$DIST/ORBITA-R36S-ARKOS-ARM64.zip" > "$DIST/ORBITA-R36S-ARKOS-ARM64.zip.sha256"
