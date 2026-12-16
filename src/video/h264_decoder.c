@@ -98,13 +98,15 @@ static void store_yuv_frame(orbita_h264_decoder_t *d,
     }
     if (out_w < 2) out_w = 2;
     if (out_h < 2) out_h = 2;
+    out_w &= ~1;
+    out_h &= ~1;
 
-    int y_stride = out_w;
-    int c_stride = (out_w + 1) / 2;
-    int c_height = (out_h + 1) / 2;
-    size_t y_bytes = (size_t)y_stride * (size_t)out_h;
-    size_t c_bytes = (size_t)c_stride * (size_t)c_height;
-    size_t need = y_bytes + 2u * c_bytes;
+    const int y_stride = out_w;
+    const int uv_stride = out_w;
+    const int uv_height = out_h / 2;
+    const size_t y_bytes = (size_t)y_stride * (size_t)out_h;
+    const size_t uv_bytes = (size_t)uv_stride * (size_t)uv_height;
+    const size_t need = y_bytes + uv_bytes;
 
     if (need > d->scratch_capacity) {
         uint8_t *replacement = (uint8_t *)realloc(d->scratch_yuv, need);
@@ -114,64 +116,36 @@ static void store_yuv_frame(orbita_h264_decoder_t *d,
     }
 
     int rows = 0;
-    int native_layout = source_width == out_w && source_height == out_h &&
-                        out_w == 640 && out_h == 360 &&
-                        src_linesize[0] >= source_width;
+    const int is_semiplanar = source_format == AV_PIX_FMT_NV12 ||
+                              source_format == AV_PIX_FMT_NV21;
+    const int native_640 = source_width == out_w && source_height == out_h &&
+                           out_w == 640 && out_h == 360 && is_semiplanar &&
+                           src_data[1] && src_linesize[0] >= source_width &&
+                           src_linesize[1] >= source_width;
+    const int downscale_2x = source_width == out_w * 2 &&
+                             source_height == out_h * 2 &&
+                             out_w == 640 && out_h == 360 && is_semiplanar &&
+                             src_data[1] && src_linesize[0] >= source_width &&
+                             src_linesize[1] >= source_width;
 
-    /* Native 640x360 MPP output: copy luma and de-interleave NV12/NV21
-       chroma directly. This avoids a full swscale conversion on every frame. */
-    if (native_layout && (source_format == AV_PIX_FMT_NV12 ||
-                          source_format == AV_PIX_FMT_NV21) &&
-        src_data[1] && src_linesize[1] >= source_width) {
-        uint8_t *dst_y = d->scratch_yuv;
-        uint8_t *dst_u = d->scratch_yuv + y_bytes;
-        uint8_t *dst_v = dst_u + c_bytes;
+    if (native_640) {
+        /* Preserve MPP's NV12/NV21 layout: one luma plane + interleaved UV. */
         for (int row = 0; row < out_h; ++row)
-            memcpy(dst_y + (size_t)row * out_w,
+            memcpy(d->scratch_yuv + (size_t)row * y_stride,
                    src_data[0] + (size_t)row * src_linesize[0], (size_t)out_w);
-
-        const int u_first = source_format == AV_PIX_FMT_NV12 ? 0 : 1;
-        const int v_first = 1 - u_first;
-        for (int row = 0; row < out_h / 2; ++row) {
-            const uint8_t *src = src_data[1] + (size_t)row * src_linesize[1];
-            uint8_t *out_u = dst_u + (size_t)row * c_stride;
-            uint8_t *out_v = dst_v + (size_t)row * c_stride;
-            int col = 0;
-#if defined(__aarch64__) || defined(__ARM_NEON)
-            for (; col + 16 <= c_stride; col += 16) {
-                uint8x16x2_t uv = vld2q_u8(src + (size_t)col * 2u);
-                if (u_first == 0) {
-                    vst1q_u8(out_u + col, uv.val[0]);
-                    vst1q_u8(out_v + col, uv.val[1]);
-                } else {
-                    vst1q_u8(out_u + col, uv.val[1]);
-                    vst1q_u8(out_v + col, uv.val[0]);
-                }
-            }
-#endif
-            for (; col < c_stride; ++col) {
-                out_u[col] = src[(size_t)col * 2u + (size_t)u_first];
-                out_v[col] = src[(size_t)col * 2u + (size_t)v_first];
-            }
-        }
+        uint8_t *dst_uv = d->scratch_yuv + y_bytes;
+        for (int row = 0; row < uv_height; ++row)
+            memcpy(dst_uv + (size_t)row * uv_stride,
+                   src_data[1] + (size_t)row * src_linesize[1], (size_t)out_w);
         rows = out_h;
-    } else if (source_width == out_w * 2 && source_height == out_h * 2 &&
-               (source_format == AV_PIX_FMT_NV12 || source_format == AV_PIX_FMT_NV21) &&
-               src_data[1] && src_linesize[0] >= source_width &&
-               src_linesize[1] >= source_width && out_w == 640 && out_h == 360) {
-        /* Common cloud-stream path: 720p NV12 -> panel-sized 640x360.
-           A 2x2 box filter keeps the resize sharp and avoids swscale's
-           generic format-conversion pipeline for every decoded frame. */
+    } else if (downscale_2x) {
+        /* 1280x720 -> 640x360; box-filter luma and chroma without planar conversion. */
         uint8_t *dst_y = d->scratch_yuv;
-        uint8_t *dst_u = d->scratch_yuv + y_bytes;
-        uint8_t *dst_v = dst_u + c_bytes;
-        const int u_first = source_format == AV_PIX_FMT_NV12 ? 0 : 1;
-        const int v_first = 1 - u_first;
-
+        uint8_t *dst_uv = d->scratch_yuv + y_bytes;
         for (int row = 0; row < out_h; ++row) {
             const uint8_t *src0 = src_data[0] + (size_t)(row * 2) * src_linesize[0];
             const uint8_t *src1 = src0 + src_linesize[0];
-            uint8_t *dst = dst_y + (size_t)row * out_w;
+            uint8_t *dst = dst_y + (size_t)row * y_stride;
             int col = 0;
 #if defined(__aarch64__) || defined(__ARM_NEON)
             for (; col + 16 <= out_w; col += 16) {
@@ -189,51 +163,50 @@ static void store_yuv_frame(orbita_h264_decoder_t *d,
             }
         }
 
-        for (int row = 0; row < c_height; ++row) {
+        const int u_first = source_format == AV_PIX_FMT_NV12 ? 0 : 1;
+        const int v_first = 1 - u_first;
+        for (int row = 0; row < uv_height; ++row) {
             const uint8_t *src0 = src_data[1] + (size_t)(row * 2) * src_linesize[1];
             const uint8_t *src1 = src0 + src_linesize[1];
-            uint8_t *out_u = dst_u + (size_t)row * c_stride;
-            uint8_t *out_v = dst_v + (size_t)row * c_stride;
+            uint8_t *dst = dst_uv + (size_t)row * uv_stride;
             int col = 0;
 #if defined(__aarch64__) || defined(__ARM_NEON)
-            for (; col + 16 <= c_stride; col += 16) {
+            for (; col + 16 <= out_w / 2; col += 16) {
                 uint8x16x4_t a = vld4q_u8(src0 + (size_t)col * 4u);
                 uint8x16x4_t b = vld4q_u8(src1 + (size_t)col * 4u);
-                uint8x16_t u_top = vrhaddq_u8(a.val[u_first], a.val[u_first + 2]);
-                uint8x16_t u_bottom = vrhaddq_u8(b.val[u_first], b.val[u_first + 2]);
-                uint8x16_t v_top = vrhaddq_u8(a.val[v_first], a.val[v_first + 2]);
-                uint8x16_t v_bottom = vrhaddq_u8(b.val[v_first], b.val[v_first + 2]);
-                vst1q_u8(out_u + col, vrhaddq_u8(u_top, u_bottom));
-                vst1q_u8(out_v + col, vrhaddq_u8(v_top, v_bottom));
+                uint8x16_t u0 = vrhaddq_u8(a.val[u_first], a.val[u_first + 2]);
+                uint8x16_t u1 = vrhaddq_u8(b.val[u_first], b.val[u_first + 2]);
+                uint8x16_t v0 = vrhaddq_u8(a.val[v_first], a.val[v_first + 2]);
+                uint8x16_t v1 = vrhaddq_u8(b.val[v_first], b.val[v_first + 2]);
+                uint8x16x2_t uv;
+                uv.val[0] = vrhaddq_u8(u0, u1);
+                uv.val[1] = vrhaddq_u8(v0, v1);
+                vst2q_u8(dst + (size_t)col * 2u, uv);
             }
 #endif
-            for (; col < c_stride; ++col) {
+            for (; col < out_w / 2; ++col) {
                 size_t at = (size_t)col * 4u;
-                unsigned usum = src0[at + (size_t)u_first] +
-                                src0[at + 2u + (size_t)u_first] +
-                                src1[at + (size_t)u_first] +
-                                src1[at + 2u + (size_t)u_first];
-                unsigned vsum = src0[at + (size_t)v_first] +
-                                src0[at + 2u + (size_t)v_first] +
-                                src1[at + (size_t)v_first] +
-                                src1[at + 2u + (size_t)v_first];
-                out_u[col] = (uint8_t)((usum + 2u) >> 2);
-                out_v[col] = (uint8_t)((vsum + 2u) >> 2);
+                unsigned u = src0[at + (size_t)u_first] +
+                             src0[at + 2u + (size_t)u_first] +
+                             src1[at + (size_t)u_first] +
+                             src1[at + 2u + (size_t)u_first];
+                unsigned v = src0[at + (size_t)v_first] +
+                             src0[at + 2u + (size_t)v_first] +
+                             src1[at + (size_t)v_first] +
+                             src1[at + 2u + (size_t)v_first];
+                dst[col * 2] = (uint8_t)((u + 2u) >> 2);
+                dst[col * 2 + 1] = (uint8_t)((v + 2u) >> 2);
             }
         }
         rows = out_h;
     } else {
+        /* FFmpeg fallback also emits NV12 so the renderer has one common format. */
         d->sws = sws_getCachedContext(d->sws, source_width, source_height, source_format,
-                                      out_w, out_h, AV_PIX_FMT_YUV420P, SWS_FAST_BILINEAR,
+                                      out_w, out_h, AV_PIX_FMT_NV12, SWS_FAST_BILINEAR,
                                       NULL, NULL, NULL);
         if (!d->sws) { record_decode_error(d); return; }
-        uint8_t *dst_data[4] = {
-            d->scratch_yuv,
-            d->scratch_yuv + y_bytes,
-            d->scratch_yuv + y_bytes + c_bytes,
-            NULL
-        };
-        int dst_linesize[4] = { y_stride, c_stride, c_stride, 0 };
+        uint8_t *dst_data[4] = { d->scratch_yuv, d->scratch_yuv + y_bytes, NULL, NULL };
+        int dst_linesize[4] = { y_stride, uv_stride, 0, 0 };
         rows = sws_scale(d->sws, src_data, src_linesize, 0, source_height,
                          dst_data, dst_linesize);
     }
@@ -250,25 +223,17 @@ static void store_yuv_frame(orbita_h264_decoder_t *d,
         d->yuv = replacement;
         d->yuv_capacity = need;
     }
-
-    /*
-     * Publish by swapping the producer and consumer buffers instead of
-     * memcpy'ing the complete Y|U|V image while holding the decoder mutex.
-     * The render thread copies from d->yuv under this same mutex; after the
-     * swap, the decoder owns the former published buffer as scratch storage.
-     * Both allocations are already large enough for 'need'.
-     */
+    /* Publish packed NV12 by swapping producer/consumer buffers (no frame memcpy). */
     uint8_t *published = d->yuv;
     d->yuv = d->scratch_yuv;
     d->scratch_yuv = published;
     size_t published_capacity = d->yuv_capacity;
     d->yuv_capacity = d->scratch_capacity;
     d->scratch_capacity = published_capacity;
-
     d->yuv_width = out_w;
     d->yuv_height = out_h;
     d->y_stride = y_stride;
-    d->c_stride = c_stride;
+    d->c_stride = uv_stride;
     d->frame_serial++;
     d->frames_decoded++;
     uint64_t now = monotonic_us();
@@ -736,19 +701,17 @@ int orbita_h264_submit_annexb(orbita_h264_decoder_t *d,
     return 0;
 }
 
-int orbita_h264_copy_latest_yuv420p(orbita_h264_decoder_t *d,
-                                    uint8_t *dst, size_t capacity,
-                                    int *width, int *height,
-                                    int *y_stride, int *c_stride,
-                                    uint64_t *last_serial) {
+int orbita_h264_copy_latest_nv12(orbita_h264_decoder_t *d,
+                                  uint8_t *dst, size_t capacity,
+                                  int *width, int *height,
+                                  int *y_stride, int *uv_stride,
+                                  uint64_t *last_serial) {
     if (!d || !dst) return -1;
     pthread_mutex_lock(&d->lock);
     int w = d->yuv_width, h = d->yuv_height;
-    int ys = d->y_stride, cs = d->c_stride;
-    size_t y_bytes = (size_t)ys * (size_t)h;
-    size_t c_bytes = (size_t)cs * (size_t)((h + 1) / 2);
-    size_t required = y_bytes + 2u * c_bytes;
-
+    int ys = d->y_stride, uvs = d->c_stride;
+    size_t required = (size_t)ys * (size_t)h +
+                      (size_t)uvs * (size_t)(h / 2);
     if (!d->frame_serial || !required ||
         (last_serial && *last_serial == d->frame_serial)) {
         pthread_mutex_unlock(&d->lock);
@@ -759,6 +722,51 @@ int orbita_h264_copy_latest_yuv420p(orbita_h264_decoder_t *d,
         return -1;
     }
     memcpy(dst, d->yuv, required);
+    if (width) *width = w;
+    if (height) *height = h;
+    if (y_stride) *y_stride = ys;
+    if (uv_stride) *uv_stride = uvs;
+    if (last_serial) *last_serial = d->frame_serial;
+    pthread_mutex_unlock(&d->lock);
+    return 1;
+}
+
+/* Compatibility API for older IYUV consumers. The main renderer uses NV12. */
+int orbita_h264_copy_latest_yuv420p(orbita_h264_decoder_t *d,
+                                    uint8_t *dst, size_t capacity,
+                                    int *width, int *height,
+                                    int *y_stride, int *c_stride,
+                                    uint64_t *last_serial) {
+    if (!d || !dst) return -1;
+    pthread_mutex_lock(&d->lock);
+    int w = d->yuv_width, h = d->yuv_height;
+    int ys = d->y_stride, uvs = d->c_stride;
+    int cs = w / 2;
+    size_t y_bytes = (size_t)ys * (size_t)h;
+    size_t c_bytes = (size_t)cs * (size_t)(h / 2);
+    size_t required = y_bytes + 2u * c_bytes;
+    if (!d->frame_serial || !required ||
+        (last_serial && *last_serial == d->frame_serial)) {
+        pthread_mutex_unlock(&d->lock);
+        return 0;
+    }
+    if (capacity < required) {
+        pthread_mutex_unlock(&d->lock);
+        return -1;
+    }
+    memcpy(dst, d->yuv, y_bytes);
+    const uint8_t *src_uv = d->yuv + y_bytes;
+    uint8_t *dst_u = dst + y_bytes;
+    uint8_t *dst_v = dst_u + c_bytes;
+    for (int row = 0; row < h / 2; ++row) {
+        const uint8_t *src = src_uv + (size_t)row * uvs;
+        uint8_t *u = dst_u + (size_t)row * cs;
+        uint8_t *v = dst_v + (size_t)row * cs;
+        for (int col = 0; col < w / 2; ++col) {
+            u[col] = src[col * 2];
+            v[col] = src[col * 2 + 1];
+        }
+    }
     if (width) *width = w;
     if (height) *height = h;
     if (y_stride) *y_stride = ys;
