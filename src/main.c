@@ -27,6 +27,8 @@
 static SDL_Window *g_window;
 static SDL_Renderer *g_renderer;
 static SDL_Texture *g_video_texture;
+static Uint32 g_video_texture_format;
+static uint8_t *g_video_planar; /* allocated only when SDL lacks NV12 upload */
 static orbita_ui_sdl_t *g_ui;
 static uint8_t *g_video_rgb;
 static size_t g_video_capacity = VIDEO_BYTES;
@@ -135,27 +137,59 @@ static void update_catalog_view(void) {
 
 static void draw_video(void) {
     if (!g_renderer || !g_video_rgb) return;
-    int width = 0, height = 0, y_stride = 0, c_stride = 0;
-    int result = orbita_runtime_copy_video_yuv(g_video_rgb, g_video_capacity,
-        &width, &height, &y_stride, &c_stride, &g_video_serial);
+    int width = 0, height = 0, y_stride = 0, uv_stride = 0;
+    int result = orbita_runtime_copy_video_nv12(g_video_rgb, g_video_capacity,
+        &width, &height, &y_stride, &uv_stride, &g_video_serial);
     if (result < 0) {
-        log_line("frame YUV excedeu o buffer reservado (limite 720p)");
+        log_line("frame NV12 excedeu o buffer reservado (limite 720p)");
     } else if (result == 1 && width > 0 && height > 0) {
         if (!g_video_texture || width != g_video_width || height != g_video_height) {
             if (g_video_texture) SDL_DestroyTexture(g_video_texture);
-            g_video_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_IYUV,
+            g_video_texture = NULL;
+            g_video_texture_format = 0;
+#if SDL_VERSION_ATLEAST(2, 0, 16)
+            g_video_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_NV12,
                 SDL_TEXTUREACCESS_STREAMING, width, height);
+            if (g_video_texture) g_video_texture_format = SDL_PIXELFORMAT_NV12;
+#endif
+            /* ArkOS images with older SDL2 keep the proven IYUV upload path. */
+            if (!g_video_texture) {
+                g_video_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_IYUV,
+                    SDL_TEXTUREACCESS_STREAMING, width, height);
+                if (g_video_texture) g_video_texture_format = SDL_PIXELFORMAT_IYUV;
+            }
             g_video_width = width;
             g_video_height = height;
         }
-        if (g_video_texture) {
+        if (g_video_texture && g_video_texture_format == SDL_PIXELFORMAT_NV12) {
+#if SDL_VERSION_ATLEAST(2, 0, 16)
+            const uint8_t *y = g_video_rgb;
+            const uint8_t *uv = g_video_rgb + (size_t)y_stride * (size_t)height;
+            (void)SDL_UpdateNVTexture(g_video_texture, NULL, y, y_stride, uv, uv_stride);
+#endif
+        } else if (g_video_texture && g_video_texture_format == SDL_PIXELFORMAT_IYUV) {
             size_t y_bytes = (size_t)y_stride * (size_t)height;
-            size_t c_bytes = (size_t)c_stride * (size_t)((height + 1) / 2);
-            uint8_t *y = g_video_rgb;
-            uint8_t *u = g_video_rgb + y_bytes;
-            uint8_t *v = u + c_bytes;
-            (void)SDL_UpdateYUVTexture(g_video_texture, NULL,
-                y, y_stride, u, c_stride, v, c_stride);
+            size_t c_stride = (size_t)width / 2u;
+            size_t c_bytes = c_stride * (size_t)(height / 2);
+            size_t planar_bytes = y_bytes + 2u * c_bytes;
+            if (!g_video_planar) g_video_planar = (uint8_t *)malloc(VIDEO_BYTES);
+            if (g_video_planar && planar_bytes <= VIDEO_BYTES) {
+                memcpy(g_video_planar, g_video_rgb, y_bytes);
+                const uint8_t *src_uv = g_video_rgb + y_bytes;
+                uint8_t *u = g_video_planar + y_bytes;
+                uint8_t *v = u + c_bytes;
+                for (int row = 0; row < height / 2; ++row) {
+                    const uint8_t *src = src_uv + (size_t)row * uv_stride;
+                    uint8_t *ur = u + (size_t)row * c_stride;
+                    uint8_t *vr = v + (size_t)row * c_stride;
+                    for (int col = 0; col < width / 2; ++col) {
+                        ur[col] = src[col * 2];
+                        vr[col] = src[col * 2 + 1];
+                    }
+                }
+                (void)SDL_UpdateYUVTexture(g_video_texture, NULL,
+                    g_video_planar, y_stride, u, (int)c_stride, v, (int)c_stride);
+            }
         }
     }
 
@@ -587,6 +621,7 @@ int main(int argc, char **argv) {
     }
     xcc_shutdown();
     if (g_video_texture) SDL_DestroyTexture(g_video_texture);
+    free(g_video_planar);
     free(g_video_rgb);
     orbita_input_shutdown();
     orbita_ui_sdl_destroy(g_ui);
