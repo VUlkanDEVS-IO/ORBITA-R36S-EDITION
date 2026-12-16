@@ -18,6 +18,10 @@ typedef struct {
     int video_need_keyframe;
     int video_width;
     int video_height;
+    uint64_t decode_time_us_avg, decode_time_us_max;
+    uint64_t queue_wait_us_avg, queue_wait_us_max;
+    uint64_t publish_time_us_avg, publish_time_us_max;
+    uint32_t queue_depth;
     uint32_t audio_packets;
     uint32_t audio_underruns;
     uint32_t audio_decode_errors;
@@ -38,7 +42,15 @@ void orbita_runtime_stop(void);
 void orbita_runtime_network_tick(void);
 void orbita_runtime_input_tick(void);
 
-/* Copy the latest packed NV12 frame for SDL_UpdateNVTexture (SDL >= 2.0.16). */
+/* Acquire pins the published NV12 buffer; release immediately after SDL upload. */
+int orbita_runtime_acquire_video_nv12(const uint8_t **frame_data,
+                                      int *width, int *height,
+                                      int *y_stride, int *uv_stride,
+                                      uint64_t *frame_serial);
+void orbita_runtime_release_video_nv12(void);
+
+/* Copy API retained for external/legacy callers. */
+
 int orbita_runtime_copy_video_nv12(uint8_t *dst, size_t capacity,
                                    int *width, int *height,
                                    int *y_stride, int *uv_stride,
