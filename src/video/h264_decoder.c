@@ -155,6 +155,73 @@ static void store_yuv_frame(orbita_h264_decoder_t *d,
             }
         }
         rows = out_h;
+    } else if (source_width == out_w * 2 && source_height == out_h * 2 &&
+               (source_format == AV_PIX_FMT_NV12 || source_format == AV_PIX_FMT_NV21) &&
+               src_data[1] && src_linesize[0] >= source_width &&
+               src_linesize[1] >= source_width && out_w == 640 && out_h == 360) {
+        /* Common cloud-stream path: 720p NV12 -> panel-sized 640x360.
+           A 2x2 box filter keeps the resize sharp and avoids swscale's
+           generic format-conversion pipeline for every decoded frame. */
+        uint8_t *dst_y = d->scratch_yuv;
+        uint8_t *dst_u = d->scratch_yuv + y_bytes;
+        uint8_t *dst_v = dst_u + c_bytes;
+        const int u_first = source_format == AV_PIX_FMT_NV12 ? 0 : 1;
+        const int v_first = 1 - u_first;
+
+        for (int row = 0; row < out_h; ++row) {
+            const uint8_t *src0 = src_data[0] + (size_t)(row * 2) * src_linesize[0];
+            const uint8_t *src1 = src0 + src_linesize[0];
+            uint8_t *dst = dst_y + (size_t)row * out_w;
+            int col = 0;
+#if defined(__aarch64__) || defined(__ARM_NEON)
+            for (; col + 16 <= out_w; col += 16) {
+                uint8x16x2_t a = vld2q_u8(src0 + (size_t)col * 2u);
+                uint8x16x2_t b = vld2q_u8(src1 + (size_t)col * 2u);
+                uint8x16_t top = vrhaddq_u8(a.val[0], a.val[1]);
+                uint8x16_t bottom = vrhaddq_u8(b.val[0], b.val[1]);
+                vst1q_u8(dst + col, vrhaddq_u8(top, bottom));
+            }
+#endif
+            for (; col < out_w; ++col) {
+                unsigned sum = src0[col * 2] + src0[col * 2 + 1] +
+                               src1[col * 2] + src1[col * 2 + 1];
+                dst[col] = (uint8_t)((sum + 2u) >> 2);
+            }
+        }
+
+        for (int row = 0; row < c_height; ++row) {
+            const uint8_t *src0 = src_data[1] + (size_t)(row * 2) * src_linesize[1];
+            const uint8_t *src1 = src0 + src_linesize[1];
+            uint8_t *out_u = dst_u + (size_t)row * c_stride;
+            uint8_t *out_v = dst_v + (size_t)row * c_stride;
+            int col = 0;
+#if defined(__aarch64__) || defined(__ARM_NEON)
+            for (; col + 16 <= c_stride; col += 16) {
+                uint8x16x4_t a = vld4q_u8(src0 + (size_t)col * 4u);
+                uint8x16x4_t b = vld4q_u8(src1 + (size_t)col * 4u);
+                uint8x16_t u_top = vrhaddq_u8(a.val[u_first], a.val[u_first + 2]);
+                uint8x16_t u_bottom = vrhaddq_u8(b.val[u_first], b.val[u_first + 2]);
+                uint8x16_t v_top = vrhaddq_u8(a.val[v_first], a.val[v_first + 2]);
+                uint8x16_t v_bottom = vrhaddq_u8(b.val[v_first], b.val[v_first + 2]);
+                vst1q_u8(out_u + col, vrhaddq_u8(u_top, u_bottom));
+                vst1q_u8(out_v + col, vrhaddq_u8(v_top, v_bottom));
+            }
+#endif
+            for (; col < c_stride; ++col) {
+                size_t at = (size_t)col * 4u;
+                unsigned usum = src0[at + (size_t)u_first] +
+                                src0[at + 2u + (size_t)u_first] +
+                                src1[at + (size_t)u_first] +
+                                src1[at + 2u + (size_t)u_first];
+                unsigned vsum = src0[at + (size_t)v_first] +
+                                src0[at + 2u + (size_t)v_first] +
+                                src1[at + (size_t)v_first] +
+                                src1[at + 2u + (size_t)v_first];
+                out_u[col] = (uint8_t)((usum + 2u) >> 2);
+                out_v[col] = (uint8_t)((vsum + 2u) >> 2);
+            }
+        }
+        rows = out_h;
     } else {
         d->sws = sws_getCachedContext(d->sws, source_width, source_height, source_format,
                                       out_w, out_h, AV_PIX_FMT_YUV420P, SWS_FAST_BILINEAR,
