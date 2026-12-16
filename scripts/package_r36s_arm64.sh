@@ -82,8 +82,11 @@ cp -a "$STAGE/." "$DIST/"
 cat > "$DIST/BUILD-INFO.txt" <<EOF
 ORBITA R36S - ArkOS / RK3326
 Architecture: AArch64
-Build: GPL upstream integration candidate
-Video: Rockchip MPP hardware backend when runtime MPP is available; FFmpeg fallback
+Build: ORBITA 3.0 - original ORBITA stack, R36S video pipeline
+Video: Rockchip MPP with external buffer-group handshake, async output polling and cache sync
+Video verification: backend reports MPP only after a real decoded hardware frame
+Video fast path: native 640x360 NV12/NV21 to YUV420P using ARM NEON on AArch64
+Recovery: retain MPP across isolated errors; FFmpeg fallback after sustained no-output/errors
 Transport: libpeer / DTLS-SRTP / SCTP (compiled from pinned dependencies)
 Audio: Opus + SDL2
 Install: copy ORBITA folder and orbita.sh into /roms/ports/
