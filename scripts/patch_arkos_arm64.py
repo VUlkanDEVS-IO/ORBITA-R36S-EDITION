@@ -22,24 +22,26 @@ elif new not in src:
 print(f"ARM64: replaced {count} Xenon sync barriers with C11-compatible full fences.")
 print("ARM64: xc_wdog.c is built with XWD_HOSTTEST; POSIX time/log adapter is linked.")
 
-# The pinned libpeer public API exposes no SRTP error counter. Keep the
-# upstream diagnostic field at its zero-initialized value instead of calling
-# a nonexistent API; packet/transport stats remain available independently.
+# ORBITA reports the live inbound SRTP/SRTCP failure counter. The matching
+# getter is implemented by scripts/patches/libpeer-srtp-errors.patch; never
+# replace a missing counter with a fabricated constant.
 ws = webrtc.read_text()
-bad = "peer_connection_get_srtp_errors(x->pc)"
-if bad in ws:
-    webrtc.write_text(ws.replace(bad, "0 /* libpeer API has no SRTP error counter */"))
-    print("WebRTC: removed call to unavailable libpeer SRTP-error accessor.")
-elif "libpeer API has no SRTP error counter" not in ws:
-    raise SystemExit("Expected unsupported libpeer SRTP accessor not found; refusing silent patch.")
+if "peer_connection_get_srtp_errors(x->pc)" not in ws:
+    raise SystemExit("Expected live libpeer SRTP error counter use not found; refusing to fabricate stats.")
+print("WebRTC: preserving the real libpeer SRTP/SRTCP error counter.")
 
-# The upstream source calls a project-local timer wrapper, while the pinned
-# libpeer/usrsctp exports the canonical usrsctp_handle_timers() API.
+# The pinned usrsctp API takes elapsed milliseconds; preserve ORBITA's real
+# timer delta and include the public header that declares that exact function.
 if "sctp_usrsctp_handle_timers(" in ws:
     ws = ws.replace("sctp_usrsctp_handle_timers(", "usrsctp_handle_timers(")
-    if '#include <usrsctp.h>' not in ws:
-        ws = ws.replace('#include "peer_connection.h"', '#include "peer_connection.h"\\n#include <usrsctp.h>')
-    webrtc.write_text(ws)
-    print("WebRTC: routed SCTP timer servicing to the pinned usrsctp public API.")
 elif "usrsctp_handle_timers(" not in ws:
     raise SystemExit("Could not locate ORBITA SCTP timer call; refusing to skip timer servicing.")
+
+if '#include <usrsctp.h>' not in ws:
+    anchor = '#include "peer_connection.h"'
+    if anchor not in ws:
+        raise SystemExit("Could not find peer_connection.h include for usrsctp declaration.")
+    ws = ws.replace(anchor, anchor + '\\n#include <usrsctp.h>', 1)
+
+webrtc.write_text(ws)
+print("WebRTC: using usrsctp_handle_timers(elapsed_ms) from the pinned public API.")
