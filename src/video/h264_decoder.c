@@ -116,7 +116,7 @@ static void store_yuv_frame(orbita_h264_decoder_t *d,
     int rows = 0;
     int native_layout = source_width == out_w && source_height == out_h &&
                         out_w == 640 && out_h == 360 &&
-                        source_linesize[0] >= source_width;
+                        src_linesize[0] >= source_width;
 
     /* Native 640x360 MPP output: copy luma and de-interleave NV12/NV21
        chroma directly. This avoids a full swscale conversion on every frame. */
@@ -456,7 +456,7 @@ static int decode_mpp(orbita_h264_decoder_t *d, const uint8_t *data, size_t size
     if (ret != MPP_OK) return -1;
     return mpp_drain(d);
 }
-
+#endif /* ORBITA_HAVE_MPP */
 
 static int init_ffmpeg_context(orbita_h264_decoder_t *d) {
     const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_H264);
