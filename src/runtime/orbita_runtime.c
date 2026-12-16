@@ -192,10 +192,12 @@ void orbita_runtime_input_tick(void) {
 int orbita_runtime_acquire_video_nv12(const uint8_t **frame_data,
                                      int *width, int *height,
                                      int *y_stride, int *uv_stride,
-                                     uint64_t *frame_serial) {
+                                     uint64_t *frame_serial,
+                                     uint64_t *published_at_us) {
     if (!g_video) return -1;
     return orbita_h264_acquire_latest_nv12(g_video, frame_data, width, height,
-                                            y_stride, uv_stride, frame_serial);
+                                            y_stride, uv_stride, frame_serial,
+                                            published_at_us);
 }
 
 void orbita_runtime_release_video_nv12(void) {
