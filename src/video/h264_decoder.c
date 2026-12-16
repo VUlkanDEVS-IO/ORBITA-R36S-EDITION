@@ -517,9 +517,10 @@ static void *decoder_worker(void *arg) {
                 d->mpp_no_output_access_units >= 45) {
                 d->mpp_active = 0;
                 d->mpp_frame_verified = 0;
-                d->backend = ORBITA_H264_BACKEND_FFMPEG;
-                d->need_keyframe = 1;
                 switch_to_software = d->avctx != NULL;
+                d->backend = switch_to_software
+                    ? ORBITA_H264_BACKEND_FFMPEG : ORBITA_H264_BACKEND_NONE;
+                d->need_keyframe = 1;
                 fprintf(stderr,
                     "[ORBITA-ARKOS][MPP] hardware sem saída estável (%u erros, %u AUs sem frame); fallback FFmpeg%s\n",
                     d->mpp_consecutive_errors, d->mpp_no_output_access_units,
@@ -528,16 +529,26 @@ static void *decoder_worker(void *arg) {
             pthread_mutex_unlock(&d->lock);
 
             if (switch_to_software) {
+                /* No other thread uses the MPP context after mpp_active is cleared. */
+                if (d->mpp_ctx) {
+                    mpp_destroy(d->mpp_ctx);
+                    d->mpp_ctx = NULL;
+                    d->mpp_api = NULL;
+                }
+                if (d->mpp_group) {
+                    mpp_buffer_group_put(d->mpp_group);
+                    d->mpp_group = NULL;
+                }
                 /* Start software recovery only at a complete IDR access unit. */
                 ret = item.idr ? decode_ffmpeg(d, item.data, item.size) : -1;
             } else {
-                /* A single MPP miss is counted but does not abandon hardware. */
+                /* Keep MPP after an isolated miss; do not claim a frame was output. */
                 ret = mpp_result < 0 ? -1 : 0;
             }
         } else
 #endif
         {
-            ret = decode_ffmpeg(d, item.data, item.size);
+            ret = d->avctx ? decode_ffmpeg(d, item.data, item.size) : -1;
         }
         pthread_mutex_lock(&d->lock);
         if (ret != 0) {
