@@ -80,13 +80,13 @@ jobs:
           docker run --rm --platform linux/arm64 \
             -v "$PWD:/work" -w /work debian:buster bash -lc '
               set -euo pipefail
-              git config --global --add safe.directory "*"
               sed -i "s|deb.debian.org/debian|archive.debian.org/debian|g; s|security.debian.org/debian-security|archive.debian.org/debian-security|g" /etc/apt/sources.list
               apt-get -o Acquire::Check-Valid-Until=false update
               apt-get install -y --no-install-recommends \
                 build-essential git ca-certificates curl pkg-config python3 patchelf zip file \
                 libsdl2-dev libcurl4-openssl-dev libopus-dev libavcodec-dev libavutil-dev \
                 libswscale-dev libasound2-dev libdrm-dev
+              git config --global --add safe.directory "*"
               curl -fsSL https://github.com/Kitware/CMake/releases/download/v3.28.4/cmake-3.28.4-linux-aarch64.tar.gz -o /tmp/cmake-aarch64.tar.gz
               echo "74edb3d6f7d179dc5021bd9f3c4ac59c72bb2c4e6bea9abd8297d8ce0a385228  /tmp/cmake-aarch64.tar.gz" | sha256sum -c -
               mkdir -p /opt/cmake
