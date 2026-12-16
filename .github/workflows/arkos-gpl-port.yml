@@ -1,4 +1,4 @@
-name: ORBITA-ARKOS GPL port
+name: ORBITA-ARKOS GPL port (NV12 pipeline validation)
 
 on:
   push:
